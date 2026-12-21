@@ -2,63 +2,151 @@ package giface
 
 import (
 	"grain_game/apps/shared/utils"
+	"iter"
 	"reflect"
 
 	"github.com/chenxyzl/grain"
 )
 
+// IEntity 是挂载模块的 Actor 实体通用接口。
 type IEntity interface {
-	grain.IActor
-	//RegisterModule 注册model
-	//注:重复注册相同名字的model会panic
-	//期望RegisterModule[T model](); 可惜go不支持
-	RegisterModule(module IModule)
-	//GetModule 获取Module
-	//期望GetModule[T model]()T; 可惜go不支持
-	getModule(name string) IModule
+	grain.Actor
+	getModule(typ reflect.Type) (any, bool)
+	getRouter() *Router
 }
 
-type BaseEntity struct {
+// BaseEntity 是泛型实体基类：
+//   - E 为业务实体接口（如 iface.IPlayer），注入给所有挂载模块
+//   - M 为该实体所管理的模块公共接口（如 iface.IPlayerModule），按注册顺序维护
+//
+// 借助 Go 1.27 泛型方法，实体可直接调用 RegisterModule[T] / GetModule[T] / GetModuleMust[T]
+// 以及继承自 Router 的 Handle / HandleAsk / Dispatch。
+type BaseEntity[E IEntity, M IModule[E]] struct {
 	grain.BaseActor
-	modules map[string]IModule
+	Router
+	owner     E
+	modules   map[reflect.Type]M
+	modulesSl []M
 }
 
-func NewBaseEntity() *BaseEntity {
-	return &BaseEntity{modules: make(map[string]IModule)}
+func NewBaseEntity[E IEntity, M IModule[E]](owner E) *BaseEntity[E, M] {
+	return &BaseEntity[E, M]{
+		Router:  *NewRouter(),
+		owner:   owner,
+		modules: make(map[reflect.Type]M),
+	}
 }
 
 /*---------------------------------------actor life---------------------------------------*/
 
-func (e *BaseEntity) Started()                  {}
-func (e *BaseEntity) PreStop()                  {}
-func (e *BaseEntity) Receive(ctx grain.Context) {}
+func (e *BaseEntity[E, M]) Started() {}
+func (e *BaseEntity[E, M]) PreStop() {}
+func (e *BaseEntity[E, M]) Receive(ctx grain.Context) {
+	e.Dispatch(ctx)
+}
 
-func (e *BaseEntity) RegisterModule(module IModule) {
-	name := reflect.TypeOf(module).Elem().Name()
-	if _, ok := e.modules[name]; ok {
-		panic("duplicate module name: " + name)
+func (e *BaseEntity[E, M]) getModule(typ reflect.Type) (any, bool) {
+	if e == nil || e.modules == nil {
+		return nil, false
 	}
-	e.modules[name] = module
-	module.init(e)
+	v, ok := e.modules[typ]
+	return v, ok
 }
 
-func (e *BaseEntity) getModule(name string) IModule {
-	return e.modules[name]
+func (e *BaseEntity[E, M]) getRouter() *Router {
+	if e == nil {
+		return nil
+	}
+	return &e.Router
 }
 
-func Get[T IModule](entity IEntity) T {
-	var modType = reflect.TypeOf(new(T)).Elem() //todo 考虑用组件名字来获取组件,减少反射
-	name := modType.Name()[1:]
-	mod := entity.getModule(name)
+// RegisterModule 按类型 T（通常为模块接口类型，如 iface.IBag）注册模块。
+// 重复注册、传入 nil 或未实现 M 时会 panic。
+func (e *BaseEntity[E, M]) RegisterModule[T IModule[E]](module T) {
+	if isNilValue(module) {
+		panic("nil module: " + reflect.TypeFor[T]().String())
+	}
+	typ := reflect.TypeFor[T]()
+	if e.modules == nil {
+		e.modules = make(map[reflect.Type]M)
+	}
+	if _, ok := e.modules[typ]; ok {
+		panic("duplicate module: " + typ.String())
+	}
+	m, ok := any(module).(M)
+	if !ok {
+		panic("module " + typ.String() + " does not implement " + reflect.TypeFor[M]().String())
+	}
+	module.init(e.owner)
+	e.modules[typ] = m
+	e.modulesSl = append(e.modulesSl, m)
+}
+
+// GetModule 获取已注册的 T 类型模块。
+func (e *BaseEntity[E, M]) GetModule[T IModule[E]]() (T, bool) {
+	return getModuleByType[T](e)
+}
+
+// GetModuleMust 获取已注册的 T 类型模块，未找到时 panic(*ret.Error)。
+func (e *BaseEntity[E, M]) GetModuleMust[T IModule[E]]() T {
+	mod, ok := e.GetModule[T]()
+	utils.MustTrue(ok, "module not found: "+reflect.TypeFor[T]().String())
+	return mod
+}
+
+// Modules 返回按注册顺序保存的模块列表。
+func (e *BaseEntity[E, M]) Modules() []M {
+	return e.modulesSl
+}
+
+// RangeModules 按注册顺序迭代所有模块。
+func (e *BaseEntity[E, M]) RangeModules() iter.Seq[M] {
+	return func(yield func(M) bool) {
+		for _, m := range e.modulesSl {
+			if !yield(m) {
+				return
+			}
+		}
+	}
+}
+
+// Get 通过实体接口按类型 T 获取模块（供仅持有 IEntity 接口的调用方使用）。
+func Get[T any](entity IEntity) (T, bool) {
+	return getModuleByType[T](entity)
+}
+
+// GetMust 通过实体接口按类型 T 获取模块，未找到时 panic(*ret.Error)。
+func GetMust[T any](entity IEntity) T {
+	mod, ok := Get[T](entity)
+	utils.MustTrue(ok, "module not found: "+reflect.TypeFor[T]().String())
+	return mod
+}
+
+func getModuleByType[T any](entity IEntity) (T, bool) {
 	var zero T
-	if mod == nil {
-		return zero
+	if isNilValue(entity) {
+		return zero, false
 	}
-	return mod.(T)
+	v, ok := entity.getModule(reflect.TypeFor[T]())
+	if !ok {
+		return zero, false
+	}
+	mod, ok := v.(T)
+	if !ok {
+		return zero, false
+	}
+	return mod, true
 }
 
-func GetMust[T IModule](entity IEntity) T {
-	com := Get[T](entity)
-	var t IModule = com
-	return utils.NotNull(t, "module not found").(T)
+func isNilValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return rv.IsNil()
+	default:
+		return false
+	}
 }

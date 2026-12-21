@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"net"
@@ -9,14 +10,14 @@ import (
 	"github.com/chenxyzl/grain"
 )
 
-var _ grain.IActor = (*session)(nil)
+var _ grain.Actor = (*session)(nil)
 
 type session struct {
 	grain.BaseActor
 	wss             grain.ActorRef
 	conn            net.Conn
 	handler         func(ctx grain.Context)
-	idleTickStopper grain.CancelScheduleFunc
+	idleTickStopper context.CancelFunc
 }
 
 func newSession(wss grain.ActorRef, conn net.Conn) *session {
@@ -31,6 +32,10 @@ func (p *session) Started() {
 }
 
 func (p *session) PreStop() {
+	if p.idleTickStopper != nil {
+		p.idleTickStopper()
+		p.idleTickStopper = nil
+	}
 	p.Logger().Info("session stopped")
 }
 
@@ -68,6 +73,12 @@ func (p *session) Authed(ctx grain.Context) {
 func (p *session) resetIdleCheck() {
 	if p.idleTickStopper != nil {
 		p.idleTickStopper()
+		p.idleTickStopper = nil
 	}
-	p.idleTickStopper = p.ScheduleSelfOnce(time.Second*30, &pbi.Tick30_Notify{})
+	cancel, err := p.ScheduleOnce(time.Second*30, &pbi.Tick30_Notify{})
+	if err != nil {
+		p.Logger().Warn("schedule idle check failed", "err", err)
+		return
+	}
+	p.idleTickStopper = cancel
 }

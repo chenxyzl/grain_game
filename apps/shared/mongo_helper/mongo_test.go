@@ -17,6 +17,9 @@ func TestMongo(t *testing.T) {
 	//clientOptions := options.Client().ApplyURI("mongodb://root:xxxxxxxxxxxxxxxxxxxxxxx@172.20.52.158:41134/?connect=direct;authSource=admin")
 	//url := mongodb+srv://<account>:<password>@<url>/?retryWrites=true&w=majority
 	url := ""
+	if url == "" {
+		t.Skip("mongo url is empty")
+	}
 
 	err := Init(url, "test", 10, slog.Default())
 	if err != nil {
@@ -29,17 +32,16 @@ func TestMongo(t *testing.T) {
 		Id   uint64 `bson:"_id,omitempty"`
 		Name string `bson:"name"`
 	}
-	var res = TestStruct{}
-	err = GetColByName("test").FindOne(context.Background(), filter).Decode(&res)
+	col := GetCollection[TestStruct]("test")
+	res, err := col.FindOne(context.Background(), filter)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			res.Id = 1
-			res.Name = "aaa"
-			_, err = GetColByName("test").InsertOne(context.TODO(), res)
+			res = &TestStruct{Id: 1, Name: "aaa"}
+			_, err = col.InsertOne(context.TODO(), res)
 			if err != nil {
 				t.Error(err)
 			}
-			err = GetColByName("test").FindOne(context.TODO(), filter).Decode(&res)
+			res, err = col.FindOne(context.TODO(), filter)
 			if err != nil {
 				t.Error(err)
 			}
@@ -52,18 +54,17 @@ func TestMongo(t *testing.T) {
 	}
 	fmt.Println(res)
 
-	data, err := Transaction(func() (any, error) {
-		res := &TestStruct{}
-		err = GetColByName("test").FindOne(context.Background(), filter).Decode(&res)
+	data, err := Transaction(context.Background(), func(sc mongo.SessionContext) (*TestStruct, error) {
+		res, err := col.FindOne(sc, filter)
 		if err != nil {
 			t.Error(err)
 		}
 		res.Name = "bbb"
-		_, err = GetColByName("test").ReplaceOne(context.TODO(), filter, res)
+		_, err = col.ReplaceOne(sc, filter, res)
 		if err != nil {
 			t.Error(err)
 		}
-		err = GetColByName("test").FindOne(context.TODO(), filter).Decode(&res)
+		res, err = col.FindOne(sc, filter)
 		if err != nil {
 			t.Error(err)
 		}

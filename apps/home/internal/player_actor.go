@@ -1,7 +1,11 @@
 package internal
 
 import (
+	"context"
 	"grain_game/apps/home/internal/iface"
+	"grain_game/apps/home/internal/impl/bag"
+	"grain_game/apps/home/internal/impl/base"
+	"grain_game/apps/home/internal/impl/mail"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/utils"
@@ -12,30 +16,41 @@ import (
 	"github.com/chenxyzl/grain"
 )
 
-var _ grain.IActor = (*Player)(nil)
+var _ iface.IPlayer = (*Player)(nil)
 
 type Player struct {
-	*giface.BaseEntity
-	modules    map[string]iface.IPlayerModule
-	modulesSl  []iface.IPlayerModule //for range
-	cancelTick grain.CancelScheduleFunc
+	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
+	cancelTick context.CancelFunc
 }
 
 func NewPlayer() *Player {
-	return &Player{BaseEntity: giface.NewBaseEntity(), modules: make(map[string]iface.IPlayerModule)}
+	p := &Player{}
+	p.BaseEntity = giface.NewBaseEntity[iface.IPlayer, iface.IPlayerModule](p)
+	p.RegisterModule[iface.IBase](&base.Base{})
+	p.RegisterModule[iface.IBag](&bag.Bag{})
+	p.RegisterModule[iface.IMails](&mail.Mails{})
+	p.Handle(func(_ grain.Context, _ *pbi.Tick) {
+		p.onTick()
+	})
+	return p
 }
 
 func (p *Player) Started() {
 	//todo load db?
 	//
-	for _, f := range p.modulesSl {
-		f.OnInit()
+	for m := range p.RangeModules() {
+		m.OnInit()
 	}
-	for _, f := range p.modulesSl {
-		f.OnStarted()
+	for m := range p.RangeModules() {
+		m.OnStarted()
 	}
 	//
-	p.cancelTick = p.ScheduleSelfRepeated(time.Second, time.Second, &pbi.Tick{})
+	cancelTick, err := p.ScheduleRepeated(time.Second, time.Second, &pbi.Tick{})
+	if err != nil {
+		p.Logger().Error("schedule player tick failed", "err", err)
+	} else {
+		p.cancelTick = cancelTick
+	}
 }
 
 func (p *Player) PreStop() {
@@ -43,8 +58,8 @@ func (p *Player) PreStop() {
 		p.cancelTick()
 		p.cancelTick = nil
 	}
-	for _, f := range p.modulesSl {
-		f.OnPreStop()
+	for m := range p.RangeModules() {
+		m.OnPreStop()
 	}
 }
 
@@ -57,16 +72,12 @@ func (p *Player) Receive(ctx grain.Context) {
 			p.Logger().Error("receive unexpect panic", "err", e)
 		}
 	})
-	switch typ := ctx.Message().(type) {
-	case *pbi.Tick:
-		p.onTick()
-	default:
-		_ = typ
-		if ctx.Sender().GetKind() == common.SessionKind {
-			//todo 外部rpc分发
-		} else {
-			//todo 内部rpc分发
-		}
-
+	if p.Dispatch(ctx) {
+		return
+	}
+	if ctx.Sender() != nil && ctx.Sender().Kind() == common.SessionKind {
+		//todo 外部rpc分发
+	} else {
+		//todo 内部rpc分发
 	}
 }

@@ -16,8 +16,8 @@ func (p *Player) onTick() {
 		}
 	})
 	nowUnix := time.Now().Unix()
-	for _, f := range p.modulesSl {
-		f.OnTickFun(nowUnix)
+	for m := range p.RangeModules() {
+		m.OnTickFun(nowUnix)
 	}
 	//todo check cross day?
 	//todo check cross week?

@@ -1,13 +1,11 @@
 module grain_game
 
-go 1.26.0
-
-toolchain go1.26.5
+go 1.27
 
 replace github.com/spf13/viper => github.com/chenxyzl/viper v1.0.5
 
 require (
-	github.com/chenxyzl/grain v1.2.2
+	github.com/chenxyzl/grain v1.3.1
 	github.com/chenxyzl/gsgen/gsmodel v0.0.0-20260810113740-963d481ffd7d
 	github.com/gobwas/ws v1.4.0
 	github.com/spf13/cobra v1.10.2
@@ -34,12 +32,12 @@ require (
 	github.com/richardlehane/mscfb v1.0.7 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
-	github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
+	github.com/timandy/routine v1.1.6 // indirect
 	github.com/xdg-go/pbkdf2 v1.0.0 // indirect
 	github.com/xdg-go/scram v1.2.0 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect

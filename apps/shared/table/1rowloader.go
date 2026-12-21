@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/xuri/excelize/v2"
+	"iter"
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/xuri/excelize/v2"
 )
 
 const subTag = "-"
@@ -97,11 +99,48 @@ func (l *rowLoader[K, T]) GetById(id K) T {
 	return l.data[id]
 }
 
+// TryGetById return data and existence flag by id
+func (l *rowLoader[K, T]) TryGetById(id K) (T, bool) {
+	v, ok := l.data[id]
+	return v, ok
+}
+
+// Len return total row count
+func (l *rowLoader[K, T]) Len() int {
+	return len(l.data)
+}
+
+// List return all rows in load order
+func (l *rowLoader[K, T]) List() []T {
+	return l.list
+}
+
+// All returns an iterator over all key/value entries
+func (l *rowLoader[K, T]) All() iter.Seq2[K, T] {
+	return func(yield func(K, T) bool) {
+		for k, v := range l.data {
+			if !yield(k, v) {
+				return
+			}
+		}
+	}
+}
+
 // Range for range
 func (l *rowLoader[K, T]) Range(f func(k K, v T) bool) {
 	for k, v := range l.data {
-		f(k, v)
+		if !f(k, v) {
+			break
+		}
 	}
+}
+
+func elemType[T any]() reflect.Type {
+	tt := reflect.TypeFor[T]()
+	if tt.Kind() == reflect.Ptr {
+		return tt.Elem()
+	}
+	return tt
 }
 
 func (l *rowLoader[K, T]) parseHeader(row []string) {
@@ -114,8 +153,7 @@ func (l *rowLoader[K, T]) parseHeader(row []string) {
 	}
 
 	l.colIdxes = make(map[string]int)
-	var t T
-	tt := reflect.TypeOf(t)
+	tt := elemType[T]()
 Next:
 	for i := range tt.NumField() {
 		field := tt.Field(i)
@@ -138,8 +176,7 @@ func (l *rowLoader[K, T]) parseDefault(row []string) {
 func (l *rowLoader[K, T]) parseLink(row []string) {
 	l.colLinkTable = make(map[int]map[string]string)
 	l.colAliseName = make(map[int]map[string]string)
-	var t T
-	var refT = reflect.TypeOf(t)
+	refT := elemType[T]()
 	for fieldName, idx := range l.colIdxes {
 		linkVal := row[idx]
 		if linkVal == "" {

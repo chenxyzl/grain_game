@@ -1,0 +1,41 @@
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "gate (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/gate/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/gate_debug",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml,${workspaceFolder}/config/dev.toml"
+			]
+		},
+		{
+			"name": "home (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/home/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/home_debug",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml,${workspaceFolder}/config/dev.toml"
+			]
+		}
+	],
+	"compounds": [
+		{
+			"name": "All Servers (dev)",
+			"configurations": [
+				"gate (dev)",
+				"home (dev)"
+			],
+			"stopAll": true
+		}
+	]
+}

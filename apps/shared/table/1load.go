@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 )
 
-var table atomic.Value //配置数据
+var table atomic.Pointer[Table] //配置数据
 
 func Reload(path string) error {
 	v := &Table{}
@@ -50,5 +50,5 @@ func Reload(path string) error {
 }
 
 func Get() *Table {
-	return table.Load().(*Table)
+	return table.Load()
 }

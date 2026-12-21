@@ -5,7 +5,7 @@ import (
 )
 
 type IPlayerModule interface {
-	giface.IModule
+	giface.IModule[IPlayer]
 	OnInit() //注: init中不要调用其他模块的方法，因为还没初始化完成
 	OnStarted()
 	OnPreStop()
@@ -16,7 +16,9 @@ type IPlayerModule interface {
 	OfflineFun(nowUnix int64)
 }
 
-type BasePlayerModule struct{ giface.BaseModule }
+type BasePlayerModule struct {
+	giface.BaseModule[IPlayer]
+}
 
 func (b *BasePlayerModule) OnInit() {}
 

@@ -15,57 +15,63 @@ import (
 	"net/url"
 
 	"github.com/chenxyzl/grain"
-	"github.com/chenxyzl/grain/al/safemap"
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 )
 
-var _ grain.IActor = (*WebsocketServer)(nil)
+var _ grain.Actor = (*WebsocketServer)(nil)
 
 type WebsocketServer struct {
 	grain.BaseActor
 	path     string
 	host     string
 	port     string
-	sessions *safemap.RWMap[string, grain.ActorRef]
+	server   *http.Server
+	sessions *utils.RWMap[string, grain.ActorRef]
 }
 
 func NewWebsocketServer(path, host, port string) *WebsocketServer {
-	return &WebsocketServer{path: path, host: host, port: port, sessions: safemap.NewRWMap[string, grain.ActorRef]()}
+	return &WebsocketServer{path: path, host: host, port: port, sessions: utils.NewRWMap[string, grain.ActorRef]()}
 }
 
 func (wss *WebsocketServer) Started() {
 	wss.Logger().Info("websocket server start...")
-	http.HandleFunc(wss.path, wss.helpersHighLevelHandler)
+	mux := http.NewServeMux()
+	mux.HandleFunc(wss.path, wss.helpersHighLevelHandler)
 	addr := net.JoinHostPort(wss.host, wss.port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		panic(fmt.Errorf("websocket server listen %q error: %v", addr, err))
 	}
 
-	s := new(http.Server)
+	if err = wss.System().SetNodeExtData(config.Get().GetGate().GetWssubkey(), ln.Addr().String()); err != nil {
+		_ = ln.Close()
+		panic(errors.Join(err, errors.New("websocket server set node ext data fail")))
+	}
+
+	s := &http.Server{Handler: mux}
+	wss.server = s
 	go func() {
-		err = s.Serve(ln)
-		if err != nil {
+		if err := s.Serve(ln); err != nil {
 			if !errors.Is(err, http.ErrServerClosed) {
-				panic(errors.Join(err, errors.New("websocket server closed unexpectedly")))
+				wss.Logger().Error("websocket server closed unexpectedly", "err", err)
 			} else {
 				wss.Logger().Info("websocket server closed")
 			}
 		}
 	}()
-	err = wss.GetSystem().GetProvider().SetNodeExtData(config.Get().GetGate().GetWssubkey(), ln.Addr().String())
-	if err != nil {
-		panic(errors.Join(err, errors.New("websocket server set node ext data fail")))
-	}
 	//home change
-	wss.GetSystem().Subscribe(wss.Self(), &pbi.HomeOnline_Notify{})
+	wss.System().Subscribe(wss.Self(), &pbi.HomeOnline_Notify{})
 	wss.Logger().Info("websocket server start success", "websocket.addr", ln.Addr(), "websocket.addr", addr, "websocket.wsPath", wss.path)
 }
 
 func (wss *WebsocketServer) PreStop() {
-
+	wss.System().Unsubscribe(wss.Self(), &pbi.HomeOnline_Notify{})
+	if wss.server != nil {
+		_ = wss.server.Close()
+		wss.server = nil
+	}
 }
 
 func (wss *WebsocketServer) Receive(ctx grain.Context) {
@@ -112,20 +118,24 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 }
 
 func (wss *WebsocketServer) createSession(conn net.Conn) {
-	sess := wss.GetSystem().Spawn(func() grain.IActor { return newSession(wss.Self(), conn) }, grain.WithOptsKindName(common.SessionKind))
-	wss.sessions.Set(sess.GetId(), sess)
-	defer func() { wss.sessions.Delete(sess.GetId()); wss.GetSystem().Poison(sess) }()
-	wss.Logger().Info("session created", "id", sess.GetId())
+	sess, err := wss.System().Spawn(func() grain.Actor { return newSession(wss.Self(), conn) }, grain.WithKindName(common.SessionKind))
+	if err != nil {
+		wss.Logger().Error("session spawn failed", "err", err)
+		return
+	}
+	wss.sessions.Set(sess.ID(), sess)
+	defer func() { wss.sessions.Delete(sess.ID()); wss.System().Poison(sess) }()
+	wss.Logger().Info("session created", "id", sess.ID())
 	//read msg
 	for {
 		bts, _, err := wsutil.ReadClientData(conn)
 		if err == io.EOF {
-			wss.Logger().Info("sess normal close1", "id", sess.GetId(), "err", err)
+			wss.Logger().Info("sess normal close1", "id", sess.ID(), "err", err)
 			return
 		}
 		var netError net.Error
 		if errors.As(err, &netError) && netError.Timeout() {
-			wss.Logger().Info("sess normal close2", "id", sess.GetId(), "err", err)
+			wss.Logger().Info("sess normal close2", "id", sess.ID(), "err", err)
 			return
 		}
 		var closeError wsutil.ClosedError
@@ -133,18 +143,18 @@ func (wss *WebsocketServer) createSession(conn net.Conn) {
 			(closeError.Code == ws.StatusNoStatusRcvd ||
 				closeError.Code == ws.StatusNormalClosure ||
 				closeError.Code == ws.StatusGoingAway) {
-			wss.Logger().Info("sess normal close3", "id", sess.GetId(), "err", err)
+			wss.Logger().Info("sess normal close3", "id", sess.ID(), "err", err)
 			return
 		}
 		if err != nil {
-			wss.Logger().Error("sess read message error", "id", sess.GetId(), "err", err)
+			wss.Logger().Error("sess read message error", "id", sess.ID(), "err", err)
 			return
 		}
 		//
 		reqPack := &ret.ReqPack{}
 		err = proto.Unmarshal(bts, reqPack)
 		if err != nil {
-			wss.Logger().Error("sess unmarshal err", "id", sess.GetId(), "err", err)
+			wss.Logger().Error("sess unmarshal err", "id", sess.ID(), "err", err)
 		}
 		sess.Tell(reqPack)
 	}

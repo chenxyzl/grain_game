@@ -1,24 +1,25 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"grain_game"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/utils"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/chenxyzl/grain"
 	"github.com/spf13/cobra"
 )
 
-func Run(f func()) {
+func Run(f func(logger *slog.Logger)) {
 	//log
-	grain.InitLog(fmt.Sprintf("./%v_%v.%v.log", utils.GetExecName(), time.Now().Format("20060102150405"), os.Getpid()), slog.LevelInfo)
-	//pid
-	pidPath := utils.CreatePid()
-	defer utils.RemovePid(pidPath)
+	logger := grain.NewLogger(fmt.Sprintf("./%v_%v.%v.log", utils.GetExecName(), time.Now().Format("20060102150405"), os.Getpid()), slog.LevelInfo)
+	slog.SetDefault(logger)
 	//command
 	rootCmd := &cobra.Command{
 		Use:   "run",
@@ -30,14 +31,14 @@ func Run(f func()) {
 				panic(fmt.Sprintf("param parse err: configs, err:%v", err))
 			}
 			if len(configs) == 0 {
-				panic(fmt.Sprintf("param parse err: configs, len:0"))
+				panic("param parse err: configs, len:0")
 			}
 			config.Init(configs...)
 			err = config.Reload()
 			if err != nil {
 				panic(err)
 			}
-			f()
+			f(logger)
 		},
 	}
 	//增加默认命令
@@ -49,4 +50,14 @@ func Run(f func()) {
 		fmt.Println(err)
 		os.Exit(1)
 	}
+}
+
+func WaitStop(system *grain.System) error {
+	signals, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	select {
+	case <-signals.Done():
+	case <-system.Done():
+	}
+	return system.Shutdown(context.Background())
 }

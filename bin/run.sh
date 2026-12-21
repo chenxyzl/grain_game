@@ -33,34 +33,31 @@ function Stop() {
 
   for PRD in "${startServers[@]}"; do
     echo "Stop $PRD Begin"
-    #get pid file, quit if not found
-    if ! [ -f "$PRD".pid ]; then
+    #find running pids by process name
+    pids=$(pgrep -x "$PRD")
+    if [ -z "$pids" ]; then
+      echo "$PRD is not running"
       continue
     fi
-    #get pid, quit if not found
-    pid=$(cat "$PRD".pid)
-    if ! { ps -p "$pid" >/dev/null; }; then
-      rm "$PRD".pid -rf
-      continue
-    fi
-    #kill
-    kill "$pid"
-    #wait n times
-    for i in $(seq 60); do
-      if { ps -p "$pid" >/dev/null; }; then
-        echo "wait $PRD exit ,times:$i ..."
-        sleep 1
+    for pid in $pids; do
+      #kill
+      kill "$pid"
+      #wait n times
+      for i in $(seq 60); do
+        if { ps -p "$pid" >/dev/null; }; then
+          echo "wait $PRD($pid) exit ,times:$i ..."
+          sleep 1
+        else
+          break
+        fi
+      done
+      #check quit result
+      if { ps -p "$pid" >/dev/null; }; then #fail tips
+        echo "Stop $PRD($pid) Failed"
       else
-        break
+        echo "Stop $PRD($pid) Success"
       fi
     done
-    #check quit result
-    if { ps -p "$pid" >/dev/null; }; then #fail tips
-      echo "Stop $PRD Failed"
-    else
-      rm "$PRD".pid -rf #force rm pid
-      echo "Stop $PRD Success"
-    fi
   done
 
   echo "Stop Complete!"
@@ -69,7 +66,6 @@ function Stop() {
 function Clean() {
   echo "Starting Clean..."
   rm -rf "$basedir"/**.exe
-  rm -rf "$basedir"/**.pid
   rm -rf "$basedir"/**.log
   rm -rf "$basedir"/**_linux
   for PRD in "${allServers[@]}"; do

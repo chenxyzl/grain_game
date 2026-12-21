@@ -22,12 +22,12 @@ type Config struct {
 }
 
 var (
-	globalConfig      atomic.Value //配置数据
+	globalConfig      atomic.Pointer[Config] //配置数据
 	globalConfigFiles []string
 )
 
 func Get() *Config {
-	return globalConfig.Load().(*Config)
+	return globalConfig.Load()
 }
 
 func Init(configFiles ...string) {
