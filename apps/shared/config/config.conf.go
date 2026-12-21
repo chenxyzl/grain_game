@@ -22,12 +22,16 @@ type Config struct {
 }
 
 var (
-	globalConfig      atomic.Pointer[Config] //配置数据
+	globalConfig      atomic.Pointer[snapshot] //配置数据
 	globalConfigFiles []string
 )
 
 func Get() *Config {
-	return globalConfig.Load()
+	s := globalConfig.Load()
+	if s == nil {
+		return nil
+	}
+	return s.public
 }
 
 func Init(configFiles ...string) {
@@ -63,7 +67,7 @@ func loadFile() error {
 		//
 		err = viper.MergeConfig(fd)
 		if err != nil {
-			return err
+			return errors.New("cannot parse config file: " + file)
 		}
 	}
 
@@ -77,6 +81,11 @@ func loadFile() error {
 	if err != nil {
 		return err
 	}
-	globalConfig.Store(conf)
+	next := &snapshot{public: conf}
+	if err := json.Unmarshal([]byte(s), &next.private); err != nil {
+		return errors.New("invalid database configuration")
+	}
+	next.private.applyEnv()
+	globalConfig.Store(next)
 	return nil
 }

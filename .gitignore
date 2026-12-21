@@ -1,2 +1,10 @@
 bin
 ~$**
+
+# Local credentials
+/config/secret.toml
+/config/secret.*.toml
+!/config/secret.example.toml
+.env
+.env.*
+!.env.example
