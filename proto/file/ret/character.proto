@@ -1,0 +1,43 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/move.proto";
+
+message CharacterSummary {
+    int64 character_id = 1;
+    string name = 2;
+    int32 schema_version = 3;
+}
+
+message ListCharacters {
+    message Request {}
+    message Reply {
+        repeated CharacterSummary characters = 1;
+    }
+}
+
+message CreateCharacter {
+    message Request {
+        string name = 1;
+        string request_id = 2; // 幂等键，重复提交返回同一角色
+    }
+    message Reply {
+        CharacterSummary character = 1;
+    }
+}
+
+message SelectCharacter {
+    message Request {
+        int64 character_id = 1;
+    }
+    message Reply {
+        CharacterSummary character = 1;
+        Move.Reply spawn = 2;
+    }
+}
+
+message LeaveWorld {
+    message Request {}
+    message Reply {}
+}

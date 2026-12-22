@@ -1,11 +1,18 @@
 package internal
 
-import "github.com/chenxyzl/grain"
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"strconv"
+)
 
-func (p *session) idleCheckSuccess(ctx grain.Context) {
-	if p.conn != nil {
-		p.conn.Close() // 链接断开时,actor会在外层被停止,这里不用管
-		p.conn = nil
-		p.Logger().Info("connection idle too long, closed connection")
+// Demo guest identity: the client keeps its random 32-byte key between logins.
+func guestID(key string) string {
+	b, err := hex.DecodeString(key)
+	if err != nil || len(b) != 32 {
+		return ""
 	}
+	hash := sha256.Sum256(b)
+	return strconv.FormatUint(binary.BigEndian.Uint64(hash[:8])>>1, 10)
 }

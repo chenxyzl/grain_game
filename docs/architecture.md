@@ -1,0 +1,202 @@
+# 服务端架构与实现
+
+本文记录当前实现。[Game](../apps/game/cmd/main.go) 注册 Player，[World](../apps/world/cmd/main.go) 注册 Avatar、NPC 和 Region。后续规划见[目标设计](server-design.md)。
+
+## 目标与部署单元
+
+这个示例验证三个问题。玩家如何持有长期数据，角色如何连续穿越由不同节点承载的空间，以及静止客户端如何看到其他实体移动。当前覆盖平面世界、角色碰撞、动态限入、基础 NPC 巡逻和签到榜。三维地形、装备属性计算、家园编辑、正式账号认证和位置持久化均未完成。
+
+```mermaid
+flowchart LR
+    C[客户端或 Robot] <-->|二进制 WebSocket| G[Gate / Session]
+    G -->|Ask| P[Game / Player]
+    P -->|SceneMove| A[Avatar]
+    P --> M[(MongoDB)]
+    P --> R[(Redis / rank)]
+    A --> E[东区 Region]
+    A --> W[西区 Region]
+    N[NPC] --> E
+    E <-->|边界镜像| W
+    E -->|RegionBatch| B[Grain EventStream]
+    W -->|RegionBatch| B
+    B --> V[Gate 视野副本]
+    V --> G
+    G -.-> D[(etcd)]
+    P -.-> D
+```
+
+Gate、Game 和 World 使用相同 app、version 和 etcd 发现集群成员。每个进程独立创建 Grain System，注册不同 Kind。World 可以同时承载所有分区，也可按东西区部署。跨区时迁移空间实体，行为 Actor 继续以原身份寻址。单节点模式也依赖 etcd。
+
+## 模块及写入边界
+
+| 模块和入口 | 维护的状态 | 协作与释放 |
+|---|---|---|
+| [启动器](../apps/shared/runner/runner.go) | 配置文件顺序、日志、退出信号 | 配置加载成功后启动，收到 SIGTERM 或 SIGINT 时关闭 System |
+| [Gate](../apps/gate/internal/ws.go) | 本机连接、只读空间副本 | 升级连接后创建 Session，退出时关闭连接并停止会话 |
+| [Session](../apps/gate/internal/session.go) | 玩家逻辑引用 | 每条连接依次处理请求，心跳本地返回，其他业务请求调用 Player |
+| [Player](../apps/game/internal/player_impl.go) | 玩家身份、基础速度来源 | UID 对应一个 Player，移动交给同名 Avatar，资料、签到和榜单委托 Services |
+| [Services](../apps/game/internal/services.go) | Mongo 客户端、Redis 池、榜单 | Game 启动时检查依赖，关停后释放连接 |
+| [行为 Actor](../apps/world/internal/scene/behavior.go) | 当前位置提示、最新属性、在途标志 | 同一实体只允许一条移动在途，重入时拒绝并发修改 |
+| [Region](../apps/world/internal/scene/region.go) | 本区权威实体、空间索引、限入区、变更日志和租约 | 通过邮箱串行修改，跨区交接见[世界设计](world.md) |
+| [世界基础类型](../apps/shared/world/world.go) | ID、坐标、网格方法 | 由拥有索引的调用方负责并发控制 |
+| [Robot](../apps/robot/main.go) | 游客密钥、请求序号、AOI 序号 | 校验请求类型与流水号，负载模式支持多 Gate |
+| [指标](../apps/shared/metrics/metrics.go) | 进程级聚合指标 | 按环境变量启用独立 HTTP 监听，无玩家标签 |
+
+玩家身份来自 32 字节游客密钥的 SHA-256 前 64 位右移一位。NPC 和玩家可以共用数字 ID，所有空间索引还需携带 NPC 标记。密钥代表游客身份，不能记入日志或写入公开配置。当前允许同一密钥建立多个连接，没有顶号机制。
+
+## 功能与协议
+
+[协议源文件](../proto/file/ret)定义二进制 ReqPack 和 ReplyPack。普通请求使用非零 sn，并保持 rpcId 和 sn 对应。客户端应先检查 code，再按 rpcId 解码 data。读超时 30 秒，写超时 3 秒。外层读取使用 65,537 字节有限流，含帧开销，客户端应让完整帧小于此限制。非法外层协议或非二进制消息断开连接。
+
+| ID | 功能 | 执行语义 |
+|---|---|---|
+| 10000 | Heartbeat | 空请求，维持连接，不延长角色存活 |
+| 10001 | GetUserInfo | 读取或创建玩家并返回 UID、名称 |
+| 10004 | CheckIn | 按 UTC 日期更新累计天数，随后写入榜单 |
+| 10005 | GetRank | 返回累计签到榜前十 |
+| 10006 | Move | 相对位移，首次使用零位移加入，返回权威位置、限入结果和附近对象 |
+| 10007 | WatchArea | 加入后开启或关闭本连接订阅，重新开启重置序号 |
+| 10008 | AreaDelta | 仅服务端推送，sn 为 0 |
+
+GetMails、NewMail 虽有协议声明，当前业务分发尚未实现。400 表示参数异常，404 表示未实现，500 表示内部编码错误，503 表示依赖或 Actor 暂时不可用。blocked 是成功处理后的移动结果，与请求失败分开统计。
+
+### 签到与榜单
+
+MongoDB 使用 app 同名库下的 player 集合，以 UID 为 _id，base.name 缺省 Guest。首次访问插入 gsgen 模型，签到按原 lastDay 条件增量写回，冲突时重新加载。日期使用 UTC 的 YYYY-MM-DD，lastDay 只前进。榜单使用 rank v1.0.0，键前缀为 app 加上 `:rank`，榜 ID 为 1，global 分组保留 100 名。Redis 写入失败时仍返回已保存的天数及 rank_pending。再次签到按绝对值补写，尚无后台对账或跨存储事务。
+
+### 移动与空间交接
+
+```mermaid
+sequenceDiagram
+    participant A as Avatar 或 NPC
+    participant S as 源 Region
+    participant T as 相邻 Region
+    A->>S: FRAME 等待 50 ms 帧边界
+    alt 内区且无活动租约
+        S-->>A: 本区提交及结果
+    else 边界或加入
+        A->>S: 按坐标顺序申请所需分区
+        A->>T: LOCK
+        A->>S: SOLVE 输入与邻区列表
+        S->>T: SYNC 请求边界变化
+        T-->>S: 基线或增量
+        S-->>A: 候选位置和受影响的限入状态
+        A->>T: APPLY
+        A->>S: APPLY
+        A->>S: RELEASE 所有参与者
+    end
+```
+
+图中两个参与者用于示意。实际加锁和提交按坐标顺序进行，最多四区。不涉及实体变更且前后均无关闭区域的邻区省略 APPLY。失败时向已尝试提交的区域恢复之前的快照。持有租约期间禁止广播半提交状态。租约、回滚和回复均可能受节点故障影响，未提供分布式原子提交。
+
+### AOI 内存和广播
+
+[Nearest](../apps/shared/world/nearest.go) 在固定数组内按距离平方、数字 ID 和类型二分插入，至多保留 32 项。只为最终入选对象构造协议数据，避免为全部候选创建切片再排序。Scene 和 Gate 共用该实现。
+
+1. [Region 广播器](../apps/world/internal/scene/broadcast.go) 在有实体或待发送删除时预约 200 ms 后的刷新。持锁时延迟至释放。首次和每约 2 秒使用完整基线，其余读取 512 项日志并合并同一实体的连续变化。无变化可跳过本轮。
+2. Grain PublishGlobal 将 RegionBatch 发布给集群内订阅者。所有 Gate 接收所有区域，当前未按 Gate 的实际订阅区域裁剪。该通道允许丢包，权威模拟不读取 Gate 副本。
+3. [Gate 缓存](../apps/gate/internal/cache.go) 按区域启动时间、代号和版本判断先后。缺口等待下一份完整基线。删除前核对当前归属，防止迁出事件清除新区域的实体。每秒清理超过 6 秒未刷新的副本。
+4. 每个连接每 230 ms 从本地索引选取附近实体。[差异计算](../apps/gate/internal/area.go) 对比上一份视野，输出进入、属性变化和离开。WebSocket 写锁串行化应答和推送。断开连接或退订会取消采样并等待退出。
+
+订阅前不保证 Gate 已收到本区基线。采样可能漏掉短暂出现的对象，也可能短暂看到各区不同时间的状态。首次基线延迟受发布周期、租约和集群收敛影响。客户端重订阅后以新的 initial 为准。
+
+## 代码变更与验证
+
+修改协议从仓库根执行下列命令。需要 protoc 和 protoc-gen-go，保留 inner 的 Go 包名 pbi。
+
+```sh
+protoc -I proto/file --go_out=paths=source_relative:proto/gen ret/1rpc.proto ret/move.proto inner/scene.proto
+go test -race ./apps/world/internal/scene ./apps/shared/world ./apps/gate/internal ./apps/game/internal ./apps/shared/config
+go vet ./apps/world/internal/scene ./apps/robot ./apps/gate/internal ./apps/shared/metrics
+```
+
+涉及内部协议升级时同步更新所有 Gate、Game 和 World。测试方法、监控面板和异常演练见[运行手册](operations.md)。
+
+## 3D 调试入口
+
+[Godot 客户端实现与启动](client.md)说明了坐标映射、WebSocket 状态机、视野订阅和双节点验证。小世界脚本为两个 World 设置 GRAIN_SMALL_WORLD=1，未启用时仍使用原地图。
+
+## Home 拆分前依赖清单
+
+| 注册 Kind | 实现和依赖 | 目标进程 |
+|---|---|---|
+| player | home/internal 的 Player 和 Services，使用 MongoDB 存档、Redis 排行榜，通过 inner.SceneMove 请求 Avatar | Game |
+| avatar、npc | scene 行为 Actor，使用共享空间类型、RegionOp 与 RegionView，巡逻数量由 GRAIN_PATROL_COUNT 控制 | World |
+| region_east、region_west | scene 分区、镜像与事件流，按 GRAIN_REGION_SIDE 选择注册，使用 GRAIN_CELL_CAP 和 GRAIN_SMALL_WORLD | World |
+
+Gate 保留 ws_server 和 session。各节点共享集群发现配置和 apps/shared/common 的 Kind，坐标及身份在 apps/shared/world，内外协议分别来自 proto/file/inner 和 proto/file/ret。旧版两个 Home 都要加载数据库配置。拆分后只有 Game 需要这些玩家存储凭据。验收见[基线](operations.md#a01-拆分前基线)。
+
+A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region 路由与启动统一使用 [RegionName 和 ParseRegionName](../apps/shared/world/region.go)，参数是分区索引，保持 world-1-X-Y 格式，拒绝尾随数据。[兼容测试](../apps/shared/world/contract_test.go)固定了 SceneMove 的字段编码和负坐标往返。Player 实现与 scene 互不导入，现由独立进程注册，Gate 找不到 Player 时返回 HTTP 503。
+
+## A06 身份与存档隔离
+
+[共享身份类型](../apps/shared/identity/identity.go)将账号和角色定义成不同的正 int64 类型，SessionID 为登录标识，不能用作登录凭据。world.ID 是 EntityID 的别名，沿用数字和 NPC 标记。以后由 Auth 确认账号与会话，Game 从可信会话取账号。当前 Gate、Godot、排行榜和移动仍走原游客路径。
+
+[Game 内部角色存储](../apps/game/internal/character.go)使用同库独立 character 集合。创建时由服务端生成随机正 63 位 _id，唯一键冲突最多尝试三次。每个文档含 accountId、name、schemaVersion（当前为 1）。同一账号可拥有多个角色。查询必须同时匹配角色和账号，缺失或未授权统一返回无记录，未知版本拒绝加载。没有按 UID 转移所有权的接口。
+
+游客 player 集合保持原结构，不回填版本、不自动导入。旧版回退时保留 character，旧代码继续读取 player。两集合即使数字相同也互不回退。此阶段仅提供内部存储方法，A09 再接入角色列表、创角幂等和选角。正式角色进入世界前还需隔离游客与正式角色的运行时身份。
+
+## gsgen 持久化
+
+[Player 和 Character](../apps/game/internal/player_model) 分别映射原 player 和 character 集合。只修改 *.model.go，运行 make model 生成访问器、父子脏标记、BSON 和克隆方法。业务层继续校验账号归属和版本。共享模型用于物品等可复用数据，网络消息、运行时空间索引和密钥配置不参与此生成。
+
+1. [mongo_helper](../apps/shared/mongo_helper/mongo.go) 的 FindOne、FindMany 在解码成功后递归 CleanDirty，批量邮件查询也走这条路径。生成的反序列化通过 setter 赋值，直接 Decode 时需自行清理。
+2. 新档构造后通过类型化 InsertOne 写入，成功后清理。gsgen v1.3.0 使用 ProxyBSON，子模型和容器显式声明 omitempty，沿用省略空指针的存档行为。列表按 BSON 数组编码。
+3. 已有档案通过 setter 修改。生成器使用 ReplaceChild 和 uint64 位掩码，子字段修改逐层传播。替换子对象时写入整个新值，旧对象解绑。调用 [SaveDirty](../apps/shared/mongo_helper/dirty.go) 前由调用方独占模型，提供 _id 和必要的归属、版本或旧值条件。BuildBson 生成 $set 和 $unset，禁止修改 _id，无变更不访问数据库，也不验证归属。仅成功匹配一条记录才清理。失败保留脏标记，冲突应重读并重新执行业务。
+4. [游客签到](../apps/game/internal/guest.go) 仍按请求加载，固定本次 UTC 日期。首次插入遇重复键或条件更新未命中时，在四秒超时内重读。更新只覆盖变更字段，保留未建模数据。相比原单次管道，首次签到需要读、写两次交互。未引入 Actor 缓存或定时刷盘。
+
+## A07 Auth 认证服务
+
+[Auth 入口](../apps/auth/cmd/main.go) 是独立 HTTPS 进程，负责账号唯一性、凭据安全存储、登录限流、封禁、登出与会话撤销，不接入游戏帧循环，也不修改角色档案。
+
+- **状态所有权**：MongoDB 同库 `account` 集合保存账号（`usernameLower` 唯一索引、随机正 63 位 `_id`、Argon2id PHC 密码摘要、封禁状态/到期时间、`tokenVersion`），`auth_session` 集合保存会话（`tokenHash` 与 `sessionId` 唯一索引、`expiresAt` TTL 索引、撤销标记）。原始口令与原始会话令牌不落库，也不进入任何 JSON、`String()` 或日志。
+- **配置与日志脱敏**：`[auth]` 配置与 `GRAIN_AUTH_*` 环境变量位于 [私有配置](../apps/shared/config/database.go)，不进入 `config.Get()`。[日志脱敏包装器](../apps/auth/internal/password.go) 拦截含 `password`、`token`、`ticket`、`secret`、`authorization`、`key` 等键的属性并替换为 `[REDACTED]`，同时 HTTP 层拒绝在 URL 查询参数中传入敏感字段。
+- **接口与故障语义**：提供 `GET /healthz`、`POST /v1/accounts`、`POST /v1/login`、`POST /v1/logout`、`GET /v1/session` 及由 `X-Admin-Token` 鉴权的封禁/解封/会话撤销接口。登录对不存在账号执行等开销虚拟 Argon2id 校验，返回统一 401；按 IP 与账号双维度限流（Redis Lua 固定窗口）返回 429 与 `Retry-After`；MongoDB 或 Redis 不可用时全部失败关闭返回 503，绝不回退游客。
+- **限制**：当前阶段完成账号与登录会话，一次性入服票据与 Gate 握手接入见 A08，在线顶号与宽限期见 A11。MongoDB 集成测试需外部独立实例（`GRAIN_TEST_MONGO_URI`）。
+
+## A08 一次性票据与 Gate WSS 首帧认证
+
+- **协议扩展**：[1rpc.proto](../proto/file/ret/1rpc.proto) 与 [auth.proto](../proto/file/ret/auth.proto) 新增 `AuthHandshake = 10009`，请求体携带一次性票据，应答返回 `account_id`、`session_id`、`conn_gen` 与 `expires_at_unix`。
+- **Auth 票据签发与原子消费**：[Auth 票据存储](../apps/auth/internal/ticket.go) 仅保存票据的 SHA-256 摘要（默认 TTL 30 秒），通过 `POST /v1/tickets`（Bearer 会话）签发并由 `POST /v1/internal/tickets/consume`（`X-Internal-Token` 鉴权）经 Redis Lua `GET+DEL` 原子单次消费。消费时校验目标 `serverId`、封禁状态、会话撤销与 `tokenVersion`，并递增账号连接代次 `connGen`。错服或重复消费立即拒绝且不保留票据。
+- **Gate WSS 与首帧校验**：[Gate 认证逻辑](../apps/gate/internal/auth.go) 与 [WebsocketServer](../apps/gate/internal/ws.go) 通过 [共享 HTTPS 客户端](../apps/shared/authclient/client.go) 调用 Auth。配置 `GRAIN_GATE_TLS_CERT`/`GRAIN_GATE_TLS_KEY` 时启用 TLS 1.2+ WSS。Gate 拒绝 URL 查询参数中的 `ticket`（HTTP 400）；未认证连接在 `GRAIN_GATE_HANDSHAKE_TIMEOUT`（默认 5 秒）内仅接受 `AuthHandshake` 首帧，超时或发送其他 RPC 返回 401 并关闭。Auth 或票据存储不可用返回 503，配置 Auth 后默认关闭游客入口（`GRAIN_GATE_ALLOW_GUEST=false`），绝不回退到游客。
+
+## A09 角色生命周期与进出世界
+
+- **协议与模型**：[1rpc.proto](../proto/file/ret/1rpc.proto) 与 [character.proto](../proto/file/ret/character.proto) 新增 `ListCharacters (10010)`、`CreateCharacter (10011)`、`SelectCharacter (10012)` 与 `LeaveWorld (10013)`；[scene.proto](../proto/file/inner/scene.proto) 新增 `AccountRPC`/`AccountRPCReply`、`CharacterRPC` 与 `SceneLeave`。[Character 模型](../apps/game/internal/player_model/character.model.go) 增加 `serverId` 与 `requestId` 并通过 `make model` 重新生成，MongoDB 集合建立 `(accountId, requestId)` 唯一部分索引以保证创角重试幂等。
+- **身份隔离与归属校验**：Game 新增 `AccountKind` 承载选角阶段操作，正式角色 `Player` 与 `Avatar` 均以 `"c:<characterId>"` 命名，与遗留游客纯数字 Actor 隔离且绝不读取 `player` 集合。Gate 通过 `AccountRPC` 与 `CharacterRPC` 传入经服务端校验的 `account_id`、`character_id` 与 `server_id`，客户端无法伪造操作者。跨账号或错服选角统一返回 403，复用 `request_id` 但参数不同返回 409。
+- **出生失败清理与退世界**：`SelectCharacter` 校验归属后调用 `Avatar` 零位移入场；若出生失败、限入拒绝或绑定失败，立即向 `Avatar` 发送 `SceneLeave` 从 Region 移除实体并保持未选角状态以供重试。`LeaveWorld` 或断线时停掉 `WatchArea` 并移除空间实体。
+
+## A11 单在线角色、顶号、租约与重连宽限期
+
+- **连接代次与顶号**：[OnlineSessionManager](../apps/game/internal/online.go) 维护账号维度的唯一在线角色、连接代次 `connGen`、租约到期时间与断线宽限期。高代次接入时触发本机及跨 Gate 的 `SessionKick` 关闭旧连接；若切换角色先对旧角色执行 `SceneLeave` 再出生新角色。
+- **防旧连接污染**：Game `Player` 在处理每条 `CharacterRPC` 前调用 `CheckWrite`，World `Avatar` 在 `SceneMove` / `SceneLeave` 上独立校验 `conn_gen` 单调不降（与 Region 迁移 `epoch` 相互独立）。旧代次写入、退世界与延迟断线通知均被拒绝或忽略，不会清除新连接绑定。
+- **宽限期与全量视野恢复**：活跃连接断线发送 `SessionDisconnect` 进入重连宽限期（默认 30 秒），宽限期内重连同角色复用已有 `Avatar` 避免重复实体，重新 `WatchArea` 重置序号下发 `initial=true` 全量视野；宽限期或租约到期后由 `SweepExpired` 释放空间实体。
+
+## A12 角色位置、地图与存档版本持久化
+
+- **模型与乐观锁**：[Character 模型](../apps/game/internal/player_model/character.model.go) 增加 `mapId`、`sceneId`、`posX`、`posY` 与单调递增的 `saveVersion`（由 `make model` 重新生成）。[持久化辅助](../apps/game/internal/character_persist.go) 与 `CharacterStore.SaveLocation` 以 `{"_id", "accountId", "saveVersion"}` 条件更新推进版本，旧版本写入返回 `errSaveVersionConflict`，防止旧存档或延迟刷盘覆盖新版位置。
+- **恢复与安全回退**：角色移动成功后按当前版本写回位置；断线、重启或跨区中断后重新选角时，Game 校验 `SafeSpawnPoint` 并将合法落点经 `SceneMove.has_spawn/spawn_x/spawn_y` 传给 World。[Scene.spawnAt](../apps/world/internal/scene/scene.go) 在坐标合法、未占满且未阻塞时恢复原位置，遇非法地图、越界或被占点自动回退至安全出生点。
+
+## A13 版本化属性快照与重同步
+
+- **协议与状态**：[scene.proto](../proto/file/inner/scene.proto) 新增 `AttrSnapshot`、`AttrSyncReply` 与 `AttrPullRequest`，`SpatialBody` 与 `Move.Nearby` 增加 `weapon_model` 字段以传递可见外观变化。
+- **单调版本与血量保护**：[AvatarStats](../apps/world/internal/scene/stats.go) 仅应用 `revision` 严格递增的快照，忽略乱序旧版本和重复快照；首次快照初始化当前血量为 `max_hp`，后续属性更新不重置当前血量（仅在 `max_hp` 降低时钳制）。
+- **重试与重建拉取**：[AttrSyncer](../apps/game/internal/stats_sync.go) 在推送失败时按最新 `revision` 自动退避重试，跳过中途已过时的版本；World `Avatar` 重建后 `NeedsResync()` 为真，自动向 `Player` 拉取全量属性快照。
+
+## A14 Gate 移动直达 Avatar
+
+- **高频直连与低频保留**：正式会话绑定角色后，[Gate Session](../apps/gate/internal/session.go) 默认将 `Move` 直接路由至 World `AvatarKind`（`"c:<charID>"`），携带经校验的 `conn_gen`；`GetUserInfo`、`GetRank`、`List/Create/SelectCharacter`、`LeaveWorld` 等低频业务继续经 `Game` 处理。
+- **失效路由与回退**：直达 `Ask` 失败时立即清空缓存的 `avatar` 引用并在零位移重试或下次请求重新 `ClusterRef` 寻址。回退方法：在 Gate 设置 `GRAIN_GATE_DIRECT_MOVE=false`（或 `0`）并重启 Gate，即可恢复 `Gate -> Player -> Avatar` 路径，无需改动 Game 或 World。
+
+## C01 至 C03 开放世界家园（Housing）
+
+- **模块与归属**：[apps/housing](../apps/housing/internal/housing.go) 维护 `Plot`、`Estate`、归属索引与 ACL 权限，并提供独立入口 [housing/cmd](../apps/housing/cmd/main.go) 注册 `EstateKind`。多人争地通过原子锁保证仅一人成功；业主离线后地产保持在线，按公开开关与访问/编辑授权处理访问与建造。
+- **建造与蓝图**：支持建筑与家具的预览、放置、移动、拆除及相对坐标蓝图导出/应用，严格校验地块越界与矩形重叠，并可序列化恢复保持重登布局一致。Godot 客户端支持 `B` 键开关建造预览层。
+- **跨区占地与投影**：[CrossRegionHousingCoordinator](../apps/housing/internal/projection.go) 对跨 Region 建筑执行预留 → 提交权威 Estate → 投影至受影响 Region 的静态碰撞与 AOI；任一区域预留失败自动补偿释放；区域重启后通过 `SyncEstateProjections` 按最新提交版本重建碰撞与可见数据。
+
+## P3 扩展模块（D01 至 D05）
+
+- **成长与赛季榜（Game）**：[progression.go](../apps/game/internal/progression.go) 实现多币种幂等账本 `Wallet`、坐骑速度属性同步 `MountManager` 与仅解锁一次的 `AchievementTracker`；[season_rank.go](../apps/game/internal/season_rank.go) 实现按 `reportID` 去重上报、赛季冻结切换与并发幂等领奖的 `SeasonRankService`。
+- **社交（Social）**：[apps/social/internal](../apps/social/internal/social.go) 实现双向好友、按在线 `gateID` 跨 Gate 投递的私聊/队伍/公会聊天、退队自动移交队长与即刻停投、公会权限分级校验。
+- **匹配（Match）**：[apps/match/internal](../apps/match/internal/match.go) 支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
+- **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/trade.go) 实现双人原子交易与拍卖行托管、撤单、并发一口价单赢家成交、投递失败自动退款与全局货币/物品严格守恒。

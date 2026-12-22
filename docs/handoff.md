@@ -1,0 +1,45 @@
+# grain_game 开发交接
+
+本项目用 Go、Grain 和 Godot 4 GDScript 验证无缝世界 MMORPG 的服务端设计。与用户用中文沟通。本文提供接手入口，进度只在 [Roadmap](roadmap.md) 维护。
+
+## 接手前十分钟
+
+1. 读 [AGENTS.md](../AGENTS.md)、[实施清单](roadmap.md) 和 [目标架构](server-design.md)。用户明确指定的工作优先。用户只说“继续”时，按清单优先级选择首个依赖已验收、可执行的未完成任务。
+2. 查看 git status --short、git diff --stat 和 git diff --cached --stat。可能存在大量已暂存的前序工作，保留这些改动。根目录有 .codegraph 时按 AGENTS.md 先查 CodeGraph。
+3. 用 Go 1.27 运行下面的检查，确认工作区状态。不要把 config/secret.toml、游客密钥、数据库连接串或认证票据放进日志、聊天和提交。测试优先使用独立本地库。
+
+```bash
+go version
+go tool gsgen_tools version
+go build ./apps/...
+go test ./...
+go test -race ./apps/...
+```
+
+4. 需要联机时按[运行手册](operations.md)准备 etcd、MongoDB 和 Redis。先运行 bash tools/small-world.sh，等 Ready 后在第二个终端运行 bash tools/baseline.sh。保持出生点为空，测试会写签到和排行榜。收到两条 PEER OK 和 Baseline OK 后，在第一个终端按 Ctrl+C。手动调试前重启小世界。详见 [Godot 客户端](client.md)。
+
+## 从哪里读代码
+
+| 要改的行为 | 优先阅读 | 当前边界 |
+|---|---|---|
+| 接入与身份 | [Gate](../apps/gate/internal/ws.go)、[游客解析](../apps/gate/internal/session_handler.go)、[共享 ID](../apps/shared/identity/identity.go) | 游客密钥派生 UID。正式登录、顶号和会话撤销尚待实现 |
+| 玩家数据 | [Player](../apps/game/internal/player_impl.go)、[游客](../apps/game/internal/guest.go)、[角色](../apps/game/internal/character.go) | Game 连接玩家库。player 与 character 隔离，禁止凭 UID 认领。正式角色仅有内部存储接口 |
+| 模型存储 | [模型](../apps/game/internal/player_model)、[增量写入](../apps/shared/mongo_helper/dirty.go) | 修改源模型后 make model。读取后清脏，成功保存后清脏。条件冲突重新读取，防止覆盖并发更新 |
+| 移动与同步 | [World 启动](../apps/world/cmd/main.go)、[场景](../apps/world/internal/scene)、[世界设计](world.md) | Gate → Player → Avatar → Region。变更批次发往 Gate。当前 Home 已拆除，历史性能数据需区分部署拓扑 |
+| 协议与客户端 | [协议源](../proto/file)、[网络](../client/network.gd)、[编码](../client/wire.gd)、[Robot](../apps/robot) | 先改协议源并重新生成 Go 文件。Godot 手写协议子集也要同步，检查大整数 ID 和有符号坐标 |
+
+## 本轮之后的工作
+
+2026-12-22 已完成 P0（A07–A14）、P1（B01–B10）、P2 开放世界家园（C01–C03）以及 P3 全部功能模块（D01–D05）的代码实现与竞态验证；剩余 **C04、C05、C06、C07 与 D06** 已交付分片/混沌/压测/告警代码与手册，当前状态为**待验证**，需要多台物理机集群与真实 Prometheus/MongoDB/Godot 环境完成现场验收：
+
+1. **宿主机 Godot 复测**：在 Windows + WSL 环境下启动带 Auth/Gate/Game/双 World 的集群，复测 `client/wire_test.gd`、正式登录/选服/选角 UI、F3 调试层与 B 键建造预览。
+2. **多物理机演练（C04、C05）**：按[跨机演练手册](operations.md#c04-至-c07-跨物理机演练压测与热点扩缩容手册)在不同物理机部署双 World，实测跨界/断网/杀进程恢复耗时与跨机子弹/庄园故障一致性。
+3. **阶梯压测与热点扩缩容（C06、C07）**：使用 `bin/robot -ramp 100,500,2000,10000` 记录真机各档规模、P50/P95/P99、失败数及资源瓶颈，实测热点隔离迁移与回退。
+4. **发布前演练（D06）**：在集群环境用 `promtool` 与 Grafana 验证 [alerts.yml](../deploy/monitoring/alerts.yml)，执行滚动升级、`mongodump`/`mongorestore` 备份恢复并记录实测 RTO 后将 C04–C07、D06 标为已完成。
+
+## 版本与已知限制
+
+- gsgen 根标签 v1.3.0 对应 5cbf5f6c0e92。go.mod 同时锁定运行库和工具，正常开发不需要同级 gsgen 仓库。不要用旧的全局生成器。升级检查与历史列表兼容见[模型验证](operations.md#gsgen-模型生成及验证)。
+- go test 未设置 GRAIN_TEST_MONGO_URI 时会跳过真实 MongoDB 隔离验证。使用允许创建和删除测试库的独立环境。联机启动偶有 MongoDB ping 超时，先核对服务和端口，避免将启动失败误判为模型回归。
+- go mod verify 在本机对升级前后的 rank v1.0.0 本地模块名替换都报告 missing ziphash。保留现有 replace。本轮 go vet ./apps/... 报告 shared/config 与 shared/table 中私有字段 JSON 标签告警。
+- 同机双 World 通过回归不代表已验证跨物理机容错、万人持续移动或正式认证。规划和已实现内容分别见[目标设计](server-design.md)与[当前架构](architecture.md)。

@@ -1,0 +1,278 @@
+package scene
+
+import (
+	"fmt"
+	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/world"
+	pbi "grain_game/proto/gen/inner"
+
+	"time"
+)
+
+const East = common.EastKind
+const West = common.WestKind
+
+type regionActor struct {
+	grain.BaseActor
+	feed     areaFeed
+	index    *Scene
+	sweep    time.Time
+	log      journal
+	ghosts   map[point]*mirror
+	waiting  []grain.Context
+	frame    uint64
+	capacity int
+	policy   policy
+	bodies   map[world.ID]*pbi.SpatialBody
+	zones    []*pbi.SpatialZone
+	queue    []waiter
+	wake     bool
+	token    string
+	until    time.Time
+}
+
+func (a *regionActor) Started() {
+	a.feed.started = time.Now().UnixNano()
+	key, err := world.ParseRegionName(a.Self().Name())
+	if err != nil {
+		panic(err)
+	}
+	a.feed.key = key
+}
+func (a *regionActor) PreStop() {
+	for _, w := range a.queue {
+		w.ctx.ReplyError(errBusy)
+	}
+	for _, ctx := range a.waiting {
+		ctx.ReplyError(errBusy)
+	}
+}
+
+type waiter struct {
+	ctx      grain.Context
+	deadline time.Time
+}
+
+func (a *regionActor) drain(now time.Time) {
+	for len(a.queue) > 0 {
+		w := a.queue[0]
+		expired := !now.Before(w.deadline)
+		if !expired && a.token != "" && now.Before(a.until) {
+			break
+		}
+		a.queue[0] = waiter{}
+		a.queue = a.queue[1:]
+		if expired {
+			metrics.Rejected.Inc()
+			w.ctx.ReplyError(errBusy)
+			continue
+		}
+		v := a.handle(w.ctx.Message().(*pbi.RegionOp), now)
+		v.Node = a.System().NodeID()
+		w.ctx.Reply(v)
+	}
+	if len(a.queue) > 0 && !a.wake {
+		_, err := a.ScheduleOnce(50*time.Millisecond, &pbi.LeaseWake{})
+		if err != nil {
+			for _, w := range a.queue {
+				w.ctx.ReplyError(err)
+			}
+			a.queue = nil
+			return
+		}
+		a.wake = true
+	}
+}
+func (a *regionActor) Receive(ctx grain.Context) {
+	if _, ok := ctx.Message().(*pbi.LeaseWake); ok {
+		a.wake = false
+		a.drain(time.Now())
+		return
+	}
+	if _, ok := ctx.Message().(*pbi.FrameTick); ok {
+		a.flush(time.Now())
+		a.scheduleFeed()
+		return
+	}
+	if _, ok := ctx.Message().(*pbi.AreaFlush); ok {
+		a.feed.pending = false
+		a.publish(time.Now())
+		return
+	}
+	defer a.scheduleFeed()
+	r, ok := ctx.Message().(*pbi.RegionOp)
+	if !ok {
+		ctx.ReplyError(fmt.Errorf("invalid region message"))
+		return
+	}
+	if r.Phase == pbi.RegionOp_LOCK && (len(a.queue) > 0 || a.token != "" && a.token != r.Token && time.Now().Before(a.until)) {
+		if len(a.queue) >= 128 {
+			metrics.Rejected.Inc()
+			ctx.ReplyError(errBusy)
+			return
+		}
+		metrics.Queued.Inc()
+		a.queue = append(a.queue, waiter{ctx, time.Now().Add(500 * time.Millisecond)})
+		a.drain(time.Now())
+		return
+	}
+	if r.Phase == pbi.RegionOp_FRAME {
+		a.enqueue(ctx, time.Now())
+		return
+	}
+	if r.Phase == pbi.RegionOp_SOLVE {
+		if a.token != r.Token || !time.Now().Before(a.until) {
+			ctx.Reply(&pbi.RegionView{})
+			return
+		}
+		if err := a.refresh(r); err != nil {
+			ctx.ReplyError(err)
+			return
+		}
+	}
+	v := a.handle(r, time.Now())
+	v.Node = a.System().NodeID()
+	ctx.Reply(v)
+	if r.Phase == pbi.RegionOp_RELEASE {
+		if a.feed.deferred {
+			a.publish(time.Now())
+		}
+		a.drain(time.Now())
+	}
+}
+func (a *regionActor) handle(r *pbi.RegionOp, now time.Time) *pbi.RegionView {
+	out := &pbi.RegionView{}
+	if r.Token == "" {
+		return out
+	}
+	if r.Phase == pbi.RegionOp_LOCK {
+		if a.token != "" && a.token != r.Token && now.Before(a.until) {
+			return out
+		}
+		a.token = r.Token
+		a.until = now.Add(4 * time.Second)
+		a.spatial(now)
+		if r.Input != nil {
+			if b := a.bodies[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]; b != nil {
+				out.Bodies = append(out.Bodies, b)
+			}
+		}
+		out.Closed = a.zones
+	} else {
+		if a.token != r.Token || !now.Before(a.until) {
+			return out
+		}
+		switch r.Phase {
+		case pbi.RegionOp_SYNC:
+			if len(r.Peers) != 1 {
+				return out
+			}
+			out.Delta = a.delta(r.Peers[0])
+		case pbi.RegionOp_RELEASE:
+			a.token = ""
+		case pbi.RegionOp_APPLY:
+			if b := r.Body; b != nil {
+				id := world.ID{Number: b.Uid, NPC: b.Npc}
+				if r.Remove {
+					if a.index != nil {
+						a.index.drop(id)
+					}
+					a.log.record(a.bodies[id], nil)
+					delete(a.bodies, id)
+				} else {
+					a.log.record(a.bodies[id], b)
+					a.bodies[id] = b
+					if a.index != nil {
+						a.index.put(b)
+					}
+				}
+			}
+			a.zones = r.Closed
+		case pbi.RegionOp_SOLVE:
+			if !valid(r.Input) {
+				return out
+			}
+			s := New()
+			s.policy = a.policy
+			s.capacity = a.capacity
+			idx := a.spatial(now)
+			center := point{}
+			pad := int32(10000)
+			if b := a.bodies[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]; b != nil {
+				center = point{X: b.X, Y: b.Y}
+				pad = 3800
+			}
+			idx.grid.Visit(center, center, pad, func(id world.ID) bool { s.put(a.bodies[id]); return true })
+			for _, peer := range r.Peers {
+				m := a.ghosts[point{X: peer.X, Y: peer.Y}]
+				if m == nil {
+					return out
+				}
+				for _, b := range m.bodies {
+					if a.bodies[identity(b)] == nil {
+						s.put(b)
+					}
+				}
+			}
+			for _, z := range r.Closed {
+				k := point{X: z.X, Y: z.Y}
+				if z.Disk {
+					restore(s.hot, k, s.capAt(k))
+				} else {
+					restore(s.cells, k, s.capAt(point{X: k.X * 3200, Y: k.Y * 3200}))
+				}
+			}
+			if r.Frame == 0 {
+				return out
+			}
+			tick := frameTime(r.Frame)
+			if p := s.players[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]; p != nil && tick.Before(p.last) {
+				tick = p.last
+			}
+			reply, err := s.move(r.Input, tick)
+			if err != nil {
+				return out
+			}
+			p := s.players[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]
+			out.Result = reply
+			out.Bodies = []*pbi.SpatialBody{{Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y, Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano()}}
+			for disk, m := range map[bool]map[point]occupancy{true: s.hot, false: s.cells} {
+				for k, v := range m {
+					if v.closed {
+						out.Closed = append(out.Closed, &pbi.SpatialZone{X: k.X, Y: k.Y, Disk: disk})
+					}
+				}
+			}
+		default:
+			return out
+		}
+	}
+	out.Ok = true
+	return out
+}
+func restore(m map[point]occupancy, k point, cap int) {
+	if v := m[k]; v.count > cap*4/5 {
+		v.closed = true
+		m[k] = v
+	}
+}
+func Options(side string, capacity int) []grain.Option {
+	if capacity < 1 || capacity > 1000000 {
+		panic("invalid GRAIN_CELL_CAP")
+	}
+	if side != "" && side != "east" && side != "west" {
+		panic("invalid GRAIN_REGION_SIDE")
+	}
+	p := policyFromEnv(capacity)
+	var opts []grain.Option
+	for _, kind := range []string{East, West} {
+		if side == "" || kind == "region_"+side {
+			opts = append(opts, grain.WithKind(kind, func() grain.Actor {
+				return &regionActor{capacity: capacity, policy: p, bodies: make(map[world.ID]*pbi.SpatialBody)}
+			}, grain.WithIdleTimeout(2*time.Minute)))
+		}
+	}
+	return opts
+}

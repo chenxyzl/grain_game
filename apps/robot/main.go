@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"github.com/gobwas/ws"
+	"github.com/gobwas/ws/wsutil"
+	"google.golang.org/protobuf/proto"
+	"grain_game/proto/gen/ret"
+	"log"
+	"net"
+	"os"
+	"time"
+)
+
+func main() {
+	endpoint := flag.String("url", "ws://127.0.0.1:8080/ws", "Gate websocket URL")
+	authURL := flag.String("auth", "", "Auth HTTPS base URL for formal login/ticket flow")
+	authCA := flag.String("auth-ca", "", "optional CA PEM file for Auth/Gate TLS")
+	insecureTLS := flag.Bool("insecure-tls", false, "skip TLS verification for local self-signed certs")
+	serverID := flag.String("server", "", "target server ID in formal Auth mode")
+	username := flag.String("user", "", "formal account username (auto-generated if empty)")
+	password := flag.String("pass", "", "formal account password (auto-generated if empty)")
+	charName := flag.String("char", "", "character name to select or create")
+	cross := flag.Bool("cross-node", false, "verify east-west round trip in an empty world")
+	watch := flag.Bool("watch", false, "verify stationary AOI observer sees a patrolling NPC")
+	connections := flag.Int("connections", 0, "run one Gate heartbeat burst")
+	players := flag.Int("players", 0, "concurrent moving AOI subscribers")
+	steps := flag.Int("steps", 40, "movement requests per player")
+	ramp := flag.String("ramp", "", "comma-separated staged player counts (e.g. 16,64,256,1000)")
+	flag.Parse()
+
+	if *ramp != "" {
+		stages, err := ParseRampStages(*ramp)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, n := range stages {
+			fmt.Printf("=== load stage players=%d steps=%d ===\n", n, *steps)
+			if *authURL != "" {
+				gameplayFormal(formalOptions{
+					AuthURL: *authURL, CACert: *authCA, InsecureTLS: *insecureTLS,
+					ServerID: *serverID, GateURL: *endpoint,
+				}, n, *steps)
+			} else {
+				gameplay(*endpoint, n, *steps)
+			}
+		}
+		return
+	}
+
+	if *authURL != "" {
+		opt := formalOptions{
+			AuthURL:     *authURL,
+			CACert:      *authCA,
+			InsecureTLS: *insecureTLS,
+			ServerID:    *serverID,
+			GateURL:     *endpoint,
+			Username:    *username,
+			Password:    *password,
+			CharName:    *charName,
+		}
+		if *players != 0 {
+			gameplayFormal(opt, *players, *steps)
+			return
+		}
+		runFormal(opt, *cross, *watch)
+		return
+	}
+	if *players != 0 {
+		gameplay(*endpoint, *players, *steps)
+		return
+	}
+	if *connections != 0 {
+		heartbeatLoad(*endpoint, *connections)
+		return
+	}
+	key := make([]byte, 32)
+	rand.Read(key)
+	if v := os.Getenv("GRAIN_ROBOT_KEY"); v != "" {
+		b, err := hex.DecodeString(v)
+		if err != nil || len(b) != 32 {
+			log.Fatal("expected 32-byte hex guest key")
+		}
+		key = b
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, _, _, err := ws.Dial(ctx, *endpoint+"?token="+hex.EncodeToString(key))
+	if err != nil {
+		log.Fatal("gate connection failed")
+	}
+	defer conn.Close()
+	var sn uint64
+	call := func(id ret.Rpc_Id, out proto.Message, input ...proto.Message) {
+		var dataIn []byte
+		if len(input) > 0 {
+			var err error
+			dataIn, err = proto.Marshal(input[0])
+			if err != nil {
+				log.Fatal(err)
+			}
+		}
+		sn++
+		req, err := proto.Marshal(&ret.ReqPack{Data: dataIn, Sn: sn, RpcId: int32(id)})
+		if err != nil || conn.SetDeadline(time.Now().Add(12*time.Second)) != nil || wsutil.WriteClientBinary(conn, req) != nil {
+			log.Fatal("send failed")
+		}
+		data, _, err := wsutil.ReadServerData(conn)
+		reply := new(ret.ReplyPack)
+		if err != nil || proto.Unmarshal(data, reply) != nil || reply.Sn != sn || reply.RpcId != int32(id) || reply.Code != 0 || proto.Unmarshal(reply.Data, out) != nil {
+			log.Fatalf("%v failed code=%d", id, reply.Code)
+		}
+	}
+	call(ret.Rpc_Heartbeat, new(ret.Heartbeat_Reply))
+	avatar := new(ret.Move_Reply)
+	call(ret.Rpc_Move, avatar)
+	if avatar.Blocked || avatar.Radius == 0 || avatar.Epoch == 0 {
+		log.Fatal("scene join failed")
+	}
+	if *watch {
+		call(ret.Rpc_WatchArea, new(ret.WatchArea_Reply), &ret.WatchArea_Request{Enabled: true})
+		verifyPatrol(conn)
+		return
+	}
+	if *cross {
+		if avatar.X != 0 {
+			log.Fatal("expected empty spawn")
+		}
+		first := avatar.RegionNode
+		epoch := avatar.Epoch
+		for i, dx := range []int32{-100, -10, 110} {
+			time.Sleep(300 * time.Millisecond)
+			call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx})
+			if i != 1 {
+				epoch++
+			}
+			fmt.Printf("node=%d epoch=%d x=%d\n", avatar.RegionNode, avatar.Epoch, avatar.X)
+			if avatar.Blocked || avatar.Epoch != epoch || avatar.X != []int32{-100, -110, 0}[i] || (avatar.RegionNode == first) != (i == 2) {
+				log.Fatal("migration failed")
+			}
+		}
+		return
+	}
+	info := new(ret.GetUserInfo_Reply)
+	call(ret.Rpc_GetUserInfo, info)
+	first, second := new(ret.CheckIn_Reply), new(ret.CheckIn_Reply)
+	call(ret.Rpc_CheckIn, first)
+	call(ret.Rpc_CheckIn, second)
+	if first.Days == 0 || first.Days != second.Days || second.RankPending {
+		log.Fatal("check-in or rank sync failed")
+	}
+	top := new(ret.GetRank_Reply)
+	call(ret.Rpc_GetRank, top)
+	if len(top.Entries) == 0 {
+		log.Fatal("empty board")
+	}
+	fmt.Printf("uid=%d days=%d top=%v\n", info.Base.Uid, second.Days, top.Entries)
+}
+
+func runFormal(opt formalOptions, cross, watch bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	fc, err := connectFormal(ctx, opt)
+	if err != nil {
+		log.Fatalf("formal connect failed: %v", err)
+	}
+	defer func() {
+		_ = fc.call(ret.Rpc_LeaveWorld, new(ret.LeaveWorld_Reply), &ret.LeaveWorld_Request{})
+		_ = fc.Close()
+	}()
+	if err := fc.call(ret.Rpc_Heartbeat, new(ret.Heartbeat_Reply)); err != nil {
+		log.Fatalf("heartbeat failed: %v", err)
+	}
+	avatar := fc.spawn
+	if avatar == nil || avatar.Blocked || avatar.Radius == 0 || avatar.Epoch == 0 {
+		log.Fatal("formal scene join failed")
+	}
+	if watch {
+		if err := fc.call(ret.Rpc_WatchArea, new(ret.WatchArea_Reply), &ret.WatchArea_Request{Enabled: true}); err != nil {
+			log.Fatalf("watch area failed: %v", err)
+		}
+		verifyPatrol(fc.conn)
+		return
+	}
+	if cross {
+		if avatar.X != 0 {
+			log.Fatal("expected empty spawn")
+		}
+		first := avatar.RegionNode
+		epoch := avatar.Epoch
+		for i, dx := range []int32{-100, -10, 110} {
+			time.Sleep(300 * time.Millisecond)
+			if err := fc.call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx}); err != nil {
+				log.Fatalf("formal move failed: %v", err)
+			}
+			if i != 1 {
+				epoch++
+			}
+			fmt.Printf("char=%d node=%d epoch=%d x=%d\n", fc.character.CharacterId, avatar.RegionNode, avatar.Epoch, avatar.X)
+			if avatar.Blocked || avatar.Epoch != epoch || avatar.X != []int32{-100, -110, 0}[i] || (avatar.RegionNode == first) != (i == 2) {
+				log.Fatal("formal migration failed")
+			}
+		}
+		return
+	}
+	info := new(ret.GetUserInfo_Reply)
+	if err := fc.call(ret.Rpc_GetUserInfo, info); err != nil {
+		log.Fatalf("get user info failed: %v", err)
+	}
+	fmt.Printf("account=%d char=%d name=%s\n", fc.auth.AccountId, info.Base.Uid, info.Base.Name)
+}
+
+func verifyPatrol(conn net.Conn) {
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for seq := uint64(1); ; seq++ {
+		data, _, err := wsutil.ReadServerData(conn)
+		r := new(ret.ReplyPack)
+		d := new(ret.AreaDelta)
+		if err != nil || proto.Unmarshal(data, r) != nil || r.Sn != 0 || r.RpcId != int32(ret.Rpc_AreaDelta) || proto.Unmarshal(r.Data, d) != nil || d.Sequence != seq || d.Initial != (seq == 1) {
+			log.Fatal("invalid or missing AOI push", err)
+		}
+		for _, v := range d.Updated {
+			if v.Npc {
+				fmt.Printf("NPC %d moved, AOI sequence %d\n", v.Id, seq)
+				return
+			}
+		}
+	}
+}

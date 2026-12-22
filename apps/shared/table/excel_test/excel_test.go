@@ -9,12 +9,13 @@ import (
 )
 
 func TestReadExcel(t *testing.T) {
-	f, err := excelize.OpenFile("")
+	f, err := excelize.OpenFile("../../../../table/_模板.xlsx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sheetName := range f.GetSheetList() {
-		fmt.Println(sheetName)
+	defer f.Close()
+	if len(f.GetSheetList()) == 0 {
+		t.Fatal("template contains no sheets")
 	}
 
 }

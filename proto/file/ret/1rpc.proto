@@ -13,6 +13,16 @@ message Rpc {
         GetUserInfo = 10001; //获取用户信息
         GetMails = 10002; //获取邮件列表
         NewMail = 10003; //通知新邮件
+        CheckIn = 10004;
+        GetRank = 10005;
+        Move = 10006;
+        WatchArea = 10007;
+        AreaDelta = 10008;
+        AuthHandshake = 10009;
+        ListCharacters = 10010;
+        CreateCharacter = 10011;
+        SelectCharacter = 10012;
+        LeaveWorld = 10013;
     }
 }
 

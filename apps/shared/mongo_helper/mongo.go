@@ -100,7 +100,11 @@ func (c *Collection[T]) FindMany(ctx context.Context, filter any, opts ...*optio
 }
 
 func (c *Collection[T]) InsertOne(ctx context.Context, doc *T, opts ...*options.InsertOneOptions) (*mongo.InsertOneResult, error) {
-	return c.col.InsertOne(ctx, doc, opts...)
+	result, err := c.col.InsertOne(ctx, doc, opts...)
+	if err == nil {
+		cleanLoaded(doc)
+	}
+	return result, err
 }
 
 func (c *Collection[T]) ReplaceOne(ctx context.Context, filter any, doc *T, opts ...*options.ReplaceOptions) (*mongo.UpdateResult, error) {
@@ -113,6 +117,7 @@ func FindOne[T any](ctx context.Context, col *mongo.Collection, filter any, opts
 	if err := col.FindOne(ctx, filter, opts...).Decode(&doc); err != nil {
 		return nil, err
 	}
+	cleanLoaded(&doc)
 	return &doc, nil
 }
 
@@ -130,6 +135,7 @@ func FindMany[T any](ctx context.Context, col *mongo.Collection, filter any, opt
 		if err := cursor.Decode(&doc); err != nil {
 			return nil, err
 		}
+		cleanLoaded(&doc)
 		docs = append(docs, &doc)
 	}
 	if err := cursor.Err(); err != nil {

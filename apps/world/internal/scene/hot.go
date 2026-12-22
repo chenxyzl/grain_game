@@ -1,0 +1,86 @@
+package scene
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+type policy struct {
+	half      int32
+	safe      int
+	low, high point
+}
+
+func policyFromEnv(capacity int) policy {
+	p := policy{limit, capacity * 2, point{X: -3200, Y: -3200}, point{X: 3200, Y: 3200}}
+	if v := os.Getenv("GRAIN_SMALL_WORLD"); v == "1" {
+		p.half = 6400
+	} else if v != "" && v != "0" {
+		panic("GRAIN_SMALL_WORLD must be 0 or 1")
+	}
+	if v := os.Getenv("GRAIN_SAFE_CAP"); v != "" {
+		n, e := strconv.Atoi(v)
+		if e != nil || n < capacity {
+			panic("invalid GRAIN_SAFE_CAP")
+		}
+		p.safe = n
+	}
+	if v := os.Getenv("GRAIN_SAFE_RECT"); v != "" {
+		n, e := fmt.Sscanf(v, "%d,%d,%d,%d", &p.low.X, &p.low.Y, &p.high.X, &p.high.Y)
+		if e != nil || n != 4 || p.low.X >= p.high.X || p.low.Y >= p.high.Y || p.low.X%3200 != 0 || p.low.Y%3200 != 0 || p.high.X%3200 != 0 || p.high.Y%3200 != 0 {
+			panic("GRAIN_SAFE_RECT requires cell-aligned bounds")
+		}
+	}
+	return p
+}
+func (s *Scene) safe(at point) bool {
+	return at.X >= s.low.X && at.Y >= s.low.Y && at.X < s.high.X && at.Y < s.high.Y
+}
+func (s *Scene) capAt(at point) int {
+	if s.safe(at) {
+		return s.policy.safe
+	}
+	return s.capacity
+}
+
+const radius = 1200
+
+func inside(p, c point) bool {
+	dx, dy := int64(p.X-c.X), int64(p.Y-c.Y)
+	return dx*dx+dy*dy <= radius*radius
+}
+
+// Overlapping density samples every 8 metres span cell and region edges.
+func disks(at point, fn func(point)) {
+	for x := at.X/800 - 2; x <= at.X/800+2; x++ {
+		for y := at.Y/800 - 2; y <= at.Y/800+2; y++ {
+			c := point{X: x * 800, Y: y * 800}
+			if inside(at, c) {
+				fn(c)
+			}
+		}
+	}
+}
+func adjust(m map[point]occupancy, k point, d, cap int) {
+	v := m[k]
+	v.count += d
+	if v.count <= 0 {
+		delete(m, k)
+		return
+	}
+	if v.count >= cap {
+		v.closed = true
+	} else if v.count <= cap*4/5 {
+		v.closed = false
+	}
+	m[k] = v
+}
+func (s *Scene) density(at point, d int) {
+	disks(at, func(c point) { adjust(s.hot, c, d, s.capAt(c)) })
+}
+func (s *Scene) heated(at point) bool {
+	hit := false
+	disks(at, func(c point) { hit = hit || s.hot[c].closed })
+	return hit
+}

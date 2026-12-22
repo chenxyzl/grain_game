@@ -1,0 +1,202 @@
+// Package scene simulates movement against a consistent neighborhood snapshot.
+package scene
+
+import (
+	"errors"
+	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/world"
+
+	"math"
+
+	"time"
+
+	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
+)
+
+const (
+	Radius = 40 // centimetres
+	limit  = 51200
+	lease  = 60 * time.Second
+)
+
+type point = world.Point
+type avatar struct {
+	world.Entity
+	revision     uint64
+	speed        uint32
+	last         time.Time
+	credit       float64
+	lastInputSeq uint64
+}
+type Scene struct {
+	capacity int
+	cells    map[point]occupancy
+	policy
+	hot     map[point]occupancy
+	grid    world.Grid
+	players map[world.ID]*avatar
+	statics *world.StaticMap
+}
+
+func New() *Scene {
+	return &Scene{hot: make(map[point]occupancy), capacity: 128, cells: make(map[point]occupancy), grid: make(world.Grid), players: make(map[world.ID]*avatar)}
+}
+
+// SetStatics attaches static terrain/tree/building colliders to the Scene.
+func (s *Scene) SetStatics(m *world.StaticMap) { s.statics = m }
+
+// Test the closest point on the entire segment, including both endpoints.
+// Exact contact is allowed, so adjacent players can move apart.
+func (s *Scene) free(uid world.ID, a, b point) bool {
+	if s.statics != nil && s.statics.SegmentBlocked(a, b, Radius) {
+		return false
+	}
+	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
+	d2 := dx*dx + dy*dy
+	free := true
+	s.grid.Visit(a, b, 2*Radius, func(id world.ID) bool {
+		if id == uid {
+			return true
+		}
+		p := s.players[id]
+		x, y := float64(p.Position.X-a.X), float64(p.Position.Y-a.Y)
+		t := 0.0
+		if d2 > 0 {
+			t = max(0, min(1, (x*dx+y*dy)/d2))
+		}
+		x -= t * dx
+		y -= t * dy
+		if x*x+y*y < 4*Radius*Radius {
+			free = false
+		}
+		return free
+	})
+	return free
+}
+
+func (s *Scene) move(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error) {
+	if !valid(r) {
+		return nil, errors.New("invalid movement snapshot")
+	}
+	s.expire(now)
+	return s.advance(r, now)
+}
+func (s *Scene) expire(now time.Time) {
+	for id, p := range s.players {
+		if now.Sub(p.last) >= lease {
+			if !id.NPC {
+				s.change(p.Position.Cell(), -1)
+				s.density(p.Position, -1)
+			}
+			s.grid.Remove(p.Entity)
+			delete(s.players, id)
+		}
+	}
+}
+func (s *Scene) advance(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error) {
+	uid := world.ID{Number: r.Uid, NPC: r.Npc}
+	p := s.players[uid]
+	if p == nil {
+		if r.HasSpawn {
+			p = s.spawnAt(uid, point{X: r.SpawnX, Y: r.SpawnY})
+		}
+		if p == nil {
+			p = s.spawn(uid)
+		}
+		if p == nil {
+			return nil, errors.New("spawn area full")
+		}
+		p.last = now
+	}
+	if r.Revision > p.revision {
+		p.speed = r.SpeedCm
+		p.revision = r.Revision
+	}
+	bound := s.half
+	if bound == 0 {
+		bound = limit
+	}
+	speed := float64(p.speed)
+	p.credit = min(speed/4, p.credit+max(0, now.Sub(p.last).Seconds())*speed)
+	p.last = now
+	d := r.Input
+	if d.InputSeq > 0 {
+		if d.InputSeq <= p.lastInputSeq {
+			// Ignore duplicate/reordered input sequence without double-moving.
+			region := p.Position.Region()
+			hot := s.heated(p.Position)
+			return &ret.Move_Reply{
+				WorldHalfCm: uint32(bound), Isolated: s.cells[p.Position.Cell()].closed || hot,
+				Hotspot: hot, NonCombat: s.safe(p.Position), Capacity: uint32(s.capAt(p.Position)),
+				RegionX: region.X, RegionY: region.Y, Epoch: p.Epoch, Nearby: s.nearby(p),
+				X: p.Position.X, Y: p.Position.Y, Radius: Radius, AckSeq: p.lastInputSeq,
+			}, nil
+		}
+		p.lastInputSeq = d.InputSeq
+	}
+	cost := math.Hypot(float64(d.Dx), float64(d.Dy))
+	blocked := cost > p.credit
+	denied := false
+	if !blocked {
+		to := point{X: p.Position.X + d.Dx, Y: p.Position.Y + d.Dy}
+		denied = !uid.NPC && (to.Cell() != p.Position.Cell() && s.cells[to.Cell()].closed || !s.heated(p.Position) && s.heated(to))
+		blocked = denied || to.X < -bound || to.Y < -bound || to.X > bound || to.Y > bound || !s.free(uid, p.Position, to)
+		if denied {
+			metrics.EntryDenied.Inc()
+		}
+		if !blocked {
+			prevRegion := p.Position.Region()
+			s.place(p, to)
+			if p.Position.Region() != prevRegion {
+				metrics.Migrations.Inc()
+			}
+			p.credit -= cost
+		}
+	}
+	region := p.Position.Region()
+	hot := s.heated(p.Position)
+	if hot {
+		metrics.Hotspots.Inc()
+	}
+	return &ret.Move_Reply{WorldHalfCm: uint32(bound), EntryDenied: denied, Isolated: s.cells[p.Position.Cell()].closed || hot, Hotspot: hot, NonCombat: s.safe(p.Position), Capacity: uint32(s.capAt(p.Position)), RegionX: region.X, RegionY: region.Y, Epoch: p.Epoch, Nearby: s.nearby(p), X: p.Position.X, Y: p.Position.Y, Blocked: blocked, Radius: Radius, AckSeq: p.lastInputSeq}, nil
+}
+
+func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
+	var near world.Nearest
+	s.grid.Visit(p.Position, p.Position, 1000, func(id world.ID) bool {
+		if p.ID != id {
+			near.Consider(id, p.Position, s.players[id].Position)
+		}
+		return true
+	})
+	result := make([]*ret.Move_Nearby, 0, len(near.IDs()))
+	for _, id := range near.IDs() {
+		q := s.players[id]
+		result = append(result, &ret.Move_Nearby{SpeedCm: q.speed, Revision: q.revision, Id: id.Number, Npc: id.NPC, X: q.Position.X, Y: q.Position.Y})
+	}
+	return result
+}
+
+// spawnAt attempts to spawn an entity at a saved coordinate if it is in bounds,
+// unobstructed, and not in a closed cell or hotspot. Returns nil so callers can
+// fall back safely to the default origin spawn solver.
+func (s *Scene) spawnAt(uid world.ID, at point) *avatar {
+	bound := s.half
+	if bound == 0 {
+		bound = limit
+	}
+	if at.X < -bound || at.X > bound || at.Y < -bound || at.Y > bound {
+		return nil
+	}
+	if !uid.NPC && (s.cells[at.Cell()].closed || s.heated(at)) {
+		return nil
+	}
+	if !s.free(uid, at, at) {
+		return nil
+	}
+	p := &avatar{Entity: world.Entity{ID: uid}}
+	s.place(p, at)
+	s.players[uid] = p
+	return p
+}

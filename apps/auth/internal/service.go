@@ -1,0 +1,464 @@
+package internal
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	"grain_game/apps/shared/identity"
+)
+
+// ServiceOptions configures Auth security and rate-limiting policies.
+type ServiceOptions struct {
+	SessionTTL        time.Duration
+	TicketTTL         time.Duration
+	LoginIPLimit      int
+	LoginAccountLimit int
+	RegisterIPLimit   int
+	RateWindow        time.Duration
+	Argon2            Argon2Params
+	Tickets           TicketStore
+	Servers           map[string]string // serverId -> gateUrl
+	Now               func() time.Time
+	Logger            *slog.Logger
+}
+
+func (o ServiceOptions) withDefaults() ServiceOptions {
+	if o.SessionTTL <= 0 {
+		o.SessionTTL = 24 * time.Hour
+	}
+	if o.TicketTTL <= 0 {
+		o.TicketTTL = 30 * time.Second
+	}
+	if o.LoginIPLimit <= 0 {
+		o.LoginIPLimit = 20
+	}
+	if o.LoginAccountLimit <= 0 {
+		o.LoginAccountLimit = 10
+	}
+	if o.RegisterIPLimit <= 0 {
+		o.RegisterIPLimit = 10
+	}
+	if o.RateWindow <= 0 {
+		o.RateWindow = time.Minute
+	}
+	if o.Argon2.Memory == 0 {
+		o.Argon2 = DefaultArgon2Params()
+	}
+	if o.Tickets == nil {
+		o.Tickets = NewMemoryTicketStore()
+	}
+	if o.Now == nil {
+		o.Now = func() time.Time { return time.Now().UTC() }
+	}
+	o.Logger = NewRedactedLogger(o.Logger)
+	return o
+}
+
+// ServerEntry advertises a selectable server and its Gate endpoint.
+type ServerEntry struct {
+	ServerID string `json:"serverId"`
+	GateURL  string `json:"gateUrl"`
+}
+
+// IssueTicketResult returns a short-lived one-time admission ticket.
+type IssueTicketResult struct {
+	Ticket    string    `json:"ticket"`
+	ServerID  string    `json:"serverId"`
+	GateURL   string    `json:"gateUrl,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ConsumedTicket is returned to Gate when a ticket is atomically validated and consumed.
+type ConsumedTicket struct {
+	AccountID identity.AccountID `json:"accountId"`
+	SessionID identity.SessionID `json:"sessionId"`
+	ConnGen   int64              `json:"connGen"`
+	ExpiresAt time.Time          `json:"expiresAt"`
+}
+
+// LoginResult is returned on successful credential verification.
+// SessionToken is returned once to the caller and never logged or stored in plaintext.
+type LoginResult struct {
+	AccountID    identity.AccountID `json:"accountId"`
+	SessionID    identity.SessionID `json:"sessionId"`
+	SessionToken string             `json:"sessionToken"`
+	ExpiresAt    time.Time          `json:"expiresAt"`
+}
+
+// SessionInfo describes an active validated session without exposing any secret.
+type SessionInfo struct {
+	AccountID identity.AccountID `json:"accountId"`
+	SessionID identity.SessionID `json:"sessionId"`
+	ExpiresAt time.Time          `json:"expiresAt"`
+}
+
+// RateLimitError carries the remaining backoff window for HTTP 429 responses.
+type RateLimitError struct {
+	RetryAfter time.Duration
+}
+
+func (e RateLimitError) Error() string { return ErrRateLimited.Error() }
+func (e RateLimitError) Unwrap() error { return ErrRateLimited }
+
+// Service implements Auth account lifecycle, login, ban, session revocation, and ticket issuance/consumption.
+type Service struct {
+	store   Store
+	limiter RateLimiter
+	tickets TicketStore
+	opts    ServiceOptions
+	logger  *slog.Logger
+}
+
+func NewService(store Store, limiter RateLimiter, opts ServiceOptions) *Service {
+	o := opts.withDefaults()
+	return &Service{
+		store:   store,
+		limiter: limiter,
+		tickets: o.Tickets,
+		opts:    o,
+		logger:  o.Logger,
+	}
+}
+
+func (s *Service) Health(ctx context.Context) error {
+	if err := s.store.Ping(ctx); err != nil {
+		return ErrStoreUnavailable
+	}
+	if err := s.limiter.Ping(ctx); err != nil {
+		return ErrStoreUnavailable
+	}
+	if err := s.tickets.Ping(ctx); err != nil {
+		return ErrStoreUnavailable
+	}
+	return nil
+}
+
+// ListServers returns configured servers sorted by serverId.
+func (s *Service) ListServers() []ServerEntry {
+	out := make([]ServerEntry, 0, len(s.opts.Servers))
+	for id, url := range s.opts.Servers {
+		out = append(out, ServerEntry{ServerID: id, GateURL: url})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ServerID < out[j].ServerID })
+	return out
+}
+
+// IssueTicket validates the caller's session and issues a short-lived one-time admission ticket.
+func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID string) (*IssueTicketResult, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return nil, ErrServerNotFound
+	}
+	var gateURL string
+	if len(s.opts.Servers) > 0 {
+		u, ok := s.opts.Servers[serverID]
+		if !ok {
+			return nil, ErrServerNotFound
+		}
+		gateURL = u
+	}
+	info, err := s.ValidateSession(ctx, rawSessionToken)
+	if err != nil {
+		return nil, err
+	}
+	acc, err := s.store.GetAccountByID(ctx, info.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	rawTicket, err := GenerateOpaqueToken()
+	if err != nil {
+		return nil, err
+	}
+	now := s.opts.Now()
+	expiresAt := now.Add(s.opts.TicketTTL)
+	t := &Ticket{
+		TicketHash:   HashToken(rawTicket),
+		AccountID:    info.AccountID,
+		SessionID:    info.SessionID,
+		TokenVersion: acc.TokenVersion,
+		ServerID:     serverID,
+		ExpiresAt:    expiresAt,
+		CreatedAt:    now,
+	}
+	if err := s.tickets.StoreTicket(ctx, t, s.opts.TicketTTL); err != nil {
+		return nil, ErrStoreUnavailable
+	}
+	s.logger.Info("auth ticket issued", "account_id", int64(info.AccountID), "session_id", string(info.SessionID), "server_id", serverID)
+	return &IssueTicketResult{
+		Ticket:    rawTicket,
+		ServerID:  serverID,
+		GateURL:   gateURL,
+		ExpiresAt: expiresAt,
+	}, nil
+}
+
+// ConsumeTicket atomically validates and consumes a one-time admission ticket for expectedServerID.
+func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID string) (*ConsumedTicket, error) {
+	expectedServerID = strings.TrimSpace(expectedServerID)
+	if rawTicket == "" || expectedServerID == "" {
+		return nil, ErrTicketInvalid
+	}
+	now := s.opts.Now()
+	t, err := s.tickets.ConsumeTicket(ctx, HashToken(rawTicket), now)
+	if err != nil {
+		return nil, err
+	}
+	if t.ServerID != expectedServerID {
+		s.logger.Warn("auth ticket rejected wrong server", "account_id", int64(t.AccountID), "expected_server", expectedServerID, "ticket_server", t.ServerID)
+		return nil, ErrTicketWrongServer
+	}
+	acc, err := s.store.GetAccountByID(ctx, t.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if acc.IsBanned(now) {
+		return nil, ErrAccountBanned
+	}
+	if acc.TokenVersion != t.TokenVersion {
+		return nil, ErrSessionRevoked
+	}
+	sess, err := s.store.GetSessionByID(ctx, t.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Revoked || sess.TokenVersion != acc.TokenVersion {
+		return nil, ErrSessionRevoked
+	}
+	if !now.Before(sess.ExpiresAt) {
+		return nil, ErrSessionExpired
+	}
+	connGen, err := s.store.NextConnGen(ctx, acc.ID)
+	if err != nil {
+		return nil, err
+	}
+	s.logger.Info("auth ticket consumed", "account_id", int64(acc.ID), "session_id", string(t.SessionID), "server_id", expectedServerID, "conn_gen", connGen)
+	return &ConsumedTicket{
+		AccountID: acc.ID,
+		SessionID: t.SessionID,
+		ConnGen:   connGen,
+		ExpiresAt: sess.ExpiresAt,
+	}, nil
+}
+
+func normalizeUsername(raw string) (lower, display string, err error) {
+	display = strings.TrimSpace(raw)
+	if len(display) < 3 || len(display) > 32 {
+		return "", "", ErrInvalidUsername
+	}
+	for i := 0; i < len(display); i++ {
+		c := display[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+		if !ok {
+			return "", "", ErrInvalidUsername
+		}
+	}
+	return strings.ToLower(display), display, nil
+}
+
+func validatePassword(password string) error {
+	if len(password) < 8 || len(password) > 128 {
+		return ErrInvalidPassword
+	}
+	return nil
+}
+
+func (s *Service) checkRate(ctx context.Context, key string, limit int, now time.Time) error {
+	allowed, retryAfter, err := s.limiter.Allow(ctx, key, limit, s.opts.RateWindow, now)
+	if err != nil {
+		return ErrStoreUnavailable
+	}
+	if !allowed {
+		return RateLimitError{RetryAfter: retryAfter}
+	}
+	return nil
+}
+
+// Register creates a new account with a unique case-insensitive username and Argon2id password hash.
+func (s *Service) Register(ctx context.Context, username, password, clientIP string) (*Account, error) {
+	now := s.opts.Now()
+	if err := s.checkRate(ctx, "reg:ip:"+clientIP, s.opts.RegisterIPLimit, now); err != nil {
+		s.logger.Warn("auth register rate limited", "ip", clientIP)
+		return nil, err
+	}
+	lower, display, err := normalizeUsername(username)
+	if err != nil {
+		return nil, err
+	}
+	if err := validatePassword(password); err != nil {
+		return nil, err
+	}
+	hash, err := HashPassword(password, s.opts.Argon2)
+	if err != nil {
+		return nil, err
+	}
+	acc, err := s.store.CreateAccount(ctx, lower, display, hash, now)
+	if err != nil {
+		return nil, err
+	}
+	s.logger.Info("auth account created", "account_id", int64(acc.ID), "username", acc.Username, "ip", clientIP)
+	return acc, nil
+}
+
+// Login verifies credentials, enforces rate limits and ban checks, and issues a new session.
+func (s *Service) Login(ctx context.Context, username, password, clientIP string) (*LoginResult, error) {
+	now := s.opts.Now()
+	if err := s.checkRate(ctx, "login:ip:"+clientIP, s.opts.LoginIPLimit, now); err != nil {
+		s.logger.Warn("auth login rate limited by ip", "ip", clientIP)
+		return nil, err
+	}
+	lower, _, err := normalizeUsername(username)
+	if err != nil {
+		DummyVerify(password, s.opts.Argon2)
+		return nil, ErrInvalidCredentials
+	}
+	if err := s.checkRate(ctx, "login:user:"+lower, s.opts.LoginAccountLimit, now); err != nil {
+		s.logger.Warn("auth login rate limited by account", "username", lower, "ip", clientIP)
+		return nil, err
+	}
+	if len(password) == 0 || len(password) > 128 {
+		DummyVerify(password, s.opts.Argon2)
+		return nil, ErrInvalidCredentials
+	}
+	acc, err := s.store.GetAccountByUsername(ctx, lower)
+	if errors.Is(err, ErrAccountNotFound) {
+		DummyVerify(password, s.opts.Argon2)
+		s.logger.Warn("auth login rejected", "reason", "unknown_account", "ip", clientIP)
+		return nil, ErrInvalidCredentials
+	}
+	if err != nil {
+		return nil, ErrStoreUnavailable
+	}
+	matched, err := VerifyPassword(password, acc.PasswordHash)
+	if err != nil || !matched {
+		s.logger.Warn("auth login rejected", "reason", "bad_password", "account_id", int64(acc.ID), "ip", clientIP)
+		return nil, ErrInvalidCredentials
+	}
+	if acc.IsBanned(now) {
+		s.logger.Warn("auth login rejected", "reason", "banned", "account_id", int64(acc.ID), "ip", clientIP)
+		return nil, ErrAccountBanned
+	}
+	rawToken, err := GenerateOpaqueToken()
+	if err != nil {
+		return nil, err
+	}
+	sessionID, err := GenerateSessionID()
+	if err != nil {
+		return nil, err
+	}
+	sess := &Session{
+		SessionID:    sessionID,
+		TokenHash:    HashToken(rawToken),
+		AccountID:    acc.ID,
+		TokenVersion: acc.TokenVersion,
+		ExpiresAt:    now.Add(s.opts.SessionTTL),
+		CreatedAt:    now,
+	}
+	if err := s.store.CreateSession(ctx, sess); err != nil {
+		return nil, ErrStoreUnavailable
+	}
+	s.logger.Info("auth login succeeded", "account_id", int64(acc.ID), "session_id", string(sessionID), "ip", clientIP)
+	return &LoginResult{
+		AccountID:    acc.ID,
+		SessionID:    sessionID,
+		SessionToken: rawToken,
+		ExpiresAt:    sess.ExpiresAt,
+	}, nil
+}
+
+// ValidateSession verifies a bearer session token against session revocation, expiry, account ban, and tokenVersion.
+func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*SessionInfo, error) {
+	if rawToken == "" {
+		return nil, ErrSessionNotFound
+	}
+	now := s.opts.Now()
+	sess, err := s.store.GetSessionByTokenHash(ctx, HashToken(rawToken))
+	if err != nil {
+		return nil, err
+	}
+	if sess.Revoked {
+		return nil, ErrSessionRevoked
+	}
+	if !now.Before(sess.ExpiresAt) {
+		return nil, ErrSessionExpired
+	}
+	acc, err := s.store.GetAccountByID(ctx, sess.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if acc.IsBanned(now) {
+		return nil, ErrAccountBanned
+	}
+	if sess.TokenVersion != acc.TokenVersion {
+		return nil, ErrSessionRevoked
+	}
+	return &SessionInfo{
+		AccountID: sess.AccountID,
+		SessionID: sess.SessionID,
+		ExpiresAt: sess.ExpiresAt,
+	}, nil
+}
+
+// Logout revokes the caller's session token.
+func (s *Service) Logout(ctx context.Context, rawToken string) error {
+	if rawToken == "" {
+		return ErrSessionNotFound
+	}
+	now := s.opts.Now()
+	if err := s.store.RevokeSessionByTokenHash(ctx, HashToken(rawToken), now); err != nil {
+		return err
+	}
+	s.logger.Info("auth session logged out")
+	return nil
+}
+
+// BanAccount bans an account and revokes all of its active sessions.
+func (s *Service) BanAccount(ctx context.Context, id identity.AccountID, reason string, duration time.Duration) error {
+	now := s.opts.Now()
+	var until *time.Time
+	if duration > 0 {
+		u := now.Add(duration)
+		until = &u
+	}
+	if err := s.store.BanAccount(ctx, id, strings.TrimSpace(reason), until, now); err != nil {
+		return err
+	}
+	s.logger.Warn("auth account banned", "account_id", int64(id), "has_expiry", until != nil)
+	return nil
+}
+
+// UnbanAccount lifts an active ban without restoring previously revoked sessions.
+func (s *Service) UnbanAccount(ctx context.Context, id identity.AccountID) error {
+	now := s.opts.Now()
+	if err := s.store.UnbanAccount(ctx, id, now); err != nil {
+		return err
+	}
+	s.logger.Info("auth account unbanned", "account_id", int64(id))
+	return nil
+}
+
+// RevokeAccountSessions invalidates all active sessions belonging to an account.
+func (s *Service) RevokeAccountSessions(ctx context.Context, id identity.AccountID) error {
+	now := s.opts.Now()
+	if err := s.store.RevokeAccountSessions(ctx, id, now); err != nil {
+		return err
+	}
+	s.logger.Warn("auth account sessions revoked", "account_id", int64(id))
+	return nil
+}
+
+// RevokeSession invalidates a single session by its public SessionID.
+func (s *Service) RevokeSession(ctx context.Context, sessionID identity.SessionID) error {
+	if sessionID == "" {
+		return ErrSessionNotFound
+	}
+	now := s.opts.Now()
+	if err := s.store.RevokeSessionByID(ctx, sessionID, now); err != nil {
+		return err
+	}
+	s.logger.Warn("auth session revoked", "session_id", string(sessionID))
+	return nil
+}

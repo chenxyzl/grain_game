@@ -1,0 +1,39 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+// XY ground plane, centimetres. Zero delta joins or refreshes the scene.
+message Move {
+  message Request { sint32 dx = 1; sint32 dy = 2; uint64 input_seq = 3; }
+  message Nearby { uint64 id = 1; bool npc = 2; sint32 x = 3; sint32 y = 4; uint32 speed_cm = 5; uint64 revision = 6; uint32 weapon_model = 7; }
+  message Reply {
+    sint32 x = 1;
+    sint32 y = 2;
+    bool blocked = 3;
+    uint32 radius = 4;
+    sint32 region_x = 5;
+    sint32 region_y = 6;
+    uint64 epoch = 7;
+    repeated Nearby nearby = 8;
+    bool entry_denied = 9;
+    bool isolated = 10;
+    uint64 region_node = 11;
+    bool non_combat = 12;
+    uint32 capacity = 13;
+    bool hotspot = 14;
+    uint32 world_half_cm = 15;
+    uint64 ack_seq = 16;
+  }
+}
+
+message WatchArea {
+  message Request { bool enabled = 1; }
+  message Reply {}
+}
+message AreaDelta {
+  uint64 sequence = 1;
+  bool initial = 2;
+  repeated Move.Nearby entered = 3;
+  repeated Move.Nearby updated = 4;
+  repeated Move.Nearby left = 5;
+}

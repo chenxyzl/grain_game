@@ -27,7 +27,7 @@ BUILD_CMD=go build $(BUILD_FLAGS)
 #proto可执行文件位置
 export PATH := $(CURRENT_DIR)/tools/:$(PATH)
 
-all: gate home
+all: auth gate game world housing
 
 version:
 	@echo CURRENT_DIR:$(CURRENT_DIR)
@@ -37,11 +37,20 @@ version:
 	@echo COMMIT_LOG:$(COMMIT_LOG)
 	@echo BUILD_TIME:$(BUILD_TIME)
 
+auth: version
+	$(BUILD_CMD) -o ./bin/auth apps/auth/cmd/main.go
+
 gate: version
 	$(BUILD_CMD) -o ./bin/gate apps/gate/cmd/main.go
 
-home: version
-	$(BUILD_CMD) -o ./bin/home apps/home/cmd/main.go
+game: version
+	$(BUILD_CMD) -o ./bin/game apps/game/cmd/main.go
+
+world: version
+	$(BUILD_CMD) -o ./bin/world apps/world/cmd/main.go
+
+housing: version
+	$(BUILD_CMD) -o ./bin/housing apps/housing/cmd/main.go
 
 clean:
 	cd bin && ./run.sh clean
@@ -63,16 +72,19 @@ proto: version
 
 
 IgnoreModelRef := "grain_game/apps/shared/common_model,grain_game/apps/shared/common_model.Item"
+GSGEN_TOOLS ?= go tool gsgen_tools
 model:version
-	gsgen_tools -d="$(CURRENT_DIR)/apps/shared/common_model/" -f=".model.go" -s -b
-	gsgen_tools -d="$(CURRENT_DIR)/apps/home/internal/home_model" -f=".model.go" -s -b -i=$(IgnoreModelRef)
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/common_model/" -f=".model.go" -s -b
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/game/internal/player_model" -f=".model.go" -s -b -i=$(IgnoreModelRef)
+	go test ./apps/game/internal -run '^(TestNestedDirtyPaths|TestAbsentChildren)$$'
+	go test ./apps/game/internal/player_model
 
 IgnoreTableRef := "time.Time"
 table:version
-	gsgen_tools -d="$(CURRENT_DIR)/apps/shared/table/" -f="_table.go" -i=$(IgnoreTableRef)
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/table/" -f="_table.go" -i=$(IgnoreTableRef)
 
 IgnoreConfigRef := ""
 config:version
-	gsgen_tools -d="$(CURRENT_DIR)/apps/shared/config/" -f=".conf.go" -i=$(IgnoreConfigRef)
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/config/" -f=".conf.go" -i=$(IgnoreConfigRef)
 
-.PHONY: proto table
+.PHONY: proto table model config

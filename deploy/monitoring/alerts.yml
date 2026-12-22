@@ -1,0 +1,42 @@
+groups:
+  - name: grain_game_release_alerts
+    rules:
+      - alert: GrainTargetDown
+        expr: up{job="grain"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Grain node {{ $labels.instance }} ({{ $labels.role }}) is down"
+
+      - alert: GrainHighUnavailableRate
+        expr: rate(grain_unavailable_total[1m]) > 1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated Gate 503 unavailable rate on {{ $labels.instance }}"
+
+      - alert: GrainRegionFrameSlowP99
+        expr: histogram_quantile(0.99, rate(grain_frame_seconds_bucket[1m])) > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "World Region frame P99 exceeds 50ms budget on {{ $labels.instance }}"
+
+      - alert: GrainLeaseRejectionsSpike
+        expr: rate(grain_lease_rejections_total[1m]) > 0.5
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Region lease rejections spiking on {{ $labels.instance }}"
+
+      - alert: GrainEntryDeniedSustained
+        expr: rate(grain_entry_denied_total[1m]) > 5
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "Sustained hotspot/cell admission denials on {{ $labels.instance }}"

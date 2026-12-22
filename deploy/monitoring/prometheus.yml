@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 5s
+rule_files:
+  - alerts.yml
+scrape_configs:
+  - job_name: grain
+    static_configs:
+      - targets: ['127.0.0.1:19100']
+        labels: {role: gate}
+      - targets: ['127.0.0.1:19101', '127.0.0.1:19102']
+        labels: {role: world}
+      - targets: ['127.0.0.1:19103']
+        labels: {role: game}
+      - targets: ['127.0.0.1:19104']
+        labels: {role: housing}

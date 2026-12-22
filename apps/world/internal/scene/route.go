@@ -1,0 +1,247 @@
+package scene
+
+import (
+	"crypto/rand"
+	"errors"
+	"github.com/chenxyzl/grain"
+	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/world"
+	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
+	"time"
+)
+
+var errBusy = errors.New("region busy or expired")
+
+type participant struct {
+	key  point
+	ref  grain.ActorRef
+	view *pbi.RegionView
+}
+
+func (b *behavior) request(ref grain.ActorRef, r *pbi.RegionOp) (*pbi.RegionView, error) {
+	v, e := b.Ask[*pbi.RegionView](ref, r)
+	if e != nil {
+		return nil, e
+	}
+	if !v.Ok {
+		return nil, errBusy
+	}
+	return v, nil
+}
+func zoneOwner(z *pbi.SpatialZone) point {
+	p := point{X: z.X, Y: z.Y}
+	if !z.Disk {
+		p.X *= 3200
+		p.Y *= 3200
+	}
+	return p.Region()
+}
+
+// Lock only regions touching the query, in coordinate order. The margin
+// covers spawn overflow, collision, visibility and density disks.
+func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
+	if time.Since(b.last) >= lease {
+		b.pos = point{}
+		b.last = time.Time{}
+	}
+	if b.last.IsZero() && input.HasSpawn {
+		b.pos = point{X: input.SpawnX, Y: input.SpawnY}
+	}
+	token := rand.Text()
+	source, err := regionRef(b.System(), b.pos.Region())
+	if err != nil {
+		return nil, err
+	}
+	frame, err := b.request(source, &pbi.RegionOp{Phase: pbi.RegionOp_FRAME, Input: input})
+	if err != nil {
+		return nil, err
+	}
+	if frame.Result != nil {
+		b.pos = point{X: frame.Result.X, Y: frame.Result.Y}
+		b.last = time.Now()
+		return frame.Result, nil
+	}
+	pad := int32(3800)
+	if b.pos == (point{}) {
+		pad = 10000
+	}
+	lo := point{X: b.pos.X - pad, Y: b.pos.Y - pad}.Region()
+	hi := point{X: b.pos.X + pad, Y: b.pos.Y + pad}.Region()
+	var parts []participant
+	defer func() {
+		for _, p := range parts {
+			_, _ = b.request(p.ref, &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_RELEASE})
+		}
+	}()
+	solve := &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_SOLVE, Input: input, Frame: frame.Frame, Rx: b.pos.Region().X, Ry: b.pos.Region().Y}
+
+	var previous *pbi.SpatialBody
+	for x := lo.X; x <= hi.X; x++ {
+		for y := lo.Y; y <= hi.Y; y++ {
+			key := point{X: x, Y: y}
+			ref, err := regionRef(b.System(), key)
+			if err != nil {
+				return nil, err
+			}
+			view, err := b.request(ref, &pbi.RegionOp{Token: token, Input: input})
+			if err != nil {
+				return nil, err
+			}
+			parts = append(parts, participant{key, ref, view})
+			if key != b.pos.Region() {
+				solve.Peers = append(solve.Peers, &pbi.RegionCursor{X: x, Y: y})
+			}
+			for _, v := range view.Bodies {
+				if v.Uid == input.Uid && v.Npc == input.Npc {
+					previous = v
+				}
+			}
+
+			solve.Closed = append(solve.Closed, view.Closed...)
+		}
+	}
+	if previous == nil && b.pos != (point{}) {
+		b.pos = point{}
+		return nil, errors.New("expired location; retry join")
+	}
+	v, err := b.request(source, solve)
+	if err != nil {
+		return nil, err
+	}
+	body := v.Bodies[0]
+	next := point{X: body.X, Y: body.Y}
+	var dest *participant
+	for i := range parts {
+		if parts[i].key == next.Region() {
+			dest = &parts[i]
+		}
+	}
+	if dest == nil {
+		return nil, errors.New("destination outside neighborhood")
+	}
+	apply := func(p participant, rollback bool) error {
+		op := &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_APPLY}
+		if p.key == next.Region() || p.key == b.pos.Region() {
+			op.Body = body
+			op.Remove = p.key != next.Region()
+			if rollback {
+				op.Remove = previous == nil || p.key != b.pos.Region()
+				if previous != nil {
+					op.Body = previous
+				}
+			}
+		}
+		// Preserve hysteresis outside the area affected by this move.
+		affected := func(z *pbi.SpatialZone) bool {
+			k := point{X: z.X, Y: z.Y}
+			if z.Disk {
+				return inside(next, k) || previous != nil && inside(b.pos, k)
+			}
+			return next.Cell() == k || previous != nil && b.pos.Cell() == k
+		}
+		op.Closed = nil
+		for _, z := range p.view.Closed {
+			if !affected(z) {
+				op.Closed = append(op.Closed, z)
+			}
+		}
+		for _, z := range v.Closed {
+			if affected(z) && zoneOwner(z) == p.key {
+				op.Closed = append(op.Closed, z)
+			}
+		}
+		if op.Body == nil && len(op.Closed) == 0 && len(p.view.Closed) == 0 {
+			return nil
+		}
+		if rollback {
+			op.Closed = p.view.Closed
+		}
+		_, e := b.request(p.ref, op)
+		return e
+	}
+	for i, p := range parts {
+		if err := apply(p, false); err != nil {
+			for _, done := range parts[:i+1] {
+				_ = apply(done, true)
+			}
+			return nil, err
+		}
+	}
+	b.pos = next
+	b.last = time.Now()
+	out := proto.CloneOf(v.Result)
+	out.RegionNode = dest.view.Node
+	return out, nil
+}
+
+// leave removes the entity from its current region immediately when exiting
+// the world or rolling back a failed spawn.
+func (b *behavior) leave(uid uint64) error {
+	if b.last.IsZero() {
+		return nil
+	}
+	key := b.pos.Region()
+	ref, err := regionRef(b.System(), key)
+	if err != nil {
+		return err
+	}
+	token := rand.Text()
+	view, err := b.request(ref, &pbi.RegionOp{Token: token, Input: &pbi.SceneMove{Uid: uid, Npc: b.npc}})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = b.request(ref, &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_RELEASE})
+	}()
+	_, err = b.request(ref, &pbi.RegionOp{
+		Token:  token,
+		Phase:  pbi.RegionOp_APPLY,
+		Body:   &pbi.SpatialBody{Uid: uid, Npc: b.npc},
+		Remove: true,
+		Closed: view.Closed,
+	})
+	if err != nil {
+		return err
+	}
+	b.pos = point{}
+	b.last = time.Time{}
+	return nil
+}
+
+func regionRef(sys *grain.System, k point) (grain.ActorRef, error) {
+	kind := East
+	if k.X < 0 {
+		kind = West
+	}
+	return sys.ClusterRef(kind, world.RegionName(k))
+}
+func (a *regionActor) refresh(r *pbi.RegionOp) error {
+	if a.ghosts == nil {
+		a.ghosts = make(map[point]*mirror)
+	}
+	for _, peer := range r.Peers {
+		key := point{X: peer.X, Y: peer.Y}
+		ref, err := regionRef(a.System(), key)
+		if err != nil {
+			return err
+		}
+		m := a.ghosts[key]
+		if m == nil {
+			m = &mirror{}
+			a.ghosts[key] = m
+		}
+		c := m.cursor
+		if c == nil {
+			c = &pbi.RegionCursor{X: r.Rx, Y: r.Ry}
+		}
+		v, err := a.Ask[*pbi.RegionView](ref, &pbi.RegionOp{Token: r.Token, Phase: pbi.RegionOp_SYNC, Peers: []*pbi.RegionCursor{c}})
+		if err != nil {
+			return err
+		}
+		if a.token != r.Token || !time.Now().Before(a.until) || !v.Ok || !m.merge(v.Delta) {
+			return errBusy
+		}
+	}
+	return nil
+}

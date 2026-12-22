@@ -1,0 +1,372 @@
+package internal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/chenxyzl/grain"
+	"go.mongodb.org/mongo-driver/mongo"
+	"google.golang.org/protobuf/proto"
+	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/identity"
+	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
+)
+
+const formalBaseSpeedCm uint32 = 600
+
+// FormalActorName returns the isolated Player/Avatar Grain actor name for a formal character.
+func FormalActorName(id identity.CharacterID) string {
+	return "c:" + strconv.FormatInt(int64(id), 10)
+}
+
+// SpawnTarget specifies the validated initial spawn position for EnterWorld.
+type SpawnTarget struct {
+	HasSpawn bool
+	X        int32
+	Y        int32
+}
+
+// WorldSpawner abstracts World Avatar entry and exit for character selection and cleanup.
+type WorldSpawner interface {
+	EnterWorld(ctx context.Context, charID identity.CharacterID, speedCm uint32, connGen int64, spawn SpawnTarget) (*ret.Move_Reply, error)
+	LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error
+}
+
+// AccountService executes verified character list, creation, selection, and world enter/leave.
+type AccountService struct {
+	store   CharacterStore
+	spawner WorldSpawner
+	online  *OnlineSessionManager
+	// Optional hook invoked after EnterWorld and before binding succeeds (for fault-injection testing).
+	postSpawn func(charID identity.CharacterID) error
+}
+
+func NewAccountService(store CharacterStore, spawner WorldSpawner) *AccountService {
+	return &AccountService{
+		store:   store,
+		spawner: spawner,
+		online:  NewOnlineSessionManager(OnlineOptions{}),
+	}
+}
+
+func NewAccountServiceWithOnline(store CharacterStore, spawner WorldSpawner, online *OnlineSessionManager) *AccountService {
+	if online == nil {
+		online = NewOnlineSessionManager(OnlineOptions{})
+	}
+	return &AccountService{
+		store:   store,
+		spawner: spawner,
+		online:  online,
+	}
+}
+
+func toSummary(c *model.Character) *ret.CharacterSummary {
+	return &ret.CharacterSummary{
+		CharacterId:   c.GetId(),
+		Name:          c.GetName(),
+		SchemaVersion: int32(c.GetSchema()),
+	}
+}
+
+// HandleAccountRPC dispatches pre-selection and world-exit RPCs using server-verified identity.
+func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountRPC) *pbi.AccountRPCReply {
+	if rpc == nil || rpc.Req == nil {
+		return &pbi.AccountRPCReply{Reply: &ret.ReplyPack{Code: 400, Msg: "invalid request"}}
+	}
+	reply := &ret.ReplyPack{Sn: rpc.Req.Sn, RpcId: rpc.Req.RpcId}
+	out := &pbi.AccountRPCReply{Reply: reply}
+	owner := identity.AccountID(rpc.AccountId)
+	if owner <= 0 {
+		reply.Code = 401
+		reply.Msg = "unauthenticated account"
+		return out
+	}
+
+	switch ret.Rpc_Id(rpc.Req.RpcId) {
+	case ret.Rpc_ListCharacters:
+		if rpc.BoundCharacterId != 0 {
+			reply.Code = 400
+			reply.Msg = "leave world before listing characters"
+			return out
+		}
+		if len(rpc.Req.Data) != 0 {
+			var body ret.ListCharacters_Request
+			if proto.Unmarshal(rpc.Req.Data, &body) != nil {
+				reply.Code = 400
+				return out
+			}
+		}
+		chars, err := a.store.ListByAccount(ctx, owner, rpc.ServerId)
+		if err != nil {
+			reply.Code = 503
+			reply.Msg = "character store unavailable"
+			return out
+		}
+		pbOut := &ret.ListCharacters_Reply{Characters: make([]*ret.CharacterSummary, 0, len(chars))}
+		for _, c := range chars {
+			pbOut.Characters = append(pbOut.Characters, toSummary(c))
+		}
+		raw, err := proto.Marshal(pbOut)
+		if err != nil {
+			reply.Code = 500
+			return out
+		}
+		reply.Data = raw
+		return out
+
+	case ret.Rpc_CreateCharacter:
+		if rpc.BoundCharacterId != 0 {
+			reply.Code = 400
+			reply.Msg = "leave world before creating character"
+			return out
+		}
+		var body ret.CreateCharacter_Request
+		if proto.Unmarshal(rpc.Req.Data, &body) != nil {
+			reply.Code = 400
+			return out
+		}
+		c, err := a.store.Create(ctx, owner, rpc.ServerId, body.Name, body.RequestId)
+		if err != nil {
+			switch {
+			case errors.Is(err, errInvalidCharName):
+				reply.Code = 400
+				reply.Msg = "character name must be 2-24 visible characters"
+			case errors.Is(err, errRequestIDConflict):
+				reply.Code = 409
+				reply.Msg = "request_id conflict"
+			case errors.Is(err, errCharacterLimit):
+				reply.Code = 403
+				reply.Msg = "character limit reached"
+			default:
+				reply.Code = 503
+				reply.Msg = "character creation unavailable"
+			}
+			return out
+		}
+		raw, err := proto.Marshal(&ret.CreateCharacter_Reply{Character: toSummary(c)})
+		if err != nil {
+			reply.Code = 500
+			return out
+		}
+		reply.Data = raw
+		return out
+
+	case ret.Rpc_SelectCharacter:
+		if rpc.BoundCharacterId != 0 {
+			reply.Code = 400
+			reply.Msg = "character already bound"
+			return out
+		}
+		var body ret.SelectCharacter_Request
+		if proto.Unmarshal(rpc.Req.Data, &body) != nil || body.CharacterId <= 0 {
+			reply.Code = 400
+			reply.Msg = "invalid character_id"
+			return out
+		}
+		charID := identity.CharacterID(body.CharacterId)
+		c, err := a.store.FindOwned(ctx, owner, charID, rpc.ServerId)
+		if err != nil {
+			switch {
+			case errors.Is(err, mongo.ErrNoDocuments), errors.Is(err, errWrongServer):
+				reply.Code = 403
+				reply.Msg = "character not found or forbidden"
+			case errors.Is(err, errCharacterSchema):
+				reply.Code = 500
+				reply.Msg = "unsupported character schema"
+			default:
+				reply.Code = 503
+				reply.Msg = "character lookup unavailable"
+			}
+			return out
+		}
+		if a.spawner == nil {
+			reply.Code = 503
+			reply.Msg = "world spawner unavailable"
+			return out
+		}
+		evictChar, reusedAvatar, err := a.online.BeginSelect(owner, charID, identity.SessionID(rpc.SessionId), rpc.ConnGen)
+		if err != nil {
+			reply.Code = 409
+			reply.Msg = "session superseded by newer connection"
+			return out
+		}
+		if evictChar != 0 && evictChar != charID {
+			_ = a.spawner.LeaveWorld(ctx, evictChar, rpc.ConnGen)
+		}
+		_, _, safeX, safeY, _ := SafeSpawnPoint(c.GetMapId(), c.GetSceneId(), c.GetPosX(), c.GetPosY(), DefaultBoundCm)
+		spawn, err := a.spawner.EnterWorld(ctx, charID, formalBaseSpeedCm, rpc.ConnGen, SpawnTarget{HasSpawn: true, X: safeX, Y: safeY})
+		if err != nil {
+			if !reusedAvatar {
+				_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
+			}
+			reply.Code = 503
+			reply.Msg = "world spawn failed"
+			return out
+		}
+		if spawn == nil || spawn.EntryDenied {
+			if !reusedAvatar {
+				_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
+			}
+			reply.Code = 503
+			reply.Msg = "spawn area denied entry"
+			return out
+		}
+		if a.postSpawn != nil {
+			if err := a.postSpawn(charID); err != nil {
+				if !reusedAvatar {
+					_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
+				}
+				reply.Code = 503
+				reply.Msg = "world bind failed"
+				return out
+			}
+		}
+		if err := a.online.CommitSelect(owner, charID, identity.SessionID(rpc.SessionId), rpc.ConnGen); err != nil {
+			if !reusedAvatar {
+				_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
+			}
+			reply.Code = 409
+			reply.Msg = "session superseded by newer connection"
+			return out
+		}
+		raw, err := proto.Marshal(&ret.SelectCharacter_Reply{
+			Character: toSummary(c),
+			Spawn:     spawn,
+		})
+		if err != nil {
+			_ = a.online.ExplicitLeave(owner, charID, rpc.ConnGen)
+			if !reusedAvatar {
+				_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
+			}
+			reply.Code = 500
+			return out
+		}
+		reply.Data = raw
+		out.BoundCharacterId = int64(charID)
+		return out
+
+	case ret.Rpc_LeaveWorld:
+		if rpc.BoundCharacterId <= 0 {
+			reply.Code = 400
+			reply.Msg = "no character in world"
+			return out
+		}
+		charID := identity.CharacterID(rpc.BoundCharacterId)
+		if _, err := a.store.FindOwned(ctx, owner, charID, rpc.ServerId); err != nil {
+			reply.Code = 403
+			reply.Msg = "character not found or forbidden"
+			return out
+		}
+		if err := a.online.ExplicitLeave(owner, charID, rpc.ConnGen); err != nil {
+			reply.Code = 409
+			reply.Msg = "session superseded by newer connection"
+			return out
+		}
+		if a.spawner != nil {
+			if err := a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen); err != nil {
+				reply.Code = 503
+				reply.Msg = "leave world failed"
+				return out
+			}
+		}
+		raw, err := proto.Marshal(&ret.LeaveWorld_Reply{})
+		if err != nil {
+			reply.Code = 500
+			return out
+		}
+		reply.Data = raw
+		out.LeftWorld = true
+		return out
+
+	default:
+		reply.Code = 404
+		return out
+	}
+}
+
+type accountActor struct {
+	grain.BaseActor
+	services *Services
+}
+
+func (s *Services) NewAccountActor() grain.Actor {
+	return &accountActor{services: s}
+}
+
+func (*accountActor) Started() {}
+func (*accountActor) PreStop() {}
+
+func (a *accountActor) Receive(ctx grain.Context) {
+	switch msg := ctx.Message().(type) {
+	case *pbi.AccountRPC:
+		expectedName := strconv.FormatInt(msg.AccountId, 10)
+		if msg.AccountId <= 0 || a.Self().Name() != expectedName {
+			ctx.Reply(&pbi.AccountRPCReply{Reply: &ret.ReplyPack{Sn: msg.GetReq().GetSn(), RpcId: msg.GetReq().GetRpcId(), Code: 403, Msg: "account mismatch"}})
+			return
+		}
+		reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		spawner := &grainWorldSpawner{actor: a}
+		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.services.online)
+		ctx.Reply(svc.HandleAccountRPC(reqCtx, msg))
+	case *pbi.SessionDisconnect:
+		if a.services.online != nil {
+			a.services.online.OnDisconnect(identity.AccountID(msg.AccountId), identity.CharacterID(msg.CharacterId), msg.ConnGen)
+		}
+	case *pbi.SessionLeaseRenew:
+		if a.services.online == nil {
+			ctx.Reply(&pbi.SessionLeaseReply{Ok: false, Reason: "online manager unavailable"})
+			return
+		}
+		until, err := a.services.online.RenewLease(identity.AccountID(msg.AccountId), identity.CharacterID(msg.CharacterId), msg.ConnGen)
+		if err != nil {
+			ctx.Reply(&pbi.SessionLeaseReply{Ok: false, Reason: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.SessionLeaseReply{Ok: true, ExpiresAtUnix: until.Unix()})
+	}
+}
+
+type grainWorldSpawner struct {
+	actor *accountActor
+}
+
+func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.CharacterID, speedCm uint32, connGen int64, spawn SpawnTarget) (*ret.Move_Reply, error) {
+	ref, err := g.actor.System().ClusterRef(common.AvatarKind, FormalActorName(charID))
+	if err != nil {
+		return nil, err
+	}
+	return g.actor.AskContext[*ret.Move_Reply](ctx, ref, &pbi.SceneMove{
+		Uid:      uint64(charID),
+		Input:    &ret.Move_Request{Dx: 0, Dy: 0},
+		Revision: 1,
+		SpeedCm:  speedCm,
+		ConnGen:  connGen,
+		HasSpawn: spawn.HasSpawn,
+		SpawnX:   spawn.X,
+		SpawnY:   spawn.Y,
+	})
+}
+
+func (g *grainWorldSpawner) LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error {
+	ref, err := g.actor.System().ClusterRef(common.AvatarKind, FormalActorName(charID))
+	if err != nil {
+		return err
+	}
+	rep, err := g.actor.AskContext[*pbi.SceneLeaveReply](ctx, ref, &pbi.SceneLeave{
+		Uid:     uint64(charID),
+		ConnGen: connGen,
+	})
+	if err != nil {
+		return err
+	}
+	if !rep.Ok {
+		return fmt.Errorf("world leave rejected for character %d", charID)
+	}
+	return nil
+}

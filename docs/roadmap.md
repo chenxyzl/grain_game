@@ -1,0 +1,119 @@
+# MMORPG 实施清单
+
+本页是任务状态的唯一记录。职责和调用链见[目标设计](server-design.md)，已落地行为见[架构](architecture.md)、[世界](world.md)、[客户端](client.md)和[运行手册](operations.md)。
+
+当前基线已有 Gate、独立 Game 与 World、游客身份、签到榜、玩家碰撞、NPC 巡逻、热点限入、跨进程迁移和 Godot 小世界。以下任务只标记剩余增量。同机双进程联调不能代替跨物理机验收。
+
+## 执行规则
+
+按 P0 到 P3、同级从上往下推进。优先选择依赖已验收的第一项，遇阻记录原因后可做独立项。依赖列列出直接前置，编号永久保留。
+
+- 状态依次为待做、进行中、待验证、已完成。受阻时标为阻塞并写明恢复条件。发现回归时重开原项。
+- 每实现一项就更新本页状态和下方履历，同时更新相关设计、实现、协议、配置、启动及测试说明。部分完成写明剩余范围，不等整个阶段结束。
+- 只有验收通过且文档同步后才能标为已完成。需要真机、集群或人工操作但尚未验证的部分保留待验证。新增或拆分任务时补齐编号、依赖和验收标准。
+
+## P0 服务拆分与正式登录
+
+目标是用正式账号进入双 World 小世界，重连和重启后角色数据正确。先保持原路由完成拆分，再改变身份和高频路径。
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| A01 | 已完成 | — | 盘点 Home 的 Kind、共享类型、配置和数据库依赖，补游客签到、移动、双端可见及跨区回归基线。记录可复跑的命令、环境及结果 |
+| A02 | 已完成 | A01 | 提取共享空间类型与消息契约，隔离 Player 和场景实现。检查无跨应用 internal 引用，原协议往返及基线通过 |
+| A03 | 已完成 | A02 | 建立 apps/game，迁入 Player、模型、存档与榜单服务。独立启动后可查档和签到，重复请求不重复发奖 |
+| A04 | 已完成 | A03 | 建立 apps/world，迁入 Avatar、NPC、Region 与空间模拟。验证东西区注册和迁移，World 无需玩家库凭据 |
+| A05 | 已完成 | A04 | 更新构建、配置、部署、监控、Godot 和 Robot 脚本。以 Gate、Game、双 World 重跑 A01，验证回退后移除旧 Home 入口 |
+| A06 | 已完成 | A05 | 定义账号、角色、会话和实体标识及存档版本。明确游客档案迁移或隔离策略，验证一账号多角色、旧档回滚与禁止凭 UID 认领 |
+| A06a | 已完成 | A06 | 统一 gsgen 持久化模型，验证增量更新、并发签到和失败重试 |
+| A06b | 已完成 | A06a | 在 gsgen 修复脏标记与空指针序列化，移除应用兼容脚本并重新生成验证 |
+| A06c | 已完成 | A06b | 升级 gsgen v1.3.0，验证存档、生成器与联机，补交接手册 |
+| A07 | 已完成 | A06 | 实现 Auth 账号建立、登录、限流、封禁及会话撤销。验证 HTTPS、凭据安全存储、错误登录拒绝及日志脱敏 |
+| A08 | 已完成 | A07 | Auth 签发短期票据，Gate 通过 WSS 首帧认证。验证并发消费仅一次成功、过期、错服、握手超时和依赖中断拒绝接入 |
+| A09 | 已完成 | A08 | Game 实现创角、列表、选角和进出世界。验证归属、重试幂等、越权拒绝和出生失败清理 |
+| A10 | 已完成 | A09 | Godot 增加登录、选服、选角和错误提示，Robot 接入同一协议。正式配置关闭游客入口，双客户端可互见并跨区 |
+| A11 | 已完成 | A10 | 实现单账号单在线角色、顶号、租约、登出与重连宽限期。验证旧连接不能写入或踢掉新连接，重连无重复实体且恢复全量视野 |
+| A12 | 已完成 | A11 | 保存角色位置、地图和存档版本。验证断线、进程重启、跨区中断后恢复，非法落点安全回退，旧存档不能覆盖新版 |
+| A13 | 已完成 | A12 | 建立版本化属性快照及重同步机制。验证乱序、重复、Avatar 重建和属性更新不重置当前血量 |
+| A14 | 已完成 | A13 | Gate 将移动直达 Avatar，保留低频业务经 Player。验证会话代次、限入、迁移和失效路由，记录改造前后延迟及回退方法 |
+
+## P1 世界模拟与可玩战斗
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| B01 | 已完成 | A05 | 完善 Godot 调试层，显示地块归属、实体数、迁移事件、热点和限入原因。与服务端指标核对战斗区和非战斗区的不同阈值及解除过程 |
+| B02 | 已完成 | A10 | 补齐客户端协议生成或兼容性测试，覆盖大整数 ID、负坐标、未知字段、增量缺口与全量恢复 |
+| B03 | 已完成 | A14、B02 | 移动增加输入序号、客户端预测、服务端校正和远端插值。模拟延迟、抖动及跨区拒绝，验证最终位置收敛 |
+| B04 | 已完成 | B03 | 接入地形高度与树木、建筑静态碰撞。验证客户端表现和权威位置一致，跨边界无法穿墙 |
+| B05 | 已完成 | A12 | 区分 World、Map、Scene、Region，加入实例创建、回收与切换。相同坐标的两个副本互不可见，回收无残留订阅 |
+| B06 | 已完成 | A13 | 实现背包、装备、属性计算和外观同步。重复换装不复制物品，重登属性一致，旁观者看到变化 |
+| B07 | 已完成 | B03、B06 | 实现技能学习、选中目标、施法、冷却、增益、伤害、死亡与复活。客户端显示状态，非法距离和重复施法被拒绝 |
+| B08 | 已完成 | B05、B07 | 实现子弹及范围效果跨区交接。验证寿命、命中记录、取消与重试，跨节点不重复扣血、不串副本 |
+| B09 | 已完成 | B04、B07 | NPC 从巡逻扩展到寻路、仇恨、追击、脱战、死亡和刷新。验证跨区追击与目标掉线清理 |
+| B10 | 已完成 | B09 | 串联任务、击杀、掉落、奖励和存档。Godot 可完成一次任务，重连或重试不重复领取 |
+
+## P2 开放世界家园与分布式验证
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| C01 | 已完成 | B04、B05 | 建立 Housing、Plot、EstateActor 及归属索引。验证多人争地仅一人成功、离线访问与编辑授权 |
+| C02 | 已完成 | C01 | Godot 支持建筑、家具和蓝图的预览、放置、移动、拆除。服务端拒绝越界和重叠，重登布局一致 |
+| C03 | 已完成 | C02 | 实现跨区占地预留、提交、释放和版本化投影。验证跨区 AOI、碰撞、失败补偿及区域重启重建 |
+| C04 | 待验证 | A14、B01 | 在不同物理机部署 World，测试玩家与 NPC 反复越界、断网和节点退出。记录恢复时间，检查无双写、无幽灵实体 |
+| C05 | 待验证 | B08、C03、C04 | 补齐跨机子弹和庄园故障演练，验证重试后命中与建筑版本一致，并记录恢复步骤 |
+| C06 | 待验证 | C04 | Robot 分别压测登录、持续移动、AOI、聚集限入和跨区，逐级提高到目标万人规模。记录实际达到的规模、时长、失败数、分位延迟、资源与瓶颈 |
+| C07 | 待验证 | C06 | 根据压测结果验证热点隔离、区域分配与扩缩容。验证迁移期间仅一个权威写入者，记录回退与长稳结果 |
+
+## P3 玩法扩展与发布准备
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| D01 | 已完成 | B10 | 完善货币、坐骑和成就，验证余额一致、骑乘属性同步和成就只解锁一次 |
+| D02 | 已完成 | A11 | Social 实现好友、聊天、队伍与公会，验证跨 Gate 投递、退队和权限变化 |
+| D03 | 已完成 | B05、B10、D02 | Match 接入副本和竞技场，验证取消、超时、掉线、实例结算与回收 |
+| D04 | 已完成 | D01 | Trade 接入交易和拍卖行，验证并发购买、撤单、失败退款及物品货币守恒 |
+| D05 | 已完成 | B10 | 从签到榜扩展赛季排行，验证重复上报、赛季切换和奖励幂等 |
+| D06 | 待验证 | C05、C07 | 发布前演练监控告警、滚动升级、数据备份恢复与版本回退。记录兼容范围、实测恢复时间和未解决风险 |
+
+## 实施履历
+
+每次更新追加一行，同一编号可多次记录。证据可链接到对应手册的具体章节，不记录凭据。
+
+| 日期 | 编号与状态 | 实际改动及文档链接 | 验证命令、环境及结果 | 剩余事项或阻塞 |
+|---|---|---|---|---|
+| 2026-12-22 | A01 已完成 | [依赖清单](architecture.md)、[回归脚本](operations.md#a01-拆分前基线)，修复 Excel 测试空文件名 | WSL 双 Home 上 bash tools/baseline.sh 通过，竞态测试中 Excel 用例修复后复测 | 跨机验证留给 C04 |
+| 2026-12-22 | A02 已完成 | [共享寻址和协议兼容测试](architecture.md) | WSL 上 go test -race ./apps/... 与 bash tools/baseline.sh 通过，go list -deps 核对依赖 | A03 拆出 Game |
+| 2026-12-22 | A03 已完成 | [Game 独立注册 Player](architecture.md)，迁移模型和存储 | WSL 本地 MongoDB、Redis，bash tools/baseline.sh 查档、重复签到及读榜通过 | 正式账号见 A06 |
+| 2026-12-22 | A04 已完成 | [World 承载场景](world.md)，不传玩家存储凭据 | go test -race ./apps/... 通过，双 World 往返 Epoch 2、2、3 | 跨机留给 C04 |
+| 2026-12-22 | A05 已完成 | [启动与回退](operations.md#a03-至-a05-拆分与回退)，替换 Home 入口及监控目标 | go build ./apps/... 通过，新版四进程和旧版独立快照均通过 bash tools/baseline.sh | 新监控目标未做 Grafana 联调 |
+| 2026-12-22 | A06 已完成 | [身份与存档隔离](architecture.md#a06-身份与存档隔离) | 本地 MongoDB 开启 GRAIN_TEST_MONGO_URI，go test -race ./apps/... 通过。首次基线 MongoDB ping 超时，重跑 bash tools/baseline.sh 通过 | A07 登录，A09 角色接口和运行时身份隔离 |
+| 2026-12-22 | A06a 已完成 | [gsgen 持久化](architecture.md#gsgen-持久化)、[生成命令](operations.md#gsgen-模型生成及验证) | make model、go build ./apps/...、本地 MongoDB 下 go test -race ./apps/...、四进程 baseline 通过。16 并发签到只加一天 | go vet 仍报告已有 shared/table 私有字段 JSON 标签，未修改配置表 |
+| 2026-12-22 | A06b 已完成 | 同级 gsgen 修复 SetParent 和 BSON 空指针，[应用重新生成](operations.md#gsgen-模型生成及验证) | 两仓 make model 和竞态测试、MongoDB 集成、四进程基线通过 | 本地 1.2.1-dev，未发布 |
+| 2026-12-22 | A06c 已完成 | [gsgen v1.3.0](operations.md#gsgen-模型生成及验证)、[交接入口](handoff.md) | make model table config、编译、Go 测试、MongoDB 竞态测试通过。首次启动 MongoDB ping 超时，重跑四进程基线通过 | 未迁移外部库。升级前后 rank 均有 ziphash 告警 |
+| 2026-12-22 | A07 已完成 | [Auth 认证服务](architecture.md#a07-auth-认证服务)、[启动与验证](operations.md#a07-auth-启动与验证)，新增 `apps/auth`、私有 `[auth]` 配置与 `Makefile` 构建目标 | `go build ./apps/...`、`go vet ./apps/auth/...`、`go test -race ./apps/...`（HTTPS TLS 1.2+、Argon2id/SHA-256 存储、并发注册、限流、封禁、撤销、依赖 503 及日志脱敏）及本地 `redis-server` Lua 限流实测通过 | 独立 MongoDB 集成测试需设置 `GRAIN_TEST_MONGO_URI`；一次性票据与 Gate 接入见 A08 |
+| 2026-12-22 | A08 已完成 | [一次性票据与 Gate WSS 认证](architecture.md#a08-一次性票据与-gate-wss-首帧认证)、[WSS 验证](operations.md#a08-票据与-gate-wss-配置与验证)，新增 `AuthHandshake` 协议、`apps/shared/authclient`、Redis 原子消费票据与 Gate TLS/首帧认证 | `protoc` 重新生成协议，`go build ./apps/...`、`go vet`、`go test -race`（WSS 并发消费 12 中仅 1 成功、过期 401、错服 403、非首帧拒绝、超时断开、Auth 中断 503、禁游客回退）及本地 `redis-server` Lua 原子票据实测通过 | 选角与进入世界见 A09 |
+| 2026-12-22 | A09 已完成 | [角色生命周期与进出世界](architecture.md#a09-角色生命周期与进出世界)，新增 `List/Create/SelectCharacter` 与 `LeaveWorld` 协议、Game `AccountKind`、幂等 `requestId` 索引、`c:<id>` 运行时隔离与 `SceneLeave` 清理 | `protoc`、`make model`、`go build ./apps/...`、`go test -race ./apps/...` 通过（归属与错服 403、幂等重试与冲突 409、出生失败/限入/绑定失败自动清理及断线退出验证） | Godot 与 Robot 接入正式协议见 A10 |
+| 2026-12-22 | A10 已完成 | [Godot 正式登录与选角](client.md#正式登录参数与界面)、`apps/robot/auth.go` 正式协议与 `config/release.toml` 关闭游客入口（`gate.allowGuest = false`） | `go build ./apps/...`、`go vet ./apps/robot/... ./apps/gate/...`、`go test -race ./apps/robot ./apps/shared/config ./apps/gate/internal` 通过（双正式 Robot 客户端 HTTPS+WSS 互见 AOI 与跨区往返、release 配置关游客校验） | Windows Godot 图形/无头实机联机需在宿主机运行 `godot_console.exe` 复测 |
+| 2026-12-22 | A11 已完成 | [单在线角色、顶号、租约与宽限期](architecture.md#a11-单在线角色顶号租约与重连宽限期)，新增 `OnlineSessionManager`、`SessionKick/Disconnect/LeaseRenew` 协议与 World `conn_gen` 校验 | `protoc`、`go build ./apps/...`、`go vet`、`go test -race ./apps/game/internal ./apps/gate/internal ./apps/world/internal/scene` 通过（顶号踢旧、旧连接写/退/延迟断线被拒、宽限期复用 Avatar、到期释放及重连全量 AOI 恢复） | 角色位置与存档版本持久化见 A12 |
+| 2026-12-22 | A12 已完成 | [角色位置、地图与存档版本](architecture.md#a12-角色位置地图与存档版本持久化)，扩展 `Character` gsgen 模型、`SaveLocation` 乐观锁、`SafeSpawnPoint` 与 World `spawnAt` | `protoc`、`make model`、`go build ./apps/...`、`go vet ./apps/world/...`、`go test -race ./apps/game/internal ./apps/world/internal/scene` 通过（断线重启恢复、非法地图/越界/占点安全回退、旧存档版本冲突拒绝覆盖） | 版本化属性快照与重同步见 A13 |
+| 2026-12-22 | A13 已完成 | [版本化属性快照与重同步](architecture.md#a13-版本化属性快照与重同步)，新增 `AttrSnapshot/SyncReply/PullRequest`、World `AvatarStats` 与 Game `AttrSyncer` | `protoc`、`go build ./apps/...`、`go vet ./apps/world/...`、`go test -race ./apps/game/internal ./apps/world/internal/scene` 通过（乱序与重复忽略、换装不重置血量、上限降低钳制、推送重试跳至最新及重建拉取全量） | Gate 移动直达 Avatar 见 A14 |
+| 2026-12-22 | A14 已完成 | [Gate 移动直达 Avatar](architecture.md#a14-gate-移动直达-avatar)、[路由基准与回退](operations.md#a14-gate-直达-avatar-路由基准与回退)，新增 `GRAIN_GATE_DIRECT_MOVE` 开关与 `forwardDirectMove` | `go build ./apps/...`、`go vet ./apps/gate/...`、`go test -race ./apps/gate/internal` 与 `BenchmarkMoveRoutingHopComparison` 通过（进程内分发 1015→451 ns/op、10→5 allocs/op；验证代次拒绝、限入、迁移、失效重寻址与开关回退） | 跨进程端到端延迟待集群压测（C06）实测 |
+| 2026-12-22 | B01 已完成 | [Godot F3 调试层](client.md#操作与验收)、新增 `grain_entry_denied_total`/`grain_hotspot_activations_total`/`grain_region_migrations_total` 指标及战斗/非战斗阈值测试 | `go build ./apps/...`、`go vet`、`go test -race ./apps/world/internal/scene -run TestCombatVsNonCombatThresholdsHysteresisAndMetrics` 通过（核对 TOWN 2x 上限、FIELD 1x 上限、80% 解除与限入指标计数） | Godot 界面显示需在宿主机图形环境目检 |
+| 2026-12-22 | B02 已完成 | 新增 [客户端协议兼容测试](../apps/shared/world/client_wire_compat_test.go) 与 [GDScript 无头兼容脚本](../client/wire_test.gd) | `go test -race -v ./apps/shared/world` 通过（63 位大整数 ID、ZigZag 负坐标、4 类未知 wire type 跳过、AOI 序号缺口检测与全量恢复） | `wire_test.gd` 宿主机运行需 `godot_console.exe` |
+| 2026-12-22 | B03 已完成 | 扩展 `Move.Request.input_seq`/`Move.Reply.ack_seq`，新增 [MovePredictor 与 RemoteInterpolator](../apps/shared/world/reconcile.go) 及 Godot 预测校正 | `protoc`、`go test -race ./apps/shared/world ./apps/world/internal/scene` 通过（重复输入序号去重、模拟延迟/抖动/乱序与跨区拒绝下最终位置严格收敛、远端插值验证） | Godot 实时视觉平滑度待宿主机图形复检 |
+| 2026-12-22 | B04 已完成 | 新增 [地形高度与静态碰撞](../apps/shared/world/terrain.go)，集成至 `Scene.free` 与 `client/main.gd` 高度采样 | `go build ./apps/...`、`go vet`、`go test -race ./apps/world/internal/scene -run TestTerrainHeightAndCrossBoundaryStaticCollision` 通过（出生广场 0 高度、外部平滑起伏、树干圆形碰撞、跨 Region 边界墙防穿墙与门洞通行） | 客户端地形网格视觉化待宿主机目检 |
+| 2026-12-22 | B05 已完成 | 新增 [World/Map/Scene 实例管理](../apps/shared/world/instance.go)，支持 `world:scene:x:y` 地址、副本创建/切换与空闲/显式回收 | `go test -race -v ./apps/shared/world -run TestWorldMapSceneInstanceIsolationSwitchAndRecycle` 通过（同坐标双副本互不可见、切换清空旧副本、回收 0 残留订阅与实体） | 跨进程副本调度待 C04/D03 联调 |
+| 2026-12-22 | B06 已完成 | 新增 [背包、装备与外观同步](../apps/game/internal/equipment.go)，接入 `AttrSyncer` 与 `WeaponModel` 广播 | `go test -race -v ./apps/game/internal -run TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync` 通过（8 并发/重复换装不复制物品、重登快照属性一致、旁观者观测到武器外观与版本更新） | 客户端装备面板 UI 留待后续扩展 |
+| 2026-12-22 | B07 已完成 | 新增 [CombatEngine 战斗引擎](../apps/world/internal/scene/combat.go) 与 Godot HUD 血量/目标/生死状态显示 | `go test -race -v ./apps/world/internal/scene -run TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn` 通过（技能学习、选目标、增益、冷却、超距拒绝、重复 `castID` 拒绝、死亡拦截与满血复活） | 技能快捷键与客户端特效后续扩展 |
+| 2026-12-22 | B08 已完成 | 新增 [RegionProjectileManager](../apps/world/internal/scene/projectile.go)，实现子弹/AoE 跨区单一权威交接、迁移版本去重、命中集合传递、寿命与取消 | `go test -race -v ./apps/world/internal/scene -run TestProjectileCrossRegionHandoffDedupRetryCancelAndInstanceIsolation` 通过（交接失败重试、重复交接去重、跨区不重复扣血、不串副本、取消防复活及 AoE 过期） | 跨物理机故障演练留给 C05 |
+| 2026-12-22 | B09 已完成 | 新增 [NPCAgent 状态机](../apps/world/internal/scene/npc_ai.go)，覆盖避障寻路、仇恨表、跨区追击、脱战回位回血、目标掉线清理、死亡与定时刷新 | `go test -race -v ./apps/world/internal/scene -run TestNPCAggroPathingCrossRegionChaseOfflineCleanupDeathAndRespawn` 通过 | 客户端 NPC 仇恨/血条表现后续增强 |
+| 2026-12-22 | B10 已完成 | 新增 [QuestLog 任务与掉落奖励系统](../apps/game/internal/quest.go) 及 Godot 任务状态栏 | `go test -race -v ./apps/game/internal -run TestQuestKillDropRewardSaveAndIdempotentClaim` 通过（击杀事件幂等去重、掉落入包、8 并发领奖仅一次发奖及重连快照防重复领取） | Godot 完整任务交互联机需宿主机复测 |
+| 2026-12-22 | C01 已完成 | [Housing 与 Estate 服务](architecture.md#c01-至-c03-开放世界家园housing)，新增 `apps/housing`、`EstateKind` 与归属/ACL 索引 | `go build ./apps/...`、`go vet ./apps/housing/...`、`go test -race ./apps/housing/... -run TestC01` 通过（16 并发争地仅 1 人成功、业主离线访问与编辑授权校验） | 持久化接入 MongoDB 集合待集群部署 |
+| 2026-12-22 | C02 已完成 | [建筑/家具/蓝图校验](../apps/housing/internal/housing.go) 与 Godot `B` 键建造预览交互 | `go test -race ./apps/housing/... -run TestC02` 通过（越界/重叠拒绝、移动/拆除、蓝图导出重放与重登布局一致） | Godot 3D 建造操作待宿主机图形复检 |
+| 2026-12-22 | C03 已完成 | [跨区占地预留与版本投影](../apps/housing/internal/projection.go)，实现两阶段预留补偿与区域重启重建 | `go test -race ./apps/housing/... -run TestC03` 通过（跨 `X=0` 建筑双区碰撞/AOI 同步、西区宕机补偿释放、重启重建与双区拆除） | 跨物理机庄园故障演练留给 C05 |
+| 2026-12-22 | C04–C07 待验证 | 新增 [RegionShardCoordinator](../apps/world/internal/scene/sharding.go)、[混沌/单写者测试](../apps/world/internal/scene/chaos_test.go)、[Robot 阶梯压测](../apps/robot/load_profiles.go) 与 [跨机演练手册](operations.md#c04-至-c07-跨物理机演练压测与热点扩缩容手册) | `go test -race ./apps/world/internal/scene -run 'TestC04|TestC07'` 与 `./apps/robot` 通过（进程内验证跨界/宕机栅栏无双写无幽灵、热点隔离单写者与回退、阶梯参数解析） | 需多台物理机与大规模真机集群实测 C04/C05/C06/C07 后方能标记已完成 |
+| 2026-12-22 | D01 已完成 | 新增 [货币、坐骑与成就](../apps/game/internal/progression.go) 及竞态测试 | `go test -race -v ./apps/game/internal -run TestD01` 通过（10 并发扣款余额一致、坐骑移速同步、12 并发成就仅解锁与发奖一次） | 持久化接入独立文档模型待上线前统一整理 |
+| 2026-12-22 | D02 已完成 | 新增 [Social 服务](../apps/social/internal/social.go) 覆盖好友、跨 Gate 聊天、队伍与公会 | `go test -race -v ./apps/social/...` 通过（跨 Gate 私聊/队聊、退队移交队长即刻停投、公会升降职权限即时生效） | 独立进程入口与 Gate 协议转发按需接入 |
+| 2026-12-22 | D03 已完成 | 新增 [Match 匹配服务](../apps/match/internal/match.go) 接入 `world.InstanceManager` | `go test -race -v ./apps/match/...` 通过（取消、超时、掉线清理、竞技场/副本实例创建、单次结算与回收验证） | 跨节点匹配调度待多机集群联调 |
+| 2026-12-22 | D04 已完成 | 新增 [Trade 交易与拍卖行](../apps/trade/internal/trade.go) 及并发守恒测试 | `go test -race -v ./apps/trade/...` 通过（双人原子交易、撤单返还、投递失败退款、16 并发一口价仅 1 赢家及全局货币物品守恒） | 持久化事务日志按需接入 MongoDB |
+| 2026-12-22 | D05 已完成 | 新增 [SeasonRankService](../apps/game/internal/season_rank.go) 扩展赛季排行与奖励 | `go test -race -v ./apps/game/internal -run TestD05` 通过（重复上报去重、赛季冻结切换、8 并发领奖仅一次发奖） | Redis 历史赛季归档脚本按需补充 |
+| 2026-12-22 | D06 待验证 | 新增 [Prometheus 告警规则](../deploy/monitoring/alerts.yml)、更新 `prometheus.yml` 与 [发布前演练手册](operations.md#d06-发布前演练监控告警滚动升级与备份恢复) | 全仓库 `go build ./apps/...` 与 `go test -race ./...` 验证通过 | 真实集群滚动升级、备份恢复实测 RTO 与 Grafana 告警联调需待 C05/C07 真机环境执行 |

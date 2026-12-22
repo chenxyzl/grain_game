@@ -1,0 +1,20 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+message CheckIn {
+    message Request {}
+    message Reply {
+        uint64 days = 1;
+        bool rank_pending = 2;
+    }
+}
+message GetRank {
+    message Request {}
+    message Entry {
+        uint64 uid = 1;
+        uint64 days = 2;
+        int32 position = 3;
+    }
+    message Reply { repeated Entry entries = 1; }
+}
