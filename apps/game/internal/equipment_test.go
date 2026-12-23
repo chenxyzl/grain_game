@@ -4,31 +4,53 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"grain_game/apps/game/internal/iface"
+	"grain_game/apps/shared/giface"
+	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
 func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testing.T) {
-	templates := map[uint64]ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
-		102: {TemplateID: 102, Name: "Dragon Greatsword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 85, WeaponModel: 9},
-		201: {TemplateID: 201, Name: "Steel Armor", Slot: SlotArmor, MaxStack: 1, BonusMaxHP: 400, BonusDefense: 25},
-		301: {TemplateID: 301, Name: "Swift Boots", Slot: SlotBoots, MaxStack: 1, BonusSpeedCm: 80},
+	templates := map[uint64]iface.ItemTemplate{
+		101: {TemplateID: 101, Name: "Iron Sword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
+		102: {TemplateID: 102, Name: "Dragon Greatsword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 85, WeaponModel: 9},
+		201: {TemplateID: 201, Name: "Steel Armor", Slot: iface.SlotArmor, MaxStack: 1, BonusMaxHP: 400, BonusDefense: 25},
+		301: {TemplateID: 301, Name: "Swift Boots", Slot: iface.SlotBoots, MaxStack: 1, BonusSpeedCm: 80},
 	}
-	inv := NewInventoryState(20, templates)
-	_ = inv.AddItem(BagItem{UID: "w1", TemplateID: 101, Count: 1})
-	_ = inv.AddItem(BagItem{UID: "w2", TemplateID: 102, Count: 1})
-	_ = inv.AddItem(BagItem{UID: "a1", TemplateID: 201, Count: 1})
-	_ = inv.AddItem(BagItem{UID: "b1", TemplateID: 301, Count: 1})
-	if inv.TotalUniqueItems() != 4 {
-		t.Fatalf("expected 4 items, got %d", inv.TotalUniqueItems())
+	store := NewMemoryCharacterStore()
+	ctx := context.Background()
+	created, err := store.Create(ctx, 7001, "s1", "EquipHero", "req-eq-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	charID := identity.CharacterID(created.GetId())
+	created.SetStarterInit(true)
+	_, _ = store.SaveCharacterDirty(ctx, created, created.GetSaveVersion())
+
+	p := newCustomBagTestPlayer(charID, 20, templates)
+	cache := NewCharacterCache(store, 7001, charID)
+	if _, err := cache.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.loaded = false
+	p.BindCharacter(cache)
+
+	bagMod := giface.GetMust[iface.IBag](p)
+	equipMod := giface.GetMust[iface.IEquip](p)
+	attrMod := giface.GetMust[iface.IAttr](p)
+
+	_ = bagMod.AddItem(iface.BagItem{UID: "w1", TemplateID: 101, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: "w2", TemplateID: 102, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: "a1", TemplateID: 201, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: "b1", TemplateID: 301, Count: 1})
+	totalItems := func(b iface.IBag, e iface.IEquip) int { return b.BagCount() + e.TotalEquipped() }
+	if totalItems(bagMod, equipMod) != 4 {
+		t.Fatalf("expected 4 items, got %d", totalItems(bagMod, equipMod))
 	}
 
-	base := DefaultAttrProfile()
-	syncer := NewAttrSyncer(7001, base)
-
-	// Simulated Avatar + AOI bystander observation
 	var bystanderObserved ret.Move_Nearby
 	pushToAvatar := func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
 		bystanderObserved = ret.Move_Nearby{
@@ -39,54 +61,63 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 		}
 		return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: 1000}, nil
 	}
+	equipAndSync := func(uid string) error {
+		if _, err := equipMod.Equip(uid); err != nil {
+			return err
+		}
+		attrMod.Recompute(0, false)
+		_, err := attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushToAvatar)
+		return err
+	}
 
 	// 1. Equip Iron Sword + Steel Armor + Swift Boots
-	ctx := context.Background()
-	if _, err := EquipAndSync(ctx, inv, base, "w1", syncer, pushToAvatar); err != nil {
-		t.Fatal(err)
+	for _, uid := range []string{"w1", "a1", "b1"} {
+		if err := equipAndSync(uid); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := EquipAndSync(ctx, inv, base, "a1", syncer, pushToAvatar); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := EquipAndSync(ctx, inv, base, "b1", syncer, pushToAvatar); err != nil {
-		t.Fatal(err)
-	}
+
 	// 2. Repeated equip requests (serialized in PlayerActor mailbox) MUST NOT duplicate items!
 	for range 8 {
-		if _, err := inv.Equip("w1"); !errors.Is(err, ErrAlreadyEquipped) {
+		if _, err := equipMod.Equip("w1"); !errors.Is(err, iface.ErrAlreadyEquipped) {
 			t.Fatalf("expected ErrAlreadyEquipped, got %v", err)
 		}
 	}
-	if inv.TotalUniqueItems() != 4 {
-		t.Fatalf("item duplication detected: total=%d", inv.TotalUniqueItems())
+	if totalItems(bagMod, equipMod) != 4 {
+		t.Fatalf("item duplication detected: total=%d", totalItems(bagMod, equipMod))
 	}
 
 	// 3. Swap weapon w1 -> w2: total items remains 4, bystander sees WeaponModel=9 and bumped Revision!
-	if _, err := EquipAndSync(ctx, inv, base, "w2", syncer, pushToAvatar); err != nil {
+	if err := equipAndSync("w2"); err != nil {
 		t.Fatal(err)
 	}
-	if inv.TotalUniqueItems() != 4 {
-		t.Fatalf("item count changed on swap: %d", inv.TotalUniqueItems())
+	if totalItems(bagMod, equipMod) != 4 {
+		t.Fatalf("item count changed on swap: %d", totalItems(bagMod, equipMod))
 	}
-	profBefore := inv.ComputeProfile(base)
+	base := iface.DefaultAttrProfile()
+	profBefore := equipMod.ComputeProfile(base)
 	if profBefore.MaxHP != 1400 || profBefore.Attack != 135 || profBefore.Defense != 45 || profBefore.SpeedCm != 680 || profBefore.WeaponModel != 9 {
 		t.Fatalf("unexpected derived stats: %+v", profBefore)
 	}
-	if bystanderObserved.WeaponModel != 9 || bystanderObserved.SpeedCm != 680 || bystanderObserved.Revision != syncer.SyncedRevision() {
+	if bystanderObserved.WeaponModel != 9 || bystanderObserved.SpeedCm != 680 || bystanderObserved.Revision != attrMod.SyncedRevision() {
 		t.Fatalf("bystander did not observe updated appearance: %+v", &bystanderObserved)
 	}
 
-	// 4. Persist & Relog -> restored InventoryState produces identical stats & item conservation!
-	raw, err := inv.MarshalSnapshot()
-	if err != nil {
+	// 4. Persist & Relog -> fresh Player bound to reloaded Character produces identical stats & item conservation!
+	if err := p.Save(ctx, SaveDirty); err != nil {
 		t.Fatal(err)
 	}
-	relogged := NewInventoryState(20, templates)
-	if err := relogged.UnmarshalSnapshot(raw); err != nil {
+	p2 := newCustomBagTestPlayer(charID, 20, templates)
+	cache2 := NewCharacterCache(store, 7001, charID)
+	if _, err := cache2.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	profAfter := relogged.ComputeProfile(base)
-	if profAfter != profBefore || relogged.TotalUniqueItems() != 4 {
-		t.Fatalf("relog stats mismatch: before=%+v after=%+v items=%d", profBefore, profAfter, relogged.TotalUniqueItems())
+	p2.loaded = false
+	p2.BindCharacter(cache2)
+	bag2 := giface.GetMust[iface.IBag](p2)
+	equip2 := giface.GetMust[iface.IEquip](p2)
+	profAfter := equip2.ComputeProfile(base)
+	if profAfter != profBefore || totalItems(bag2, equip2) != 4 {
+		t.Fatalf("relog stats mismatch: before=%+v after=%+v items=%d", profBefore, profAfter, totalItems(bag2, equip2))
 	}
 }

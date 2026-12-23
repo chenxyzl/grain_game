@@ -102,15 +102,15 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		return h.execPlayerOp(ctx, charID, op)
 	}
 	// Standalone fallback for unit tests without a running Grain system:
-	// executes the exact same PlayerActor handler against an ephemeral CharacterCache.
+	// instantiates a standard Player with all IPlayerModule implementations bound to CharacterCache.
 	svc := &Services{
 		charStore: h.charStore,
 		online:    h.online,
 		gameplay:  h.gameplay,
 	}
+	p := NewPlayer()
 	cache := NewCharacterCache(h.charStore, 0, charID)
-	var activeRT *CharacterRuntime
-	ensureLoaded := func(lCtx context.Context, _ identity.AccountID, id identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error) {
+	ensureLoaded := func(lCtx context.Context, _ identity.AccountID, _ identity.CharacterID, allowDeleted bool) (*model.Character, bool, error) {
 		var (
 			c   *model.Character
 			err error
@@ -121,26 +121,12 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 			c, err = cache.Load(lCtx)
 		}
 		if err != nil {
-			return nil, nil, false, err
+			return nil, false, err
 		}
-		if h.gameplay == nil {
-			return c, nil, false, nil
-		}
-		if activeRT == nil {
-			activeRT = h.gameplay.NewCharacterRuntime(id, c.GetName(), c.GetFaction())
-		} else {
-			h.gameplay.ConfigureRuntime(activeRT, c.GetName(), c.GetFaction())
-		}
-		firstInit := cache.HydrateRuntime(activeRT)
-		return c, activeRT, firstInit, nil
+		firstInit := p.BindCharacter(cache)
+		return c, firstInit, nil
 	}
-	saveCache := func(fCtx context.Context, mode SaveMode) error {
-		if activeRT != nil {
-			cache.SyncFromRuntime(activeRT)
-		}
-		return cache.Save(fCtx, mode)
-	}
-	return svc.execPlayerAdminOp(ctx, ensureLoaded, saveCache, op)
+	return svc.execPlayerAdminOp(ctx, p, ensureLoaded, op)
 }
 
 func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pbi.AdminReply {
@@ -185,11 +171,6 @@ func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pb
 		})
 	}
 	return okReply(map[string]any{"characters": out})
-}
-
-func inventoryView(inv *InventoryState) InventorySnapshot {
-	bag, eq := inv.ListBagAndEquipped()
-	return InventorySnapshot{Bag: bag, Equipped: eq}
 }
 
 func (h *AdminHandler) handleGetCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {

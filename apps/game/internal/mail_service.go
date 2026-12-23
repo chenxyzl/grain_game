@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
 	"grain_game/proto/gen/ret"
 )
 
@@ -501,7 +502,7 @@ func (s *MailService) SendSystemMail(ctx context.Context, req *MailRecord) (*Mai
 }
 
 // SendPlayerMail sends a rate-limited player-to-player mail with optional atomic gold transfer.
-func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromName string, toUID uint64, title, content string, gold int64, requestID string, senderWallet *Wallet) (*MailRecord, error) {
+func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromName string, toUID uint64, title, content string, gold int64, requestID string, senderWallet iface.IWallet) (*MailRecord, error) {
 	if fromUID == 0 || toUID == 0 || gold < 0 {
 		return nil, ErrMailInvalidInput
 	}
@@ -526,13 +527,13 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 	debited := false
 	if gold > 0 {
 		if senderWallet == nil {
-			return nil, ErrInsufficientFunds
+			return nil, iface.ErrInsufficientFunds
 		}
 		txID := idem
 		if txID == "" {
 			txID = fmt.Sprintf("pm_gold:%d:%d:%d", fromUID, toUID, now.UnixNano())
 		}
-		if _, err := senderWallet.Debit(txID, CurrencyGold, gold); err != nil {
+		if _, err := senderWallet.Debit(txID, iface.CurrencyGold, gold); err != nil {
 			return nil, err
 		}
 		debited = true
@@ -551,7 +552,7 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 	})
 	if err != nil {
 		if debited {
-			_, _ = senderWallet.Credit("refund:"+idem+fmt.Sprintf(":%d", now.UnixNano()), CurrencyGold, gold)
+			_, _ = senderWallet.Credit("refund:"+idem+fmt.Sprintf(":%d", now.UnixNano()), iface.CurrencyGold, gold)
 		}
 		return nil, err
 	}
@@ -691,8 +692,8 @@ func (s *MailService) ReadMail(ctx context.Context, uid, mailID uint64) (*ret.Ma
 	return toMailDetail(m), nil
 }
 
-// ClaimMail verifies bag capacity, atomically marks attachments claimed in store, and credits inventory + wallet.
-func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, inv *InventoryState, wallet *Wallet) (*ret.ClaimMail_Reply, error) {
+// ClaimMail verifies bag capacity, atomically marks attachments claimed in store, and credits bag + wallet.
+func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag iface.IBag, wallet iface.IWallet) (*ret.ClaimMail_Reply, error) {
 	now := s.opts.Now()
 	preview, err := s.store.GetMail(ctx, uid, mailID)
 	if err != nil {
@@ -708,9 +709,9 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, inv *In
 		return nil, ErrMailAlreadyClaimed
 	}
 	// Pre-check bag space BEFORE marking mail claimed so bag-full never loses attachments!
-	if len(preview.Items) > 0 && inv != nil {
-		if !inv.HasFreeSlots(len(preview.Items)) {
-			return nil, ErrBagFull
+	if len(preview.Items) > 0 && bag != nil {
+		if !bag.HasFreeSlots(len(preview.Items)) {
+			return nil, iface.ErrBagFull
 		}
 	}
 	claimed, err := s.store.ClaimAttachments(ctx, uid, mailID, now)
@@ -719,16 +720,16 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, inv *In
 	}
 	if wallet != nil {
 		if claimed.Gold > 0 {
-			_, _ = wallet.Credit(fmt.Sprintf("mail_gold:%d", claimed.ID), CurrencyGold, claimed.Gold)
+			_, _ = wallet.Credit(fmt.Sprintf("mail_gold:%d", claimed.ID), iface.CurrencyGold, claimed.Gold)
 		}
 		if claimed.Gems > 0 {
-			_, _ = wallet.Credit(fmt.Sprintf("mail_gems:%d", claimed.ID), CurrencyGems, claimed.Gems)
+			_, _ = wallet.Credit(fmt.Sprintf("mail_gems:%d", claimed.ID), iface.CurrencyGems, claimed.Gems)
 		}
 	}
 	outItems := make([]*ret.Item, 0, len(claimed.Items))
 	for i, it := range claimed.Items {
-		if inv != nil {
-			_ = inv.AddItem(BagItem{
+		if bag != nil {
+			_ = bag.AddItem(iface.BagItem{
 				UID:        fmt.Sprintf("mail:%d:%d", claimed.ID, i),
 				TemplateID: it.TemplateID,
 				Count:      it.Count,
@@ -745,7 +746,7 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, inv *In
 }
 
 // ClaimAllMails batch-claims all eligible unclaimed mails, skipping mails that don't fit in bag without losing them.
-func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, inv *InventoryState, wallet *Wallet) (*ret.ClaimAllMails_Reply, error) {
+func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, bag iface.IBag, wallet iface.IWallet) (*ret.ClaimAllMails_Reply, error) {
 	now := s.opts.Now()
 	all, err := s.store.ListActiveMails(ctx, uid, now)
 	if err != nil {
@@ -758,9 +759,9 @@ func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, inv *Invent
 		if !m.HasAttachments() || m.Claimed {
 			continue
 		}
-		one, err := s.ClaimMail(ctx, uid, m.ID, inv, wallet)
+		one, err := s.ClaimMail(ctx, uid, m.ID, bag, wallet)
 		if err != nil {
-			if errors.Is(err, ErrBagFull) {
+			if errors.Is(err, iface.ErrBagFull) {
 				rep.SkippedMailIds = append(rep.SkippedMailIds, m.ID)
 				continue
 			}
@@ -895,7 +896,7 @@ func toMailDetail(m *MailRecord) *ret.MailDetail {
 }
 
 // HandleMailRPC dispatches all external mail RPCs cleanly into Protobuf ReplyPacks.
-func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName string, serverID string, inv *InventoryState, wallet *Wallet, r *ret.ReqPack) *ret.ReplyPack {
+func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName string, serverID string, bag iface.IBag, wallet iface.IWallet, r *ret.ReqPack) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	var out proto.Message
 	var err error
@@ -935,10 +936,10 @@ func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName 
 			reply.Code = 400
 			return reply
 		}
-		out, err = s.ClaimMail(ctx, uid, req.MailId, inv, wallet)
+		out, err = s.ClaimMail(ctx, uid, req.MailId, bag, wallet)
 
 	case ret.Rpc_ClaimAllMails:
-		out, err = s.ClaimAllMails(ctx, uid, inv, wallet)
+		out, err = s.ClaimAllMails(ctx, uid, bag, wallet)
 
 	case ret.Rpc_DeleteMail:
 		var req ret.DeleteMail_Request
@@ -990,7 +991,7 @@ func mapMailError(err error) (int32, string) {
 		return 400, err.Error()
 	case errors.Is(err, ErrMailNotFound):
 		return 404, err.Error()
-	case errors.Is(err, ErrMailAlreadyClaimed), errors.Is(err, ErrMailUnclaimedAttachments), errors.Is(err, ErrMailExpired), errors.Is(err, ErrMailboxFull), errors.Is(err, ErrBagFull), errors.Is(err, ErrInsufficientFunds):
+	case errors.Is(err, ErrMailAlreadyClaimed), errors.Is(err, ErrMailUnclaimedAttachments), errors.Is(err, ErrMailExpired), errors.Is(err, ErrMailboxFull), errors.Is(err, iface.ErrBagFull), errors.Is(err, iface.ErrInsufficientFunds):
 		return 409, err.Error()
 	case errors.Is(err, ErrMailRateLimited):
 		return 429, err.Error()

@@ -3,83 +3,28 @@ package internal
 import (
 	"context"
 	"fmt"
-	"sort"
 	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/combat"
+	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-// DefaultItemTemplates returns the starter item & equipment catalog shared by Game modules.
-func DefaultItemTemplates() map[uint64]ItemTemplate {
-	return map[uint64]ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
-		102: {TemplateID: 102, Name: "Frontier Greatsword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 75, WeaponModel: 5},
-		201: {TemplateID: 201, Name: "Scout Armor", Slot: SlotArmor, MaxStack: 1, BonusMaxHP: 300, BonusDefense: 20},
-		301: {TemplateID: 301, Name: "Ranger Boots", Slot: SlotBoots, MaxStack: 1, BonusSpeedCm: 80},
-		501: {TemplateID: 501, Name: "Wolf Pelt", MaxStack: 20},
-		601: {TemplateID: 601, Name: "Health Potion", MaxStack: 20},
-	}
-}
-
-func DefaultQuestDefs() map[string]QuestDef {
-	return map[string]QuestDef{
-		"q_frontier_hunt": {
-			QuestID:            "q_frontier_hunt",
-			Title:              "Clear Frontier Patrol",
-			TargetNPCTemplate:  1,
-			RequiredKills:      2,
-			RewardGold:         500,
-			RewardItemTemplate: 102,
-			RewardItemCount:    1,
-		},
-	}
-}
-
-func DefaultMountDefs() map[uint32]MountDef {
-	return map[uint32]MountDef{
-		1: {MountID: 1, Name: "Frontier Steed", SpeedBonusCm: 300},
-	}
-}
-
-func DefaultAchievementDefs() map[string]AchievementDef {
-	return map[string]AchievementDef{
-		"first_kill":  {ID: "first_kill", Title: "First Blood", RewardGold: 100},
-		"first_equip": {ID: "first_equip", Title: "Armed and Ready", RewardGold: 100},
-	}
-}
-
-// CharacterRuntime bundles per-character gameplay state owned exclusively by one PlayerActor
-// (lock-free, never shared across actors).
-type CharacterRuntime struct {
-	CharID       identity.CharacterID
-	Name         string
-	Faction      uint32
-	Inventory    *InventoryState
-	Wallet       *Wallet
-	Mounts       *MountManager
-	Achievements *AchievementTracker
-	Quests       *QuestLog
-	Syncer       *AttrSyncer
-	CurSceneID   string
-}
-
-// GameplayHub provides shared game definitions and process-level services (Mail, Combat,
-// SeasonRank, InstanceManager) without holding per-character mutable state.
-// Each PlayerActor owns its own private CharacterRuntime.
+// GameplayHub provides shared process-level services (Mail, Combat, SeasonRank, InstanceManager)
+// without holding any per-character mutable state. All per-character state lives directly inside
+// the owning PlayerActor's IPlayerModule implementations backed by *player_model.Character.
 type GameplayHub struct {
 	mu                  sync.Mutex
 	mail                *MailService
 	combat              *combat.Engine
 	seasons             *SeasonRankService
 	instances           *world.InstanceManager
-	templates           map[uint64]ItemTemplate
-	quests              map[string]QuestDef
 	npcRespawnDelay     time.Duration
 	respawnTimers       map[uint64]*time.Timer
 	closed              bool
@@ -118,8 +63,6 @@ func NewGameplayHub(mail *MailService) *GameplayHub {
 		combat:          eng,
 		seasons:         NewSeasonRankService(nil, nil),
 		instances:       instMgr,
-		templates:       DefaultItemTemplates(),
-		quests:          DefaultQuestDefs(),
 		npcRespawnDelay: defaultNPCRespawnDelay,
 		respawnTimers:   make(map[uint64]*time.Timer),
 	}
@@ -161,6 +104,8 @@ func (h *GameplayHub) Close() {
 	}
 	h.mu.Unlock()
 }
+
+func (h *GameplayHub) Mail() *MailService { return h.mail }
 
 func (h *GameplayHub) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
 	h.mu.Lock()
@@ -209,45 +154,23 @@ func (h *GameplayHub) scheduleNPCRespawn(targetID world.ID) {
 	h.mu.Unlock()
 }
 
-// NewCharacterRuntime constructs a private, lock-free CharacterRuntime owned exclusively
-// by the caller's PlayerActor.
-func (h *GameplayHub) NewCharacterRuntime(charID identity.CharacterID, name string, faction uint32) *CharacterRuntime {
-	if faction == 0 {
-		faction = combat.FactionDawn
+// RegisterPlayerCombat registers a loaded PlayerActor into the combat engine and idempotently delivers welcome mail.
+func (h *GameplayHub) RegisterPlayerCombat(p *Player) *pbi.AttrSnapshot {
+	charID := p.CharID()
+	uid := world.ID{Number: uint64(charID)}
+	baseMod := giface.GetMust[iface.IBase](p)
+	attrMod := giface.GetMust[iface.IAttr](p)
+	snap := h.RefreshPlayerStats(p)
+	if _, _, _, exists := h.combat.UnitStatus(uid); !exists {
+		h.combat.UpsertUnit(uid, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
+		h.combat.SetUnitFaction(uid, baseMod.GetFaction())
+		_ = h.combat.LearnSkill(uid, 1)
+		_ = h.combat.LearnSkill(uid, 2)
+		_ = h.combat.LearnSkill(uid, 3)
+	} else {
+		h.combat.SetUnitFaction(uid, baseMod.GetFaction())
+		h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
 	}
-	inv := NewInventoryState(40, h.templates)
-	_ = inv.AddItem(BagItem{UID: fmt.Sprintf("starter_sword_%d", charID), TemplateID: 101, Count: 1})
-	_ = inv.AddItem(BagItem{UID: fmt.Sprintf("starter_armor_%d", charID), TemplateID: 201, Count: 1})
-	_ = inv.AddItem(BagItem{UID: fmt.Sprintf("starter_boots_%d", charID), TemplateID: 301, Count: 1})
-
-	w := NewWallet()
-	_, _ = w.Credit("starter_gold", CurrencyGold, 200)
-	mounts := NewMountManager(DefaultMountDefs())
-	_ = mounts.Unlock(1)
-
-	base := DefaultAttrProfile()
-	base.Faction = faction
-	syncer := NewAttrSyncer(uint64(charID), base)
-	snap := syncer.Snapshot()
-	h.combat.UpsertUnit(world.ID{Number: uint64(charID)}, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
-	h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, faction)
-	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 1)
-	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 2)
-	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 3)
-
-	rt := &CharacterRuntime{
-		CharID:       charID,
-		Name:         name,
-		Faction:      faction,
-		Inventory:    inv,
-		Wallet:       w,
-		Mounts:       mounts,
-		Achievements: NewAchievementTracker(DefaultAchievementDefs()),
-		Quests:       NewQuestLog(h.quests),
-		Syncer:       syncer,
-		CurSceneID:   "overworld",
-	}
-	// Send welcome system mail idempotently on first character load
 	_, _ = h.mail.SendSystemMail(context.Background(), &MailRecord{
 		ToUID:          uint64(charID),
 		Title:          "Welcome to Grain Frontier",
@@ -256,60 +179,20 @@ func (h *GameplayHub) NewCharacterRuntime(charID identity.CharacterID, name stri
 		Items:          []MailAttachmentItem{{TemplateID: 601, Count: 2}},
 		IdempotencyKey: fmt.Sprintf("welcome:%d", charID),
 	})
-	return rt
+	return attrMod.Snapshot()
 }
 
-func (h *GameplayHub) Mail() *MailService { return h.mail }
-
-func (h *GameplayHub) buildProfile(rt *CharacterRuntime, includeHP bool) AttrProfile {
-	prof := rt.Inventory.ComputeProfile(DefaultAttrProfile())
-	faction := rt.Faction
-	if faction == 0 {
-		faction = combat.FactionDawn
+// RefreshPlayerStats recomputes derived attributes from PlayerActor's modules (IBase, IEquip, IMount)
+// and synchronizes combat unit maxHP/attack/defense.
+func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
+	uid := world.ID{Number: uint64(p.CharID())}
+	attrMod := giface.GetMust[iface.IAttr](p)
+	hp, _, _, ok := h.combat.UnitStatus(uid)
+	snap := attrMod.Recompute(hp, ok)
+	if ok {
+		h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
 	}
-	prof.Faction = faction
-	if active := rt.Mounts.ActiveMount(); active != 0 {
-		if def, ok := DefaultMountDefs()[active]; ok {
-			prof.SpeedCm += def.SpeedBonusCm
-			prof.MountID = active
-		}
-	}
-	if includeHP {
-		if hp, _, _, ok := h.combat.UnitStatus(world.ID{Number: uint64(rt.CharID)}); ok {
-			prof.CurrentHP = hp
-			prof.HasCurrentHP = true
-		}
-	}
-	return prof
-}
-
-// RefreshRuntimeStats recomputes derived stats from equipment, mount, and faction
-// (used after hydrating persisted character state on relog/restart).
-func (h *GameplayHub) RefreshRuntimeStats(rt *CharacterRuntime) *pbi.AttrSnapshot {
-	if rt == nil {
-		return nil
-	}
-	prof := h.buildProfile(rt, true)
-	h.combat.UpdateUnitStats(world.ID{Number: uint64(rt.CharID)}, prof.MaxHP, prof.Attack, prof.Defense)
-	return rt.Syncer.Update(prof)
-}
-
-// ConfigureRuntime updates private runtime metadata (name & faction) and syncs combat/attr profiles when changed.
-func (h *GameplayHub) ConfigureRuntime(rt *CharacterRuntime, name string, faction uint32) {
-	if rt == nil {
-		return
-	}
-	if name != "" {
-		rt.Name = name
-	}
-	if faction == 0 {
-		faction = combat.FactionDawn
-	}
-	if rt.Faction != faction || rt.Syncer.Snapshot().Faction != faction {
-		rt.Faction = faction
-		h.combat.SetUnitFaction(world.ID{Number: uint64(rt.CharID)}, faction)
-		rt.Syncer.Update(h.buildProfile(rt, true))
-	}
+	return snap
 }
 
 // SyncMovement keeps combat coordinates and safe-zone state aligned with authoritative World replies.
@@ -343,15 +226,25 @@ func isMailRPC(id int32) bool {
 	}
 }
 
-// HandleRPC dispatches Mail, Inventory/Equipment, Combat, Quest, Progression, SeasonRank,
-// and Instance RPCs against the owning PlayerActor's private CharacterRuntime.
-func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
-	if rt == nil {
-		return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 500, Msg: "missing character runtime"}
+// HandleRPC dispatches Mail, Bag/Equip, Combat, Quest, Mount/Achievement, SeasonRank,
+// and Instance RPCs directly against the owning PlayerActor's IPlayerModule implementations.
+func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+	if p == nil || p.Character() == nil {
+		return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 500, Msg: "player character not loaded"}
 	}
-	charID := rt.CharID
+	charID := p.CharID()
+	uid := world.ID{Number: uint64(charID)}
+	baseMod := giface.GetMust[iface.IBase](p)
+	bagMod := giface.GetMust[iface.IBag](p)
+	equipMod := giface.GetMust[iface.IEquip](p)
+	walletMod := giface.GetMust[iface.IWallet](p)
+	questMod := giface.GetMust[iface.IQuest](p)
+	mountMod := giface.GetMust[iface.IMount](p)
+	achMod := giface.GetMust[iface.IAchievement](p)
+	attrMod := giface.GetMust[iface.IAttr](p)
+
 	if isMailRPC(r.RpcId) {
-		return h.mail.HandleMailRPC(ctx, uint64(charID), rt.Name, serverID, rt.Inventory, rt.Wallet, r)
+		return h.mail.HandleMailRPC(ctx, uint64(charID), baseMod.GetName(), serverID, bagMod, walletMod, r)
 	}
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	var out proto.Message
@@ -359,23 +252,22 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 
 	if pushAttr == nil {
 		pushAttr = func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, snap.MaxHp, snap.Attack, snap.Defense)
+			h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
 			return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: snap.MaxHp}, nil
 		}
 	}
 
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetInventory:
-		bag, eq := rt.Inventory.ListBagAndEquipped()
-		prof := h.buildProfile(rt, false)
+		snap := attrMod.Recompute(0, false)
 		rep := &ret.GetInventory_Reply{
-			MaxHp: prof.MaxHP, Attack: prof.Attack, Defense: prof.Defense,
-			SpeedCm: prof.SpeedCm, WeaponModel: prof.WeaponModel,
+			MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense,
+			SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
 		}
-		for _, it := range bag {
+		for _, it := range bagMod.ListBag() {
 			rep.Bag = append(rep.Bag, &ret.BagItemView{Uid: it.UID, TemplateId: it.TemplateID, Count: it.Count})
 		}
-		for slot, it := range eq {
+		for slot, it := range equipMod.ListEquipped() {
 			rep.Equipped = append(rep.Equipped, &ret.BagItemView{Uid: it.UID, TemplateId: it.TemplateID, Count: it.Count, Slot: string(slot)})
 		}
 		out = rep
@@ -386,17 +278,16 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		var slot EquipSlot
-		slot, err = rt.Inventory.Equip(req.ItemUid)
+		var slot iface.EquipSlot
+		slot, err = equipMod.Equip(req.ItemUid)
 		if err == nil {
-			prof := h.buildProfile(rt, false)
-			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, prof.MaxHP, prof.Attack, prof.Defense)
-			rt.Syncer.Update(prof)
-			_, _ = rt.Syncer.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
-			_, _ = rt.Achievements.Unlock("first_equip", rt.Wallet, time.Now().UTC())
+			snap := attrMod.Recompute(0, false)
+			h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
+			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
+			_, _ = achMod.Unlock("first_equip", time.Now().UTC())
 			out = &ret.EquipItem_Reply{
-				Slot: string(slot), MaxHp: prof.MaxHP, Attack: prof.Attack,
-				Defense: prof.Defense, SpeedCm: prof.SpeedCm, WeaponModel: prof.WeaponModel,
+				Slot: string(slot), MaxHp: snap.MaxHp, Attack: snap.Attack,
+				Defense: snap.Defense, SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
 			}
 		}
 
@@ -406,15 +297,14 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		err = rt.Inventory.Unequip(EquipSlot(req.Slot))
+		err = equipMod.Unequip(iface.EquipSlot(req.Slot))
 		if err == nil {
-			prof := h.buildProfile(rt, false)
-			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, prof.MaxHP, prof.Attack, prof.Defense)
-			rt.Syncer.Update(prof)
-			_, _ = rt.Syncer.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
+			snap := attrMod.Recompute(0, false)
+			h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
+			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
 			out = &ret.UnequipItem_Reply{
-				MaxHp: prof.MaxHP, Attack: prof.Attack, Defense: prof.Defense,
-				SpeedCm: prof.SpeedCm, WeaponModel: prof.WeaponModel,
+				MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense,
+				SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
 			}
 		}
 
@@ -424,7 +314,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		err = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, req.SkillId)
+		err = h.combat.LearnSkill(uid, req.SkillId)
 		out = &ret.LearnSkill_Reply{SkillId: req.SkillId}
 
 	case ret.Rpc_SelectTarget:
@@ -433,7 +323,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		err = h.combat.SelectTarget(world.ID{Number: uint64(charID)}, world.ID{Number: req.TargetId, NPC: req.Npc})
+		err = h.combat.SelectTarget(uid, world.ID{Number: req.TargetId, NPC: req.Npc})
 		out = &ret.SelectTarget_Reply{TargetId: req.TargetId, Npc: req.Npc}
 
 	case ret.Rpc_CastSkill:
@@ -442,34 +332,30 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		if rt.Mounts.ActiveMount() != 0 && h.combat.IsOffensiveSkill(req.SkillId) {
+		if mountMod.ActiveMount() != 0 && h.combat.IsOffensiveSkill(req.SkillId) {
 			reply.Code = 409
 			reply.Msg = "cannot attack while mounted"
 			return reply
 		}
 		var res *combat.CastResult
-		res, err = h.combat.CastSkill(world.ID{Number: uint64(charID)}, req.SkillId, req.CastId, time.Now().UTC())
+		res, err = h.combat.CastSkill(uid, req.SkillId, req.CastId, time.Now().UTC())
 		if err == nil && res != nil {
 			if res.TargetID.NPC && res.Damage > 0 {
 				if res.TargetDead {
 					killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, res.TargetID.Number, time.Now().UTC().UnixNano())
-					rt.Quests.RecordKill(killEvt, 1, 501, rt.Inventory)
-					_, _ = rt.Achievements.Unlock("first_kill", rt.Wallet, time.Now().UTC())
+					questMod.RecordKill(killEvt, 1, 501)
+					_, _ = achMod.Unlock("first_kill", time.Now().UTC())
 					h.seasons.ReportScore(killEvt, charID, 100)
-					// Remove slain NPC from World immediately and respawn after npcRespawnDelay (3s).
 					h.notifyNPC(res.TargetID.Number, 0, res.TargetMaxHP, true)
 					h.scheduleNPCRespawn(res.TargetID)
 				} else {
-					// Broadcast live NPC HP drop to World so all nearby players see it immediately.
 					h.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
 				}
 			}
-			// Sync caster HP update (from Mend heal or NPC counter-attack) to World Avatar
 			if res.Healed > 0 || res.CounterDamage > 0 {
-				rt.Syncer.Update(h.buildProfile(rt, true))
-				_, _ = rt.Syncer.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
+				h.RefreshPlayerStats(p)
+				_, _ = attrMod.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
 			}
-			// Notify PvP victim's owning PlayerActor to refresh and push its own HP snapshot to World.
 			if !res.TargetID.NPC && res.Damage > 0 {
 				tCharID := identity.CharacterID(res.TargetID.Number)
 				h.mu.Lock()
@@ -490,12 +376,12 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 
 	case ret.Rpc_Respawn:
 		spawnPos := world.Point{X: 0, Y: 0}
-		err = h.combat.Respawn(world.ID{Number: uint64(charID)}, spawnPos)
+		err = h.combat.Respawn(uid, spawnPos)
 		if err == nil {
-			h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, spawnPos, true)
-			hp, maxHP, _, _ := h.combat.UnitStatus(world.ID{Number: uint64(charID)})
-			snap := rt.Syncer.Update(h.buildProfile(rt, true))
-			_, _ = rt.Syncer.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
+			h.combat.UpdateUnitPosition(uid, spawnPos, true)
+			hp, maxHP, _, _ := h.combat.UnitStatus(uid)
+			snap := h.RefreshPlayerStats(p)
+			_, _ = attrMod.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
 			h.mu.Lock()
 			tpFn := h.teleportPlayer
 			h.mu.Unlock()
@@ -503,7 +389,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			if tpFn != nil {
 				if mv, tpErr := tpFn(ctx, charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
 					rx, ry = mv.X, mv.Y
-					h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, world.Point{X: rx, Y: ry}, mv.NonCombat)
+					h.combat.UpdateUnitPosition(uid, world.Point{X: rx, Y: ry}, mv.NonCombat)
 				}
 			}
 			out = &ret.Respawn_Reply{Hp: hp, MaxHp: maxHP, X: rx, Y: ry}
@@ -511,22 +397,18 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 
 	case ret.Rpc_ListQuests:
 		rep := &ret.ListQuests_Reply{}
-		keys := make([]string, 0, len(h.quests))
-		for k := range h.quests {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, id := range keys {
-			def := h.quests[id]
-			p := rt.Quests.progress[id]
-			qv := &ret.QuestView{QuestId: def.QuestID, Title: def.Title, RequiredKills: def.RequiredKills}
-			if p != nil {
-				qv.Accepted = p.Accepted
-				qv.Kills = p.Kills
-				qv.Completed = p.Completed
-				qv.Claimed = p.Claimed
-			}
-			rep.Quests = append(rep.Quests, qv)
+		defs := questMod.Defs()
+		for _, qp := range questMod.List() {
+			def := defs[qp.QuestID]
+			rep.Quests = append(rep.Quests, &ret.QuestView{
+				QuestId:       qp.QuestID,
+				Title:         def.Title,
+				RequiredKills: def.RequiredKills,
+				Accepted:      qp.Accepted,
+				Kills:         qp.Kills,
+				Completed:     qp.Completed,
+				Claimed:       qp.Claimed,
+			})
 		}
 		out = rep
 
@@ -536,13 +418,13 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		var p *QuestProgress
-		p, err = rt.Quests.Accept(req.QuestId)
+		var qp *iface.QuestProgress
+		qp, err = questMod.Accept(req.QuestId)
 		if err == nil {
-			def := h.quests[req.QuestId]
+			def := questMod.Defs()[req.QuestId]
 			out = &ret.AcceptQuest_Reply{Quest: &ret.QuestView{
-				QuestId: p.QuestID, Title: def.Title, Accepted: p.Accepted,
-				Kills: p.Kills, RequiredKills: def.RequiredKills, Completed: p.Completed, Claimed: p.Claimed,
+				QuestId: qp.QuestID, Title: def.Title, Accepted: qp.Accepted,
+				Kills: qp.Kills, RequiredKills: def.RequiredKills, Completed: qp.Completed, Claimed: qp.Claimed,
 			}}
 		}
 
@@ -553,25 +435,17 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			return reply
 		}
 		var gold int64
-		err = rt.Quests.ClaimReward(req.QuestId, rt.Inventory, func(g int64) {
-			gold = g
-			_, _ = rt.Wallet.Credit("quest_gold:"+req.QuestId, CurrencyGold, g)
-		})
+		gold, err = questMod.ClaimReward(req.QuestId)
 		if err == nil {
 			out = &ret.ClaimQuestReward_Reply{QuestId: req.QuestId, RewardGold: gold}
 		}
 
 	case ret.Rpc_GetProgression:
-		unlocked := make([]string, 0, len(rt.Achievements.unlocked))
-		for id := range rt.Achievements.unlocked {
-			unlocked = append(unlocked, id)
-		}
-		sort.Strings(unlocked)
 		out = &ret.GetProgression_Reply{
-			Gold:                 rt.Wallet.Balance(CurrencyGold),
-			Gems:                 rt.Wallet.Balance(CurrencyGems),
-			ActiveMount:          rt.Mounts.ActiveMount(),
-			UnlockedAchievements: unlocked,
+			Gold:                 walletMod.Balance(iface.CurrencyGold),
+			Gems:                 walletMod.Balance(iface.CurrencyGems),
+			ActiveMount:          mountMod.ActiveMount(),
+			UnlockedAchievements: achMod.UnlockedIDs(),
 		}
 
 	case ret.Rpc_ToggleMount:
@@ -580,18 +454,15 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			reply.Code = 400
 			return reply
 		}
-		base := rt.Inventory.ComputeProfile(DefaultAttrProfile())
-		base.Faction = rt.Faction
-		if base.Faction == 0 {
-			base.Faction = combat.FactionDawn
-		}
 		if req.MountId == 0 {
-			_, err = rt.Mounts.DismountAndSync(ctx, base, rt.Syncer, pushAttr)
+			mountMod.Dismount()
 		} else {
-			_, err = rt.Mounts.MountAndSync(ctx, req.MountId, base, rt.Syncer, pushAttr)
+			_, err = mountMod.Mount(req.MountId)
 		}
 		if err == nil {
-			out = &ret.ToggleMount_Reply{ActiveMount: rt.Mounts.ActiveMount(), SpeedCm: rt.Syncer.Snapshot().SpeedCm}
+			snap := attrMod.Recompute(0, false)
+			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
+			out = &ret.ToggleMount_Reply{ActiveMount: mountMod.ActiveMount(), SpeedCm: snap.SpeedCm}
 		}
 
 	case ret.Rpc_GetSeasonRank:
@@ -621,7 +492,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			return reply
 		}
 		var reward int64
-		reward, err = h.seasons.ClaimSeasonReward(req.SeasonId, charID, rt.Wallet)
+		reward, err = h.seasons.ClaimSeasonReward(req.SeasonId, charID, walletMod)
 		if err == nil {
 			out = &ret.ClaimSeasonReward_Reply{SeasonId: req.SeasonId, RewardGold: reward}
 		}
@@ -643,9 +514,9 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serve
 			target, err = h.instances.CreateInstance("w1", req.MapId, "")
 		}
 		if err == nil && target != nil {
-			err = h.instances.SwitchInstance("w1", world.ID{Number: uint64(charID)}, rt.CurSceneID, target.SceneID, world.Point{})
+			err = h.instances.SwitchInstance("w1", uid, p.curSceneID, target.SceneID, world.Point{})
 			if err == nil {
-				rt.CurSceneID = target.SceneID
+				p.curSceneID = target.SceneID
 				out = &ret.SwitchInstance_Reply{WorldId: target.WorldID, MapId: target.MapID, SceneId: target.SceneID}
 			}
 		}

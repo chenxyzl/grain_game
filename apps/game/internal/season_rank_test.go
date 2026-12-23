@@ -6,6 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"grain_game/apps/game/internal/iface"
+	"grain_game/apps/shared/giface"
 )
 
 func TestD05SeasonRankDuplicateReportRolloverAndRewardIdempotency(t *testing.T) {
@@ -22,7 +25,8 @@ func TestD05SeasonRankDuplicateReportRolloverAndRewardIdempotency(t *testing.T) 
 	svc.ReportScore("rep-2", 1002, 120)
 
 	// Active season cannot claim reward yet
-	w := NewWallet()
+	p1 := newBoundTestPlayer(1002, "Champion", 1, true)
+	w := giface.GetMust[iface.IWallet](p1)
 	if _, err := svc.ClaimSeasonReward(1, 1002, w); !errors.Is(err, ErrSeasonNotClosed) {
 		t.Fatalf("expected ErrSeasonNotClosed, got %v", err)
 	}
@@ -32,30 +36,41 @@ func TestD05SeasonRankDuplicateReportRolloverAndRewardIdempotency(t *testing.T) 
 	if closed != 1 || next != 2 {
 		t.Fatalf("rollover mismatch: closed=%d next=%d", closed, next)
 	}
-	// Season 2 starts fresh!
 	if top2, err := svc.Top(2, 10); err != nil || len(top2) != 0 {
 		t.Fatalf("season 2 must start empty: %+v %v", top2, err)
 	}
-	// Season 1 frozen standings: #1=1002 (120), #2=1001 (50)
 	top1, err := svc.Top(1, 10)
 	if err != nil || len(top1) != 2 || top1[0].CharacterID != 1002 || top1[1].CharacterID != 1001 {
 		t.Fatalf("season 1 standings mismatch: %+v %v", top1, err)
 	}
 
-	// 3. Concurrent reward claim for #1 (1002) -> succeeds EXACTLY ONCE, grants 1000 gold!
-	var claims atomic.Int32
+	// 3a. SeasonRankService concurrency check for #2 (1001) without sharing lock-free player wallet
+	var claims1001 atomic.Int32
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if reward, err := svc.ClaimSeasonReward(1, 1002, w); err == nil && reward == 1000 {
-				claims.Add(1)
+			if reward, err := svc.ClaimSeasonReward(1, 1001, nil); err == nil && reward == 500 {
+				claims1001.Add(1)
 			}
 		}()
 	}
 	wg.Wait()
-	if claims.Load() != 1 || w.Balance(CurrencyGold) != 1000 {
-		t.Fatalf("season reward idempotency violated: claims=%d gold=%d", claims.Load(), w.Balance(CurrencyGold))
+	if claims1001.Load() != 1 {
+		t.Fatalf("season service concurrent claim violated once-only invariant: claims=%d", claims1001.Load())
+	}
+
+	// 3b. Serialized PlayerActor reward claim for #1 (1002) -> succeeds EXACTLY ONCE, grants 1000 gold!
+	claims1002 := 0
+	for range 8 {
+		if reward, err := svc.ClaimSeasonReward(1, 1002, w); err == nil && reward == 1000 {
+			claims1002++
+		} else if !errors.Is(err, ErrSeasonRewardClaimed) {
+			t.Fatalf("unexpected claim error: %v", err)
+		}
+	}
+	if claims1002 != 1 || w.Balance(iface.CurrencyGold) != 1000 {
+		t.Fatalf("season reward idempotency violated: claims=%d gold=%d", claims1002, w.Balance(iface.CurrencyGold))
 	}
 }

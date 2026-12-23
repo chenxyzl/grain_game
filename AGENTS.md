@@ -24,6 +24,11 @@
 2. **跨 Actor 仅通过消息协作**：禁止一个 Actor 直接读写另一个 Actor 的内存状态或持久化记录，所有跨实体交互必须经消息路由唤醒目标 Actor 串行处理。
 3. **测试适应真实架构**：验证单角色幂等性、重复提交、资产守恒与状态机边界时，按 Actor 单线程串行模型或通过 Actor 邮箱投递消息进行测试；真正的并发竞争测试只用于存在多线程/多节点并发的存储层（如 MongoDB 条件更新、Redis 原子脚本）或网络接入层。
 4. **最小化进程级共享锁**：仅跨 Actor 共享的基础设施（连接池、只读配置表、单测内存 Mock）按需使用并发同步原语；共享业务状态优先收敛为专职 Actor 或由 Actor 定时器驱动，避免后台野 goroutine 与全局大锁。
+5. **Actor 分级模块化与 `IPlayerModule` 约束**（详见 `docs/server-design.md`）：
+   - **`PlayerActor` 必须采用 `giface.BaseEntity + iface/impl` 插件化模块化设计**：后续新增任何单角色玩法系统（如技能、时装、商城、活动、好友缓存等），必须先在 `apps/game/internal/iface/` 定义模块接口（继承 `IPlayerModule`），再在 `apps/game/internal/impl/<module>/` 提供无锁实现并在 `NewPlayer()` 注册；禁止再向 `apps/game/internal/` 根包平铺新的角色状态 struct 或引入角色运行态中间拷贝层。
+   - **直接操作 `gsgen` 模型**：每个 `IPlayerModule` 通过 `m.GetEntity().Character()` 直接读写归属自己的 `*model.Character` 字段自动标脏，跨模块协作一律通过 `giface.GetMust[iface.IXxx](m.GetEntity())` 调接口，禁止实现包之间互相 import。
+   - **遵守生命周期契约，禁止冗余 `ensureInit()`**：`BaseEntity` 保证所有模块在进入业务方法前已依次完成 `OnInit()` -> `OnStarted()`，绑定角色文档后完成 `OnLoad(isNew bool)`；容器与只读配置初始化集中在 `OnInit()` / `OnLoad()`，严禁在每个业务方法里重复写 `ensureInit()` 防御代码。
+   - **其他 Actor 保持适度简洁**：World 高频模拟（`Region`/`Avatar`/`NPC`）和 `Housing/Estate` 用强类型 struct 组合即可；Gate/Account/Admin/Match/Trade/Social 等职责单一的轻量 Actor 不得为了形式统一强拆 `iface/impl`。
 
 ## 配置分层规范
 

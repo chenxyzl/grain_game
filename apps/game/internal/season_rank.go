@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/identity"
 )
 
@@ -165,7 +166,7 @@ func (s *SeasonRankService) RolloverSeason() (closedSeason, newSeason uint32) {
 }
 
 // ClaimSeasonReward pays out a closed season's rank reward at most once per character.
-func (s *SeasonRankService) ClaimSeasonReward(seasonID uint32, charID identity.CharacterID, wallet *Wallet) (int64, error) {
+func (s *SeasonRankService) ClaimSeasonReward(seasonID uint32, charID identity.CharacterID, wallet iface.IWallet) (int64, error) {
 	s.mu.Lock()
 	rec, ok := s.seasons[seasonID]
 	if !ok {
@@ -196,7 +197,7 @@ func (s *SeasonRankService) ClaimSeasonReward(seasonID uint32, charID identity.C
 	s.mu.Unlock()
 
 	if wallet != nil && reward > 0 {
-		_, _ = wallet.Credit(fmt.Sprintf("season:%d:%d", seasonID, charID), CurrencyGold, reward)
+		_, _ = wallet.Credit(fmt.Sprintf("season:%d:%d", seasonID, charID), iface.CurrencyGold, reward)
 	}
 	return reward, nil
 }

@@ -12,8 +12,10 @@ import (
 	"github.com/chenxyzl/grain"
 	"go.mongodb.org/mongo-driver/mongo"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -32,16 +34,10 @@ func isImmediateFlushRPC(rpcID int32) bool {
 
 func (s *Services) NewPlayer() grain.Actor {
 	p := NewPlayer()
-	var syncer *AttrSyncer
 	var cache *CharacterCache
-	var activeRT *CharacterRuntime
-	getSyncer := func(uid uint64) *AttrSyncer {
-		if syncer == nil {
-			syncer = NewAttrSyncer(uid, DefaultAttrProfile())
-		}
-		return syncer
-	}
-	ensureLoaded := func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error) {
+	var combatRegistered bool
+
+	ensureLoaded := func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, bool, error) {
 		if cache == nil {
 			cache = NewCharacterCache(s.charStore, owner, charID)
 		}
@@ -55,41 +51,26 @@ func (s *Services) NewPlayer() grain.Actor {
 			c, err = cache.Load(ctx)
 		}
 		if err != nil {
-			return nil, nil, false, err
+			return nil, false, err
 		}
 		if owner > 0 && identity.AccountID(c.GetOwner()) != owner {
-			return nil, nil, false, mongo.ErrNoDocuments
+			return nil, false, mongo.ErrNoDocuments
 		}
-		if s.gameplay == nil {
-			return c, nil, false, nil
+		firstInit := p.BindCharacter(cache)
+		if s.gameplay != nil && !combatRegistered {
+			combatRegistered = true
+			s.gameplay.RegisterPlayerCombat(p)
 		}
-		if activeRT == nil {
-			activeRT = s.gameplay.NewCharacterRuntime(charID, c.GetName(), c.GetFaction())
-		} else {
-			s.gameplay.ConfigureRuntime(activeRT, c.GetName(), c.GetFaction())
-		}
-		firstInit := cache.HydrateRuntime(activeRT)
-		if !firstInit {
-			s.gameplay.RefreshRuntimeStats(activeRT)
-		}
-		return c, activeRT, firstInit, nil
+		return c, firstInit, nil
 	}
-	saveCache := func(ctx context.Context, mode SaveMode) error {
-		if cache == nil {
-			return nil
-		}
-		if activeRT != nil {
-			cache.SyncFromRuntime(activeRT)
-		}
-		return cache.Save(ctx, mode)
-	}
-	p.onFlush = func(mode SaveMode) error {
+
+	p.onFlush = func(mode iface.SaveMode) error {
 		if cache == nil {
 			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		err := saveCache(ctx, mode)
+		err := p.Save(ctx, mode)
 		if err != nil {
 			if logger := p.Logger(); logger != nil {
 				logger.Error("player save failed", "actor", p.Self().Name(), "mode", mode, "err", err)
@@ -99,7 +80,7 @@ func (s *Services) NewPlayer() grain.Actor {
 	}
 
 	// MoveSync receives periodic/throttled movement position updates from Gate/World.
-	// Movement updates only dirty the cached coordinates and flush on the tick schedule.
+	// Movement updates only dirty the cached coordinates and save on the tick schedule.
 	p.Handle(func(_ grain.Context, sync *pbi.MoveSync) {
 		if sync == nil || sync.Move == nil || sync.CharacterId <= 0 {
 			return
@@ -114,14 +95,15 @@ func (s *Services) NewPlayer() grain.Actor {
 		if !sync.Move.Blocked && !sync.Move.EntryDenied {
 			reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if c, _, _, err := ensureLoaded(reqCtx, identity.AccountID(sync.AccountId), charID, false); err == nil && c != nil {
-				cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), sync.Move.X, sync.Move.Y)
+			if c, _, err := ensureLoaded(reqCtx, identity.AccountID(sync.AccountId), charID, false); err == nil && c != nil {
+				baseMod := giface.GetMust[iface.IBase](p)
+				baseMod.UpdateLocation(baseMod.GetMapId(), baseMod.GetSceneId(), sync.Move.X, sync.Move.Y)
 			}
 		}
 	})
 
 	// PlayerPrepare wakes this PlayerActor on SelectCharacter so persisted character data
-	// is hydrated solely by its owning actor before returning the authoritative AttrSnapshot.
+	// is loaded solely by its owning actor before returning the authoritative AttrSnapshot.
 	p.HandleAsk(func(_ grain.Context, prep *pbi.PlayerPrepare) (*pbi.AttrSnapshot, error) {
 		if prep == nil || prep.CharacterId <= 0 {
 			return nil, errors.New("invalid character prepare request")
@@ -132,11 +114,11 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		_, rt, firstInit, err := ensureLoaded(reqCtx, identity.AccountID(prep.AccountId), charID, false)
+		_, firstInit, err := ensureLoaded(reqCtx, identity.AccountID(prep.AccountId), charID, false)
 		if err != nil {
 			return nil, err
 		}
-		if rt != nil {
+		if s.gameplay != nil {
 			if prep.HasSpawn {
 				s.gameplay.SyncMovement(charID, &ret.Move_Reply{
 					X:         prep.SpawnX,
@@ -145,23 +127,23 @@ func (s *Services) NewPlayer() grain.Actor {
 				})
 			}
 			if firstInit {
-				if flushErr := saveCache(reqCtx, SaveDirty); flushErr != nil && p.Logger() != nil {
-					p.Logger().Error("initial character starter flush failed", "charId", charID, "err", flushErr)
+				if flushErr := p.Save(reqCtx, iface.SaveDirty); flushErr != nil && p.Logger() != nil {
+					p.Logger().Error("initial character starter save failed", "charId", charID, "err", flushErr)
 				}
 			}
-			return s.gameplay.RefreshRuntimeStats(rt), nil
+			return s.gameplay.RefreshPlayerStats(p), nil
 		}
-		return getSyncer(uint64(charID)).Snapshot(), nil
+		return giface.GetMust[iface.IAttr](p).Snapshot(), nil
 	})
 
-	// PlayerFlush forces an immediate incremental save (used on logout, grace expiry, and kick).
+	// PlayerFlush triggers an immediate incremental save (used on logout, grace expiry, and kick).
 	p.HandleAsk(func(_ grain.Context, req *pbi.PlayerFlush) (*pbi.PlayerFlushReply, error) {
 		if req != nil && req.CharacterId > 0 && p.Self().Name() != FormalActorName(identity.CharacterID(req.CharacterId)) {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: "character actor mismatch"}, nil
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := saveCache(reqCtx, SaveDirty); err != nil {
+		if err := p.Save(reqCtx, iface.SaveDirty); err != nil {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: err.Error()}, nil
 		}
 		return &pbi.PlayerFlushReply{Ok: true}, nil
@@ -178,24 +160,26 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		return s.execPlayerAdminOp(reqCtx, ensureLoaded, saveCache, op), nil
+		return s.execPlayerAdminOp(reqCtx, p, ensureLoaded, op), nil
 	})
 
 	p.HandleAsk(func(_ grain.Context, pull *pbi.AttrPullRequest) (*pbi.AttrSnapshot, error) {
 		if pull == nil || pull.Uid == 0 {
 			return nil, nil
 		}
-		if s.gameplay != nil {
-			charID := identity.CharacterID(pull.Uid)
-			reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if _, rt, _, err := ensureLoaded(reqCtx, 0, charID, false); err == nil && rt != nil {
-				return s.gameplay.RefreshRuntimeStats(rt), nil
+		charID := identity.CharacterID(pull.Uid)
+		reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, _, err := ensureLoaded(reqCtx, 0, charID, false); err == nil {
+			if s.gameplay != nil {
+				return s.gameplay.RefreshPlayerStats(p), nil
 			}
-			return getSyncer(pull.Uid).Snapshot(), nil
+			return giface.GetMust[iface.IAttr](p).Snapshot(), nil
 		}
-		return getSyncer(pull.Uid).Snapshot(), nil
+		p.InitModules()
+		return giface.GetMust[iface.IAttr](p).Snapshot(), nil
 	})
+
 	p.HandleAsk(func(_ grain.Context, r *ret.ReqPack) (*ret.ReplyPack, error) {
 		if strings.HasPrefix(p.Self().Name(), "c:") {
 			return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 403, Msg: "verified character envelope required"}, nil
@@ -209,6 +193,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		return s.dispatch(uid, r), nil
 	})
+
 	p.HandleAsk(func(_ grain.Context, env *pbi.CharacterRPC) (*ret.ReplyPack, error) {
 		if env == nil || env.Req == nil {
 			return &ret.ReplyPack{Code: 400, Msg: "invalid request"}, nil
@@ -219,7 +204,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		c, rt, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
+		c, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
 		if err != nil {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character not found or forbidden"}, nil
 		}
@@ -229,10 +214,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			}
 		}
 		if env.Req.RpcId == int32(ret.Rpc_Move) {
-			var snap *pbi.AttrSnapshot
-			if rt != nil {
-				snap = rt.Syncer.Snapshot()
-			}
+			snap := giface.GetMust[iface.IAttr](p).Snapshot()
 			rep := p.moveWithSnapshot(uint64(charID), env.ConnGen, snap, env.Req)
 			if rep.Code == 0 && len(rep.Data) > 0 {
 				var mv ret.Move_Reply
@@ -241,7 +223,8 @@ func (s *Services) NewPlayer() grain.Actor {
 						s.gameplay.SyncMovement(charID, &mv)
 					}
 					if !mv.Blocked && !mv.EntryDenied {
-						cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), mv.X, mv.Y)
+						baseMod := giface.GetMust[iface.IBase](p)
+						baseMod.UpdateLocation(baseMod.GetMapId(), baseMod.GetSceneId(), mv.X, mv.Y)
 					}
 				}
 			}
@@ -254,20 +237,18 @@ func (s *Services) NewPlayer() grain.Actor {
 			}
 			return p.AskContext[*pbi.AttrSyncReply](pushCtx, ref, snap)
 		}
-		var goldBefore, gemsBefore int64
-		if rt != nil {
-			goldBefore = rt.Wallet.Balance(CurrencyGold)
-			gemsBefore = rt.Wallet.Balance(CurrencyGems)
-		}
-		rep := s.dispatchFormal(reqCtx, c, rt, env.Req, pushAttr)
-		if rep != nil && rep.Code == 0 && rt != nil {
-			cache.SyncFromRuntime(rt)
-			goldAfter := rt.Wallet.Balance(CurrencyGold)
-			gemsAfter := rt.Wallet.Balance(CurrencyGems)
+		walletMod := giface.GetMust[iface.IWallet](p)
+		goldBefore := walletMod.Balance(iface.CurrencyGold)
+		gemsBefore := walletMod.Balance(iface.CurrencyGems)
+
+		rep := s.dispatchFormal(reqCtx, p, c, env.Req, pushAttr)
+		if rep != nil && rep.Code == 0 {
+			goldAfter := walletMod.Balance(iface.CurrencyGold)
+			gemsAfter := walletMod.Balance(iface.CurrencyGems)
 			// Immediate synchronous incremental save for currency mutations & high-value asset RPCs;
 			// normal state changes wait for the tick-end incremental save.
 			if goldAfter != goldBefore || gemsAfter != gemsBefore || isImmediateFlushRPC(env.Req.RpcId) {
-				if flushErr := cache.Save(reqCtx, SaveDirty); flushErr != nil && p.Logger() != nil {
+				if flushErr := p.Save(reqCtx, iface.SaveDirty); flushErr != nil && p.Logger() != nil {
 					p.Logger().Error("immediate character save failed", "charId", charID, "rpcId", env.Req.RpcId, "err", flushErr)
 				}
 			}
@@ -279,33 +260,43 @@ func (s *Services) NewPlayer() grain.Actor {
 
 func (s *Services) execPlayerAdminOp(
 	ctx context.Context,
-	ensureLoaded func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error),
-	saveCache func(ctx context.Context, mode SaveMode) error,
+	p *Player,
+	ensureLoaded func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, bool, error),
 	op *pbi.PlayerAdminOp,
 ) *pbi.AdminReply {
 	charID := identity.CharacterID(op.CharacterId)
-	c, rt, _, err := ensureLoaded(ctx, 0, charID, true)
+	c, _, err := ensureLoaded(ctx, 0, charID, true)
 	if err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return errReply(404, "character not found")
 		}
 		return errReply(503, err.Error())
 	}
+	baseMod := giface.GetMust[iface.IBase](p)
+	bagMod := giface.GetMust[iface.IBag](p)
+	equipMod := giface.GetMust[iface.IEquip](p)
+	walletMod := giface.GetMust[iface.IWallet](p)
 
 	switch op.Action {
 	case "get_character":
 		res := map[string]any{
 			"characterId": c.GetId(),
 			"accountId":   c.GetOwner(),
-			"name":        c.GetName(),
-			"serverId":    c.GetServerId(),
-			"mapId":       c.GetMapId(),
-			"sceneId":     c.GetSceneId(),
+			"name":        baseMod.GetName(),
+			"serverId":    baseMod.GetServerId(),
+			"mapId":       baseMod.GetMapId(),
+			"sceneId":     baseMod.GetSceneId(),
 			"posX":        c.GetPosX(),
 			"posY":        c.GetPosY(),
 			"saveVersion": c.GetSaveVersion(),
 			"deleted":     c.GetDeleted(),
 			"deletedAt":   c.GetDeletedAt(),
+			"gold":        walletMod.Balance(iface.CurrencyGold),
+			"gems":        walletMod.Balance(iface.CurrencyGems),
+			"inventory": iface.InventorySnapshot{
+				Bag:      bagMod.ListBag(),
+				Equipped: equipMod.ListEquipped(),
+			},
 		}
 		if s.online != nil {
 			isOnline := false
@@ -319,28 +310,18 @@ func (s *Services) execPlayerAdminOp(
 			}
 			res["online"] = isOnline
 		}
-		if rt != nil {
-			res["gold"] = rt.Wallet.Balance(CurrencyGold)
-			res["gems"] = rt.Wallet.Balance(CurrencyGems)
-			res["inventory"] = inventoryView(rt.Inventory)
-			if s.gameplay != nil {
-				if list, mErr := s.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, time.Time{}, c.GetServerId()); mErr == nil {
-					res["mailUnread"] = list.UnreadCount
-					res["mailUnclaimed"] = list.UnclaimedCount
-					res["mailTotal"] = list.Total
-				}
+		if s.gameplay != nil {
+			if list, mErr := s.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, time.Time{}, baseMod.GetServerId()); mErr == nil {
+				res["mailUnread"] = list.UnreadCount
+				res["mailUnclaimed"] = list.UnclaimedCount
+				res["mailTotal"] = list.Total
 			}
-		} else {
-			res["gold"] = c.GetGold()
-			res["gems"] = c.GetGems()
 		}
 		return okReply(res)
 
 	case "delete_character":
-		if !c.GetDeleted() {
-			c.SetDeleted(true)
-			c.SetDeletedAt(time.Now().UTC().Unix())
-			if err := saveCache(ctx, SaveDirty); err != nil {
+		if baseMod.MarkDeleted(time.Now().UTC()) {
+			if err := p.Save(ctx, iface.SaveDirty); err != nil {
 				return errReply(503, err.Error())
 			}
 		}
@@ -352,9 +333,6 @@ func (s *Services) execPlayerAdminOp(
 		})
 
 	case "grant_item":
-		if rt == nil || s.gameplay == nil {
-			return errReply(503, "gameplay hub unavailable")
-		}
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			TemplateID  uint64 `json:"templateId"`
@@ -371,13 +349,13 @@ func (s *Services) execPlayerAdminOp(
 		}
 		delivered := "bag"
 		if !req.ViaMail {
-			addErr := rt.Inventory.AddItem(BagItem{
+			addErr := bagMod.AddItem(iface.BagItem{
 				UID:        reqID,
 				TemplateID: req.TemplateID,
 				Count:      req.Count,
 			})
 			if addErr != nil {
-				if errors.Is(addErr, ErrBagFull) {
+				if errors.Is(addErr, iface.ErrBagFull) {
 					req.ViaMail = true
 				} else {
 					return errReply(400, addErr.Error())
@@ -385,6 +363,9 @@ func (s *Services) execPlayerAdminOp(
 			}
 		}
 		if req.ViaMail {
+			if s.gameplay == nil {
+				return errReply(503, "gameplay hub unavailable")
+			}
 			delivered = "mail"
 			content := strings.TrimSpace(req.Reason)
 			if content == "" {
@@ -400,7 +381,7 @@ func (s *Services) execPlayerAdminOp(
 				return errReply(500, mailErr.Error())
 			}
 		} else {
-			if err := saveCache(ctx, SaveDirty); err != nil {
+			if err := p.Save(ctx, iface.SaveDirty); err != nil {
 				return errReply(503, err.Error())
 			}
 		}
@@ -409,13 +390,13 @@ func (s *Services) execPlayerAdminOp(
 			"templateId":  req.TemplateID,
 			"count":       req.Count,
 			"delivered":   delivered,
-			"inventory":   inventoryView(rt.Inventory),
+			"inventory": iface.InventorySnapshot{
+				Bag:      bagMod.ListBag(),
+				Equipped: equipMod.ListEquipped(),
+			},
 		})
 
 	case "revoke_item":
-		if rt == nil {
-			return errReply(503, "gameplay hub unavailable")
-		}
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			ItemUID     string `json:"itemUid"`
@@ -426,23 +407,23 @@ func (s *Services) execPlayerAdminOp(
 		if err := json.Unmarshal(op.Payload, &req); err != nil {
 			return errReply(400, "valid characterId required")
 		}
-		removed, remErr := rt.Inventory.RemoveItem(strings.TrimSpace(req.ItemUID), req.TemplateID, req.Count)
+		removed, remErr := bagMod.RemoveItem(strings.TrimSpace(req.ItemUID), req.TemplateID, req.Count)
 		if remErr != nil {
 			return errReply(404, remErr.Error())
 		}
-		if err := saveCache(ctx, SaveDirty); err != nil {
+		if err := p.Save(ctx, iface.SaveDirty); err != nil {
 			return errReply(503, err.Error())
 		}
 		return okReply(map[string]any{
 			"characterId": op.CharacterId,
 			"removed":     removed,
-			"inventory":   inventoryView(rt.Inventory),
+			"inventory": iface.InventorySnapshot{
+				Bag:      bagMod.ListBag(),
+				Equipped: equipMod.ListEquipped(),
+			},
 		})
 
 	case "adjust_gold":
-		if rt == nil {
-			return errReply(503, "gameplay hub unavailable")
-		}
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			Delta       int64  `json:"delta"`
@@ -460,14 +441,14 @@ func (s *Services) execPlayerAdminOp(
 			adjErr error
 		)
 		if req.Delta > 0 {
-			bal, adjErr = rt.Wallet.Credit(reqID, CurrencyGold, req.Delta)
+			bal, adjErr = walletMod.Credit(reqID, iface.CurrencyGold, req.Delta)
 		} else {
-			bal, adjErr = rt.Wallet.Debit(reqID, CurrencyGold, -req.Delta)
+			bal, adjErr = walletMod.Debit(reqID, iface.CurrencyGold, -req.Delta)
 		}
 		if adjErr != nil {
 			return errReply(400, adjErr.Error())
 		}
-		if err := saveCache(ctx, SaveDirty); err != nil {
+		if err := p.Save(ctx, iface.SaveDirty); err != nil {
 			return errReply(503, err.Error())
 		}
 		return okReply(map[string]any{
@@ -481,12 +462,12 @@ func (s *Services) execPlayerAdminOp(
 	}
 }
 
-func (s *Services) dispatchFormal(ctx context.Context, c interface {
+func (s *Services) dispatchFormal(ctx context.Context, p *Player, c interface {
 	GetId() int64
 	GetName() string
 	GetServerId() string
 	GetFaction() uint32
-}, rt *CharacterRuntime, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+}, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetUserInfo:
@@ -527,9 +508,8 @@ func (s *Services) dispatchFormal(ctx context.Context, c interface {
 		reply.Data = raw
 		return reply
 	default:
-		if s.gameplay != nil && rt != nil {
-			s.gameplay.ConfigureRuntime(rt, c.GetName(), c.GetFaction())
-			return s.gameplay.HandleRPC(ctx, rt, c.GetServerId(), r, pushAttr)
+		if s.gameplay != nil && p != nil {
+			return s.gameplay.HandleRPC(ctx, p, c.GetServerId(), r, pushAttr)
 		}
 		reply.Code = 404
 		return reply
@@ -582,7 +562,6 @@ func (s *Services) dispatch(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
 }
 
 // The player owns derived stats. Only send simulation inputs to the scene.
-// Revision 1 is the base profile until equipment modifiers are available.
 func (p *Player) move(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
 	return p.moveWithGen(uid, 0, r)
 }

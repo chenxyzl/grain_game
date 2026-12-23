@@ -9,8 +9,8 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
-	pbi "grain_game/proto/gen/inner"
 )
 
 type flakySaveStore struct {
@@ -49,34 +49,40 @@ func TestCharacterCacheSaveDirtyErrorPreservationAndCleanSkip(t *testing.T) {
 		t.Fatal(err)
 	}
 	charID := identity.CharacterID(c.GetId())
-	cache := NewCharacterCache(flaky, 55, charID)
+	c.SetStarterInit(true)
+	_, _ = base.SaveCharacterDirty(ctx, c, c.GetSaveVersion())
 
+	cache := NewCharacterCache(flaky, 55, charID)
 	if _, err := cache.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
+	p := NewPlayer()
+	p.BindCharacter(cache)
+	baseMod := giface.GetMust[iface.IBase](p)
+
 	// Clean state must cause ZERO DB writes in SaveDirty mode.
-	if err := cache.Save(ctx, SaveDirty); err != nil || flaky.saveCalls != 0 {
+	if err := p.Save(ctx, SaveDirty); err != nil || flaky.saveCalls != 0 {
 		t.Fatalf("clean SaveDirty should skip DB write, err=%v calls=%d", err, flaky.saveCalls)
 	}
 
-	cache.MarkLocationDirty(DefaultMapID, DefaultSceneID, -400, 300)
+	baseMod.UpdateLocation(DefaultMapID, DefaultSceneID, -400, 300)
 	if !cache.IsDirty() {
 		t.Fatal("expected cache dirty after move")
 	}
 
 	// Transient DB error MUST preserve dirty flag!
 	flaky.failNext = true
-	if err := cache.Save(ctx, SaveDirty); err == nil || !cache.IsDirty() {
+	if err := p.Save(ctx, SaveDirty); err == nil || !cache.IsDirty() {
 		t.Fatalf("expected error and preserved dirty flag, err=%v dirty=%v", err, cache.IsDirty())
 	}
 
-	// Next attempt succeeds and persists (-400, 300) with version 2!
+	// Next attempt succeeds and persists (-400, 300) with incremented version!
 	flaky.failNext = false
-	if err := cache.Save(ctx, SaveDirty); err != nil || cache.IsDirty() {
+	if err := p.Save(ctx, SaveDirty); err != nil || cache.IsDirty() {
 		t.Fatalf("save retry failed: err=%v dirty=%v", err, cache.IsDirty())
 	}
 	persisted, err := base.FindOwned(ctx, 55, charID, "s1")
-	if err != nil || persisted.GetPosX() != -400 || persisted.GetPosY() != 300 || persisted.GetSaveVersion() != 2 {
+	if err != nil || persisted.GetPosX() != -400 || persisted.GetPosY() != 300 || persisted.GetSaveVersion() != 3 {
 		t.Fatalf("unexpected persisted state: %+v %v", persisted, err)
 	}
 }
@@ -92,29 +98,30 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	}
 	charID := identity.CharacterID(created.GetId())
 
-	// 1. First session: load, hydrate starter kit, mutate inventory/equipment/quest/wallet/mount/location
-	hub1 := NewGameplayHub(nil)
-	defer hub1.Close()
+	// 1. First session: Player loads Character, OnLoad(isNew=true) grants starter kit directly on Character!
 	cache1 := NewCharacterCache(spy, 77, charID)
-	ch1, err := cache1.Load(ctx)
-	if err != nil {
+	if _, err := cache1.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	rt1 := hub1.NewCharacterRuntime(charID, ch1.GetName(), ch1.GetFaction())
-	if !cache1.HydrateRuntime(rt1) {
-		t.Fatal("expected first hydration to capture starter kit")
+	p1 := NewPlayer()
+	if !p1.BindCharacter(cache1) {
+		t.Fatal("expected first BindCharacter to initialize starter kit")
 	}
-	if err := cache1.Save(ctx, SaveDirty); err != nil {
+	if err := p1.Save(ctx, SaveDirty); err != nil {
 		t.Fatalf("initial starter save failed: %v", err)
 	}
 
+	base1 := giface.GetMust[iface.IBase](p1)
+	bag1 := giface.GetMust[iface.IBag](p1)
+	equip1 := giface.GetMust[iface.IEquip](p1)
+	wallet1 := giface.GetMust[iface.IWallet](p1)
+	quest1 := giface.GetMust[iface.IQuest](p1)
+	mount1 := giface.GetMust[iface.IMount](p1)
+	ach1 := giface.GetMust[iface.IAchievement](p1)
+
 	// Equip starter sword, unlock achievement, complete & claim quest, mount steed, move to (-800, 450)
-	if _, err := rt1.Inventory.Equip("starter_sword_" + created.GetName()); err == nil {
-		t.Fatal("unexpected equip by name")
-	}
-	bagBefore, _ := rt1.Inventory.ListBagAndEquipped()
 	var swordUID string
-	for _, it := range bagBefore {
+	for _, it := range bag1.ListBag() {
 		if it.TemplateID == 101 {
 			swordUID = it.UID
 			break
@@ -123,39 +130,33 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if swordUID == "" {
 		t.Fatal("starter sword missing")
 	}
-	if _, err := rt1.Inventory.Equip(swordUID); err != nil {
+	if _, err := equip1.Equip(swordUID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt1.Achievements.Unlock("first_equip", rt1.Wallet, time.Now().UTC()); err != nil {
+	if _, err := ach1.Unlock("first_equip", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt1.Quests.Accept("q_frontier_hunt"); err != nil {
+	if _, err := quest1.Accept("q_frontier_hunt"); err != nil {
 		t.Fatal(err)
 	}
-	rt1.Quests.RecordKill("kill-1", 1, 501, rt1.Inventory)
-	rt1.Quests.RecordKill("kill-2", 1, 501, rt1.Inventory)
-	if err := rt1.Quests.ClaimReward("q_frontier_hunt", rt1.Inventory, func(g int64) {
-		_, _ = rt1.Wallet.Credit("quest_gold:q_frontier_hunt", CurrencyGold, g)
-	}); err != nil {
+	quest1.RecordKill("kill-1", 1, 501)
+	quest1.RecordKill("kill-2", 1, 501)
+	if _, err := quest1.ClaimReward("q_frontier_hunt"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt1.Mounts.MountAndSync(ctx, 1, DefaultAttrProfile(), rt1.Syncer, func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-		return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision}, nil
-	}); err != nil {
+	if _, err := mount1.Mount(1); err != nil {
 		t.Fatal(err)
 	}
-	cache1.MarkLocationDirty(DefaultMapID, DefaultSceneID, -800, 450)
-	cache1.SyncFromRuntime(rt1)
-	if err := cache1.Save(ctx, SaveDirty); err != nil {
+	base1.UpdateLocation(DefaultMapID, DefaultSceneID, -800, 450)
+	if err := p1.Save(ctx, SaveDirty); err != nil {
 		t.Fatalf("save after gameplay mutations failed: %v", err)
 	}
 
-	// 2. Single currency mutation must emit ONLY incremental gold & seenWalletTx delta (not posX/bag/quests!)
-	if _, err := rt1.Wallet.Credit("gm_bonus_1", CurrencyGold, 50); err != nil {
+	// 2. Single currency mutation directly on IWallet must emit ONLY incremental gold & seenWalletTx delta!
+	if _, err := wallet1.Credit("gm_bonus_1", iface.CurrencyGold, 50); err != nil {
 		t.Fatal(err)
 	}
-	cache1.SyncFromRuntime(rt1)
-	if err := cache1.Save(ctx, SaveDirty); err != nil {
+	if err := p1.Save(ctx, SaveDirty); err != nil {
 		t.Fatalf("save after gold credit failed: %v", err)
 	}
 	setOps, _ := spy.lastDelta["$set"].(bson.M)
@@ -168,43 +169,46 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 		}
 	}
 
-	// 3. Simulate full server restart -> brand new hub & cache restore every persisted field!
-	hub2 := NewGameplayHub(nil)
-	defer hub2.Close()
+	// 3. Simulate full server restart -> brand new Player binds reloaded Character directly with ZERO diff/copy!
 	cache2 := NewCharacterCache(spy, 77, charID)
 	ch2, err := cache2.Load(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt2 := hub2.NewCharacterRuntime(charID, ch2.GetName(), ch2.GetFaction())
-	if cache2.HydrateRuntime(rt2) {
-		t.Fatal("expected restart hydration to restore existing state, not re-initialize starter kit")
+	p2 := NewPlayer()
+	if p2.BindCharacter(cache2) {
+		t.Fatal("expected restart BindCharacter to skip starter re-grant")
 	}
-	snap2 := hub2.RefreshRuntimeStats(rt2)
+	wallet2 := giface.GetMust[iface.IWallet](p2)
+	mount2 := giface.GetMust[iface.IMount](p2)
+	quest2 := giface.GetMust[iface.IQuest](p2)
+	ach2 := giface.GetMust[iface.IAchievement](p2)
+	attr2 := giface.GetMust[iface.IAttr](p2)
+	snap2 := attr2.Snapshot()
 
-	if rt2.Wallet.Balance(CurrencyGold) != 850 {
-		t.Fatalf("expected restored gold=850, got %d", rt2.Wallet.Balance(CurrencyGold))
+	if wallet2.Balance(iface.CurrencyGold) != 850 {
+		t.Fatalf("expected restored gold=850, got %d", wallet2.Balance(iface.CurrencyGold))
 	}
 	if ch2.GetPosX() != -800 || ch2.GetPosY() != 450 {
 		t.Fatalf("expected restored pos (-800,450), got (%d,%d)", ch2.GetPosX(), ch2.GetPosY())
 	}
-	if rt2.Mounts.ActiveMount() != 1 || snap2.MountId != 1 || snap2.WeaponModel != 2 {
-		t.Fatalf("expected restored mount=1 and weaponModel=2, got mount=%d snap=%+v", rt2.Mounts.ActiveMount(), snap2)
+	if mount2.ActiveMount() != 1 || snap2.MountId != 1 || snap2.WeaponModel != 2 {
+		t.Fatalf("expected restored mount=1 and weaponModel=2, got mount=%d snap=%+v", mount2.ActiveMount(), snap2)
 	}
-	if err := rt2.Quests.ClaimReward("q_frontier_hunt", rt2.Inventory, nil); !errors.Is(err, ErrQuestAlreadyClaimed) {
+	if _, err := quest2.ClaimReward("q_frontier_hunt"); !errors.Is(err, iface.ErrQuestAlreadyClaimed) {
 		t.Fatalf("expected ErrQuestAlreadyClaimed after restart, got %v", err)
 	}
-	if _, err := rt2.Achievements.Unlock("first_equip", rt2.Wallet, time.Now().UTC()); !errors.Is(err, ErrAchievementUnlocked) {
+	if _, err := ach2.Unlock("first_equip", time.Now().UTC()); !errors.Is(err, iface.ErrAchievementUnlocked) {
 		t.Fatalf("expected ErrAchievementUnlocked after restart, got %v", err)
 	}
 
-	// 4. Optimistic lock split-brain guard: stale cache1 cannot overwrite newer cache2!
-	cache2.MarkLocationDirty(DefaultMapID, DefaultSceneID, 1200, -300)
-	if err := cache2.Save(ctx, SaveDirty); err != nil {
-		t.Fatalf("cache2 save failed: %v", err)
+	// 4. Optimistic lock split-brain guard: stale p1 cannot overwrite newer p2!
+	giface.GetMust[iface.IBase](p2).UpdateLocation(DefaultMapID, DefaultSceneID, 1200, -300)
+	if err := p2.Save(ctx, SaveDirty); err != nil {
+		t.Fatalf("p2 save failed: %v", err)
 	}
-	cache1.MarkLocationDirty(DefaultMapID, DefaultSceneID, 9999, 9999)
-	if err := cache1.Save(ctx, SaveDirty); !errors.Is(err, errSaveVersionConflict) {
+	base1.UpdateLocation(DefaultMapID, DefaultSceneID, 9999, 9999)
+	if err := p1.Save(ctx, SaveDirty); !errors.Is(err, errSaveVersionConflict) {
 		t.Fatalf("expected errSaveVersionConflict for stale writer, got %v", err)
 	}
 	finalDoc, _ := base.FindByID(ctx, charID)
@@ -310,7 +314,7 @@ func TestCharacterCacheSaveAllEvenWhenCleanAndOptimisticLock(t *testing.T) {
 	}
 
 	// Stale cache2 (version=1) trying to Save(SaveAll) MUST be rejected by optimistic lock!
-	cache2.MarkLocationDirty(DefaultMapID, DefaultSceneID, 999, 999)
+	cache2.Character().SetPosX(999)
 	if err := cache2.Save(ctx, SaveAll); !errors.Is(err, errSaveVersionConflict) {
 		t.Fatalf("expected errSaveVersionConflict on stale SaveAll, got %v", err)
 	}

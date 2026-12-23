@@ -4,12 +4,16 @@ import (
 	"grain_game/apps/shared/giface"
 )
 
+// IPlayerModule defines the lifecycle contract for every PlayerActor business module.
+// The entity guarantees OnInit -> OnStarted before business methods run, and OnLoad once
+// the persisted *player_model.Character is bound; modules must not write defensive ensureInit.
 type IPlayerModule interface {
 	giface.IModule[IPlayer]
-	OnInit() //注: init中不要调用其他模块的方法，因为还没初始化完成
-	OnStarted()
-	OnPreStop()
-	OnTickFun(nowUnix int64)
+	OnInit()                              // Initialize local memory/config only; do NOT call other modules here.
+	OnStarted()                           // All modules have completed OnInit; safe to cache peer module refs.
+	OnLoad(isNew bool)                    // Called once when *model.Character is bound (isNew=true grants starter data).
+	OnPreStop()                           // Called before Player.PreStop performs final SaveAll.
+	OnTickFun(nowUnix int64)              // Called every tick before Player checks periodic SaveDirty.
 	OnCrossDay(natural bool, daysUnix ...int64)
 	OnCrossWeek(natural bool, daysUnix ...int64)
 	OnlineFun(nowUnix int64)
@@ -23,6 +27,8 @@ type BasePlayerModule struct {
 func (b *BasePlayerModule) OnInit() {}
 
 func (b *BasePlayerModule) OnStarted() {}
+
+func (b *BasePlayerModule) OnLoad(isNew bool) {}
 
 func (b *BasePlayerModule) OnPreStop() {}
 

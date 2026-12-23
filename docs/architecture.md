@@ -181,7 +181,7 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 
 - **协议与状态**：[scene.proto](../proto/file/inner/scene.proto) 新增 `AttrSnapshot`、`AttrSyncReply` 与 `AttrPullRequest`，`SpatialBody` 与 `Move.Nearby` 增加 `weapon_model` 字段以传递可见外观变化。
 - **单调版本与血量保护**：[AvatarStats](../apps/world/internal/scene/stats.go) 仅应用 `revision` 严格递增的快照，忽略乱序旧版本和重复快照；首次快照初始化当前血量为 `max_hp`，后续属性更新不重置当前血量（仅在 `max_hp` 降低时钳制）。
-- **重试与重建拉取**：[AttrSyncer](../apps/game/internal/stats_sync.go) 在推送失败时按最新 `revision` 自动退避重试，跳过中途已过时的版本；World `Avatar` 重建后 `NeedsResync()` 为真，自动向 `Player` 拉取全量属性快照。
+- **重试与重建拉取**：[impl/attr](../apps/game/internal/impl/attr/attr.go)（`iface.IAttr`）在推送失败时按最新 `revision` 自动退避重试，跳过中途已过时的版本；World `Avatar` 重建后 `NeedsResync()` 为真，自动向 `Player` 拉取全量属性快照。
 
 ## A14 Gate 移动直达 Avatar
 
@@ -196,7 +196,7 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 
 ## P3 扩展模块（D01 至 D05）
 
-- **成长与赛季榜（Game）**：[progression.go](../apps/game/internal/progression.go) 实现多币种幂等账本 `Wallet`、坐骑速度属性同步 `MountManager` 与仅解锁一次的 `AchievementTracker`；[season_rank.go](../apps/game/internal/season_rank.go) 实现按 `reportID` 去重上报、赛季冻结切换与并发幂等领奖的 `SeasonRankService`。
+- **成长与赛季榜（Game）**：[impl/wallet](../apps/game/internal/impl/wallet/wallet.go)、[impl/mount](../apps/game/internal/impl/mount/mount.go) 与 [impl/achievement](../apps/game/internal/impl/achievement/achievement.go) 作为 `IPlayerModule` 实现多币种幂等账本、坐骑速度属性同步与仅解锁一次的成就解锁；[season_rank.go](../apps/game/internal/season_rank.go) 实现按 `reportID` 去重上报、赛季冻结切换与并发幂等领奖的 `SeasonRankService`。
 - **社交（Social）**：[apps/social/internal](../apps/social/internal/social.go) 实现双向好友、按在线 `gateID` 跨 Gate 投递的私聊/队伍/公会聊天、退队自动移交队长与即刻停投、公会权限分级校验。
 - **匹配（Match）**：[apps/match/internal](../apps/match/internal/match.go) 支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
 - **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/trade.go) 实现双人原子交易与拍卖行托管、撤单、并发一口价单赢家成交、投递失败自动退款与全局货币/物品严格守恒。
@@ -254,4 +254,4 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - **常规成长态与定时位置同步**：移动/战斗权威态仍在 World，坐标经 `MoveSync`/移动响应更新至 `CharacterCache` 标脏；[Player.onTick](../apps/game/internal/player_life.go) 在所有模块 `OnTickFun` 之后的**最后一步**按 `saveInterval`（默认 5 秒）调用 `onFlush(SaveDirty)` 触发增量存盘（出错不推进计时、下个 Tick 自动重试；无脏字段零写库）。
   - **高价值资产立即存盘**：在 [PlayerActor](../apps/game/internal/player_impl.go) 处理 `CharacterRPC` 后，只要货币（金币/钻石）发生变化或命中高价值资产 RPC（邮件领附件/发钱邮件、任务领奖、赛季领奖、装备穿脱），立即同步执行 `cache.Save(ctx, SaveDirty)` 落盘。
   - **下线立即增量刷盘与 Actor 移除全量兜底**：统一通过 `SaveMode` 枚举区分存盘方式（`SaveAll = 0` 全量 `ReplaceOne`、`SaveDirty = 1` 脏字段增量 `UpdateOne`，不再使用 `force` 布尔开关）：`LeaveWorld`（[account_actor.go](../apps/game/internal/account_actor.go)）、宽限期/租约超时清理（[services.go](../apps/game/internal/services.go)）与 GM 踢人（[admin_actor.go](../apps/game/internal/admin_actor.go)）发送 `PlayerFlush` 触发 `SaveDirty`；`Player.PreStop`（[player_actor.go](../apps/game/internal/player_actor.go)）调用 `onFlush(SaveAll)` 触发 `CharacterStore.SaveCharacterFull`（整文档 `ReplaceOne` + `saveVersion` 乐观锁）执行全量兜底存盘，并记录错误日志。
-- **严格单写者 Actor 路由与私有状态无锁化**：新增内部消息 `PlayerPrepare`、`PlayerFlush`、`PlayerAdminOp`（[scene.proto](../proto/file/inner/scene.proto)）。选角恢复（`SelectCharacter -> PlayerPrepare`）、下线落盘（`LeaveWorld/SweepExpired/Kick -> PlayerFlush`）、单角色 GM 读写/改金币/发回收道具/软注销（`AdminActor -> PlayerAdminOp`）以及 PvP 受击刷新（`notifyPlayerDamaged -> AttrPullRequest`）一律通过消息路由唤醒归属 `PlayerActor` 串行处理。`GameplayHub` 不再维护全局 `runtimes` 表，`CharacterCache` 与 `CharacterRuntime`（背包、装备、钱包、坐骑、成就、任务、属性同步器、邮箱模块）全部由所属 `PlayerActor` 私有持有、**完全无锁**且随 Actor 回收自动释放；同时保留 `saveVersion` 乐观锁防御节点假死/脑裂覆盖。
+- **严格单写者 Actor 路由与 `BaseEntity + iface/impl` 模块化收口**：新增内部消息 `PlayerPrepare`、`PlayerFlush`、`PlayerAdminOp`（[scene.proto](../proto/file/inner/scene.proto)）。选角恢复（`SelectCharacter -> PlayerPrepare`）、下线落盘（`LeaveWorld/SweepExpired/Kick -> PlayerFlush`）、单角色 GM 读写/改金币/发回收道具/软注销（`AdminActor -> PlayerAdminOp`）以及 PvP 受击刷新（`notifyPlayerDamaged -> AttrPullRequest`）一律通过消息路由唤醒归属 `PlayerActor` 串行处理。`PlayerActor` 统一拆分为 9 个无锁 `IPlayerModule`（[iface](../apps/game/internal/iface/1.base.go) + `impl/{base,bag,equip,wallet,quest,mount,achievement,attr,mail}`），各模块通过 `m.GetEntity().Character()` 直接读写 `*model.Character`（零 `CharacterRuntime` 中间拷贝与 diff 层），跨模块一律经 `giface.GetMust[iface.IXxx]` 调用，严格遵守 `OnInit -> OnStarted -> OnLoad` 生命周期保证（禁止冗余 `ensureInit`），随 Actor 回收自动释放；同时保留 `saveVersion` 乐观锁防御节点假死/脑裂覆盖。Actor 模块化分级标准与契约详见 [server-design.md](server-design.md#actor-模块化分级与-iplayermodule-设计约束)。

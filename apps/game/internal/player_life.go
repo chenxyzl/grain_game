@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/utils"
 	"grain_game/proto/gen/ret"
 	"time"
@@ -23,7 +24,7 @@ func (p *Player) onTick() {
 	// Last step of every tick: trigger incremental dirty save when saveInterval has elapsed.
 	// On error, lastSaveAt is not advanced so the next tick retries automatically.
 	if p.onFlush != nil && (p.saveInterval <= 0 || p.lastSaveAt.IsZero() || now.Sub(p.lastSaveAt) >= p.saveInterval) {
-		if err := p.onFlush(SaveDirty); err == nil {
+		if err := p.onFlush(iface.SaveDirty); err == nil {
 			p.lastSaveAt = now
 		}
 	}

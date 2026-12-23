@@ -10,7 +10,7 @@ import (
 
 var _ iface.IMails = (*Mails)(nil)
 
-// Mails is a PlayerActor module (private to one actor, therefore lock-free).
+// Mails is a PlayerActor module (lock-free; relies on OnInit lifecycle guarantee without redundant ensureInit).
 type Mails struct {
 	iface.BasePlayerModule
 	nextID uint64
@@ -18,22 +18,13 @@ type Mails struct {
 }
 
 func (m *Mails) OnInit() {
-	if m.mails == nil {
-		m.mails = make(map[uint64]*ret.GetMails_Mail)
-	}
-}
-
-func (m *Mails) ensureInit() {
-	if m.mails == nil {
-		m.mails = make(map[uint64]*ret.GetMails_Mail)
-	}
+	m.mails = make(map[uint64]*ret.GetMails_Mail)
 }
 
 func (m *Mails) SendMail(template *pbi.MailTemplate) {
 	if template == nil {
 		return
 	}
-	m.ensureInit()
 	m.nextID++
 	id := m.nextID
 	rewards := make([]*ret.Item, 0, len(template.Rewards))
@@ -54,7 +45,6 @@ func (m *Mails) SendMail(template *pbi.MailTemplate) {
 }
 
 func (m *Mails) ReadMail(mailId uint64) ret.Code {
-	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime {
 		return ret.Code_isNil
@@ -64,7 +54,6 @@ func (m *Mails) ReadMail(mailId uint64) ret.Code {
 }
 
 func (m *Mails) DeleteMail(mailId uint64) ret.Code {
-	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime {
 		return ret.Code_isNil
@@ -77,7 +66,6 @@ func (m *Mails) DeleteMail(mailId uint64) ret.Code {
 }
 
 func (m *Mails) GetMailReward(mailId uint64) ret.Code {
-	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime || len(mail.Rewards) == 0 || mail.GetTime {
 		return ret.Code_isFalse
@@ -88,9 +76,6 @@ func (m *Mails) GetMailReward(mailId uint64) ret.Code {
 }
 
 func (m *Mails) GetMails(mailIds []uint64) []*ret.GetMails_Mail {
-	if m.mails == nil {
-		return nil
-	}
 	out := make([]*ret.GetMails_Mail, 0, len(mailIds))
 	for _, id := range mailIds {
 		if mail, ok := m.mails[id]; ok && !mail.DeletedTime {

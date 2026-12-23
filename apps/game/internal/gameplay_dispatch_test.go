@@ -16,14 +16,15 @@ import (
 func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testing.T) {
 	hub := NewGameplayHub(nil)
 	defer hub.Close()
-	rt := hub.NewCharacterRuntime(5001, "Hero", 1)
+	p := newBoundTestPlayer(5001, "Hero", 1, false)
+	hub.RegisterPlayerCombat(p)
 	ctx := context.Background()
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
 			data, _ = proto.Marshal(req)
 		}
-		rep := hub.HandleRPC(ctx, rt, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
+		rep := hub.HandleRPC(ctx, p, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
 		if rep.Code == 0 && out != nil && len(rep.Data) > 0 {
 			if err := proto.Unmarshal(rep.Data, out); err != nil {
 				t.Fatal(err)
@@ -104,16 +105,18 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 		t.Fatalf("ember char create failed: c=%+v err=%v", c2, err)
 	}
 
-	rt1 := hub.NewCharacterRuntime(6001, c1.GetName(), c1.GetFaction())
-	rt2 := hub.NewCharacterRuntime(6002, c2.GetName(), c2.GetFaction())
-	runtimes := map[int64]*CharacterRuntime{6001: rt1, 6002: rt2}
+	p1 := newBoundTestPlayer(6001, c1.GetName(), c1.GetFaction(), false)
+	p2 := newBoundTestPlayer(6002, c2.GetName(), c2.GetFaction(), false)
+	hub.RegisterPlayerCombat(p1)
+	hub.RegisterPlayerCombat(p2)
+	players := map[int64]*Player{6001: p1, 6002: p2}
 
 	callAs := func(charID int64, _ string, rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
 			data, _ = proto.Marshal(req)
 		}
-		rep := hub.HandleRPC(ctx, runtimes[charID], "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
+		rep := hub.HandleRPC(ctx, players[charID], "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
 		if rep.Code == 0 && out != nil && len(rep.Data) > 0 {
 			if err := proto.Unmarshal(rep.Data, out); err != nil {
 				t.Fatal(err)
@@ -171,13 +174,14 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 	}, nil)
 
 	ctx := context.Background()
-	rt1 := hub.NewCharacterRuntime(7001, "Hunter", 1)
+	p1 := newBoundTestPlayer(7001, "Hunter", 1, false)
+	hub.RegisterPlayerCombat(p1)
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
 			data, _ = proto.Marshal(req)
 		}
-		rep := hub.HandleRPC(ctx, rt1, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
+		rep := hub.HandleRPC(ctx, p1, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
 		if rep.Code == 0 && out != nil && len(rep.Data) > 0 {
 			if err := proto.Unmarshal(rep.Data, out); err != nil {
 				t.Fatal(err)
@@ -203,9 +207,10 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 	mu.Unlock()
 
 	// Clear cooldown via direct second character (7002) attacking same wounded NPC -> lethal kill!
-	rt2 := hub.NewCharacterRuntime(7002, "Ally", 1)
-	hub.HandleRPC(ctx, rt2, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_SelectTarget), Data: mustMarshalProto(t, &ret.SelectTarget_Request{TargetId: 1, Npc: true})}, nil)
-	rep2 := hub.HandleRPC(ctx, rt2, "s1", &ret.ReqPack{Sn: 2, RpcId: int32(ret.Rpc_CastSkill), Data: mustMarshalProto(t, &ret.CastSkill_Request{SkillId: 1, CastId: "h2"})}, nil)
+	p2 := newBoundTestPlayer(7002, "Ally", 1, false)
+	hub.RegisterPlayerCombat(p2)
+	hub.HandleRPC(ctx, p2, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_SelectTarget), Data: mustMarshalProto(t, &ret.SelectTarget_Request{TargetId: 1, Npc: true})}, nil)
+	rep2 := hub.HandleRPC(ctx, p2, "s1", &ret.ReqPack{Sn: 2, RpcId: int32(ret.Rpc_CastSkill), Data: mustMarshalProto(t, &ret.CastSkill_Request{SkillId: 1, CastId: "h2"})}, nil)
 	var r2 ret.CastSkill_Reply
 	if rep2.Code != 0 || proto.Unmarshal(rep2.Data, &r2) != nil || !r2.TargetDead || r2.TargetHp != 0 {
 		t.Fatalf("expected lethal kill by second player, got rep=%+v r2=%+v", rep2, &r2)
@@ -267,13 +272,14 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 		return &ret.Move_Reply{X: x, Y: y, NonCombat: true}, nil
 	})
 
-	rt := hub.NewCharacterRuntime(8001, "Rider", 1)
+	p := newBoundTestPlayer(8001, "Rider", 1, false)
+	hub.RegisterPlayerCombat(p)
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
 			data, _ = proto.Marshal(req)
 		}
-		rep := hub.HandleRPC(ctx, rt, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
+		rep := hub.HandleRPC(ctx, p, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
 		if rep.Code == 0 && out != nil && len(rep.Data) > 0 {
 			if err := proto.Unmarshal(rep.Data, out); err != nil {
 				t.Fatal(err)

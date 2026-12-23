@@ -13,6 +13,8 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
+	"grain_game/apps/shared/giface"
 	"grain_game/proto/gen/ret"
 )
 
@@ -34,17 +36,19 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 			pushMu.Unlock()
 		},
 	})
-	templates := map[uint64]ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
+	templates := map[uint64]iface.ItemTemplate{
+		101: {TemplateID: 101, Name: "Iron Sword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
 		501: {TemplateID: 501, Name: "Potion", MaxStack: 1},
 	}
-	invA := NewInventoryState(2, templates) // small 2-slot bag to test bag-full protection!
-	walletA := NewWallet()
-	walletB := NewWallet()
-	_, _ = walletB.Credit("init", CurrencyGold, 500)
+	const uidA, uidB uint64 = 1001, 2002
+	pA := newCustomBagTestPlayer(1001, 2, templates) // small 2-slot bag to test bag-full protection!
+	pB := newCustomBagTestPlayer(2002, 10, templates)
+	invA := giface.GetMust[iface.IBag](pA)
+	walletA := giface.GetMust[iface.IWallet](pA)
+	walletB := giface.GetMust[iface.IWallet](pB)
+	_, _ = walletB.Credit("init", iface.CurrencyGold, 500)
 
 	ctx := context.Background()
-	const uidA, uidB uint64 = 1001, 2002
 
 	// 1. System mail delivery with idempotency + push notification
 	m1, err := svc.SendSystemMail(ctx, &MailRecord{
@@ -125,9 +129,9 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 			t.Fatalf("unexpected ClaimMail error: %v", err)
 		}
 	}
-	if claimOK != 1 || walletA.Balance(CurrencyGold) != 300 || walletA.Balance(CurrencyGems) != 50 || invA.TotalUniqueItems() != 1 {
+	if claimOK != 1 || walletA.Balance(iface.CurrencyGold) != 300 || walletA.Balance(iface.CurrencyGems) != 50 || invA.BagCount() != 1 {
 		t.Fatalf("claim violated once-only invariant: ok=%d gold=%d gems=%d items=%d",
-			claimOK, walletA.Balance(CurrencyGold), walletA.Balance(CurrencyGems), invA.TotalUniqueItems())
+			claimOK, walletA.Balance(iface.CurrencyGold), walletA.Balance(iface.CurrencyGems), invA.BagCount())
 	}
 
 	// 5. Global broadcast mail lazy pull + targeting filter + no duplicate on re-list
@@ -173,7 +177,8 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		t.Fatalf("expected 1 claimed and 1 skipped due to bag full, got %+v err=%v", batchRep, err)
 	}
 	// Skipped mail MUST still be unclaimed so freeing bag space lets player claim it cleanly!
-	invBig := NewInventoryState(10, templates)
+	pABig := newCustomBagTestPlayer(1001, 10, templates)
+	invBig := giface.GetMust[iface.IBag](pABig)
 	if _, err := svc.ClaimMail(ctx, uidA, batchRep.SkippedMailIds[0], invBig, walletA); err != nil {
 		t.Fatalf("claiming previously skipped mail failed: %v", err)
 	}
@@ -189,18 +194,18 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		t.Fatalf("expected ErrMailSelfSend, got %v", err)
 	}
 	pm1, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 1", "Enjoy", 150, "pm-1", walletB)
-	if err != nil || walletB.Balance(CurrencyGold) != 350 {
-		t.Fatalf("player mail 1 failed: %v bal=%d", err, walletB.Balance(CurrencyGold))
+	if err != nil || walletB.Balance(iface.CurrencyGold) != 350 {
+		t.Fatalf("player mail 1 failed: %v bal=%d", err, walletB.Balance(iface.CurrencyGold))
 	}
 	_, err = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 2", "Enjoy", 50, "pm-2", walletB)
-	if err != nil || walletB.Balance(CurrencyGold) != 300 {
+	if err != nil || walletB.Balance(iface.CurrencyGold) != 300 {
 		t.Fatalf("player mail 2 failed: %v", err)
 	}
 	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Spam", 10, "pm-3", walletB); !errors.Is(err, ErrMailRateLimited) {
 		t.Fatalf("expected ErrMailRateLimited on 3rd player mail, got %v", err)
 	}
-	if walletB.Balance(CurrencyGold) != 300 {
-		t.Fatalf("rate-limited mail must not debit gold: %d", walletB.Balance(CurrencyGold))
+	if walletB.Balance(iface.CurrencyGold) != 300 {
+		t.Fatalf("rate-limited mail must not debit gold: %d", walletB.Balance(iface.CurrencyGold))
 	}
 
 	// 9. Mailbox capacity auto-eviction & full-box protection:
@@ -210,8 +215,8 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 4", "Overflow", 20, "pm-5", walletB); !errors.Is(err, ErrMailboxFull) {
 		t.Fatalf("expected ErrMailboxFull when all 3 slots have unclaimed gold, got %v", err)
 	}
-	if walletB.Balance(CurrencyGold) != 290 {
-		t.Fatalf("failed full-box mail must not lose sender gold: %d", walletB.Balance(CurrencyGold))
+	if walletB.Balance(iface.CurrencyGold) != 290 {
+		t.Fatalf("failed full-box mail must not lose sender gold: %d", walletB.Balance(iface.CurrencyGold))
 	}
 
 	// 10. Protobuf HandleMailRPC round-trip (GetMails 10002, ListMailHeaders, ReadMail, ClaimMail)
@@ -259,9 +264,10 @@ func TestMongoMailStoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := NewWallet()
-	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); err != nil || w.Balance(CurrencyGold) != 250 {
-		t.Fatalf("mongo mail claim failed: err=%v gold=%d", err, w.Balance(CurrencyGold))
+	pMongo := newBoundTestPlayer(777, "MongoMailHero", 1, true)
+	w := giface.GetMust[iface.IWallet](pMongo)
+	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); err != nil || w.Balance(iface.CurrencyGold) != 250 {
+		t.Fatalf("mongo mail claim failed: err=%v gold=%d", err, w.Balance(iface.CurrencyGold))
 	}
 	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); !errors.Is(err, ErrMailAlreadyClaimed) {
 		t.Fatalf("expected ErrMailAlreadyClaimed on second mongo claim, got %v", err)

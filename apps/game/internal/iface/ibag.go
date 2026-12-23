@@ -1,20 +1,14 @@
 package iface
 
-import (
-	"grain_game/apps/shared/common_model"
-	"grain_game/proto/gen/ret"
-)
-
 type IBag interface {
 	IPlayerModule
-	//Add 添加物品
-	Add(items ...*common_model.Item)
-	//RemoveM 移除物品,不够数量则会panic(ret.Error)
-	RemoveM(items ...*common_model.Item)
-	//RemoveE 移除物品, 不够数量则会返回错误码 ret.Code
-	RemoveE(items ...*common_model.Item) ret.Code
-	//GetCountByTid 返回同uid的数量
-	GetCountByTid(tid int32) uint64
-	//GetCountByUid 返回唯一id对应的数量
-	GetCountByUid(uid uint64) uint64
+	AddItem(item BagItem) error
+	RemoveItem(itemUID string, templateID uint64, count int32) (int32, error)
+	HasFreeSlots(need int) bool
+	ListBag() []BagItem
+	GetItem(uid string) (BagItem, bool)
+	TakeItem(uid string) (BagItem, bool)
+	PutBackItem(item BagItem) error
+	Template(templateID uint64) (ItemTemplate, bool)
+	BagCount() int
 }

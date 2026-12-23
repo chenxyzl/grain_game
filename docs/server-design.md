@@ -19,6 +19,35 @@
 
 后续按需求增加 Social（好友、公会、聊天、队伍）、Trade（订单与拍卖）、Rank（榜单与赛季）、Match（副本与竞技场匹配）。当前签到榜仍由 Game 的 Services 调用。逻辑模块可以合并部署。
 
+## Actor 模块化分级与 `IPlayerModule` 设计约束
+
+整个框架按 Actor 的业务复杂度和横向膨胀趋势分为三档，避免“巨型单包失控”或“过度抽象套模板”两个极端：
+
+| 梯度 | 适用 Actor | 内部组织方式 | 约束说明 |
+|---|---|---|---|
+| **巨型横向膨胀聚合根** | `Game / PlayerActor` | **`giface.BaseEntity + iface/impl` 插件化模块** | 角色系统会持续扩展出十余个高互联子模块，必须按模块拆分为 `iface` 接口与 `impl/<mod>` 无锁实现，防 Go 包循环依赖并统一生命周期 |
+| **中大型高频/领域模拟** | `World / RegionActor`、`AvatarActor`、`NPCActor`、`Housing / EstateActor` | **强类型 struct 组合** | 高频热路径（10~20Hz）与紧耦合空间结构直接持有强类型子结构，避免反射/间接接口开销，便于后续 SoA/ECS 演进；仅当 `EstateActor` 未来扩展出 5+ 独立子系统时再按需升级 `iface/impl` |
+| **职责单一轻量 Actor** | `Gate / Session`、`Game / Account`、`Game / Admin`、`Match`、`Trade`、`Social` | **扁平单 Actor + 清晰方法** | 禁止为了形式统一强拆 `iface/impl`；社交类若膨胀应按实体拆为独立 Kind（如 `GuildActor`、`PartyActor`） |
+
+### `PlayerActor` 与 `IPlayerModule` 开发契约
+
+后续所有新增角色业务模块必须严格遵守以下约定（[iface/1.base.go](../apps/game/internal/iface/1.base.go)、[iface/iplayer.go](../apps/game/internal/iface/iplayer.go)）：
+
+1. **接口与实现分离**：
+   - 在 `apps/game/internal/iface/` 声明模块接口（嵌入 `IPlayerModule`）及共享值类型/错误常量；
+   - 在 `apps/game/internal/impl/<module>/` 编写具体实现（嵌入 `iface.BasePlayerModule`），并在 `NewPlayer()` 中通过 `p.RegisterModule[iface.IXxx](&xxx.Module{})` 注册；
+   - 跨模块调用必须通过 `giface.GetMust[iface.IXxx](m.GetEntity())` 进行，严禁 `impl/*` 子包之间直接 import。
+2. **单写者无锁 + 直接操作 `gsgen` 模型**：
+   - 模块完全归属单个 `PlayerActor` 串行访问，内部**严禁加业务 `sync.Mutex`**；
+   - 持久化状态通过 `m.GetEntity().Character()` 直接读写 `*player_model.Character` 对应子段，修改即自动标脏，不再维护平行运行态 struct 或手工 diff 拷贝层；
+   - 常规修改随 `Player.onTick()` 末尾按间隔调用 `Save(ctx, iface.SaveDirty)` 增量落盘；货币/高价值资产变动同步调用 `m.GetEntity().Save(ctx, iface.SaveDirty)` 立即落盘；`Player.PreStop()` 在所有模块 `OnPreStop()` 之后调用 `Save(ctx, iface.SaveAll)` 执行整文档 `ReplaceOne` 乐观锁兜底。
+3. **生命周期保证（严禁业务方法散落 `ensureInit`）**：
+   - `OnInit()`：模块激活后第一个执行，负责初始化本模块内部内存容器与只读配置引用；**禁止在 `OnInit` 中调用其他模块方法**；
+   - `OnStarted()`：所有模块 `OnInit()` 完成后按注册顺序执行，可安全缓存或查询其他模块接口；
+   - `OnLoad(isNew bool)`：当 `Player` 绑定完 `*player_model.Character` 后执行一次；`isNew == true` 时由各模块自行初始化新手资产（如新手装备、初始金币、默认坐骑），`isNew == false` 时仅按需重建非持久化派生缓存（如属性快照）；
+   - `OnTickFun(nowUnix int64)` / `OnPreStop()`：模块级心跳与停止前钩子，均在 `Player` 统一落盘之前执行；
+   - **前置保证**：框架保证进入任何业务方法前已完成 `OnInit()` -> `OnStarted()`（持久化模块亦已完成 `OnLoad`），业务方法中不得再写防御性的 `ensureInit()`。
+
 ## 登录与授权流程
 
 建议独立部署 Auth。Auth 决定账号能否进入指定服务器，Game 判断账号能否操作指定角色，World 校验行为是否合法，Housing 判断角色能否编辑地产。Gate 只从服务端已验证的会话取得调用者身份。
