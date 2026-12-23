@@ -304,15 +304,91 @@ func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountR
 
 type accountActor struct {
 	grain.BaseActor
-	services *Services
+	services    *Services
+	online      *OnlineSessionManager
+	leaseCancel context.CancelFunc
+	graceCancel context.CancelFunc
 }
 
 func (s *Services) NewAccountActor() grain.Actor {
 	return &accountActor{services: s}
 }
 
-func (*accountActor) Started() {}
-func (*accountActor) PreStop() {}
+func (a *accountActor) Started() {
+	a.online = NewOnlineSessionManager(OnlineOptions{
+		OnKick: func(accID identity.AccountID, newConnGen int64, reason string) {
+			if sys := a.System(); sys != nil {
+				sys.PublishGlobal(&pbi.SessionKick{
+					AccountId:  int64(accID),
+					NewConnGen: newConnGen,
+					Reason:     reason,
+				})
+			}
+		},
+	})
+}
+
+func (a *accountActor) PreStop() {
+	a.cancelTimers()
+}
+
+func (a *accountActor) cancelTimers() {
+	if a.leaseCancel != nil {
+		a.leaseCancel()
+		a.leaseCancel = nil
+	}
+	if a.graceCancel != nil {
+		a.graceCancel()
+		a.graceCancel = nil
+	}
+}
+
+func (a *accountActor) scheduleLeaseTimer(accID identity.AccountID, connGen int64) {
+	if a.leaseCancel != nil {
+		a.leaseCancel()
+		a.leaseCancel = nil
+	}
+	if cancel, err := a.ScheduleOnce(a.online.LeaseTTL()+time.Second, &pbi.AccountTimerExpire{
+		AccountId: int64(accID),
+		ConnGen:   connGen,
+		Kind:      "lease",
+	}); err == nil {
+		a.leaseCancel = cancel
+	}
+}
+
+func (a *accountActor) scheduleGraceTimer(accID identity.AccountID, connGen int64) {
+	if a.graceCancel != nil {
+		a.graceCancel()
+		a.graceCancel = nil
+	}
+	if cancel, err := a.ScheduleOnce(a.online.GracePeriod()+time.Second, &pbi.AccountTimerExpire{
+		AccountId: int64(accID),
+		ConnGen:   connGen,
+		Kind:      "grace",
+	}); err == nil {
+		a.graceCancel = cancel
+	}
+}
+
+func (a *accountActor) notifyAdminPresence(accID identity.AccountID, st *AccountOnlineState, offline bool) {
+	sys := a.System()
+	if sys == nil {
+		return
+	}
+	ref, err := sys.ClusterRef(common.AdminKind, "global")
+	if err != nil {
+		return
+	}
+	upd := &pbi.OnlinePresenceUpdate{AccountId: int64(accID), Offline: offline}
+	if st != nil {
+		upd.CharacterId = int64(st.CharacterID)
+		upd.SessionId = string(st.SessionID)
+		upd.ConnGen = st.ConnGen
+		upd.LeaseUntilUnix = st.LeaseUntil.Unix()
+	}
+	ref.Tell(upd)
+}
 
 func (a *accountActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
@@ -325,17 +401,27 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		spawner := &grainWorldSpawner{actor: a}
-		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.services.online)
+		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.online)
 		rep := svc.HandleAccountRPC(reqCtx, msg)
 		if rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
+			accID := identity.AccountID(msg.AccountId)
 			switch ret.Rpc_Id(msg.GetReq().GetRpcId()) {
 			case ret.Rpc_SelectCharacter:
 				if rep.BoundCharacterId > 0 {
 					charID := identity.CharacterID(rep.BoundCharacterId)
+					st := a.online.State(accID)
+					var leaseUnix int64
+					if st != nil {
+						leaseUnix = st.LeaseUntil.Unix()
+					}
+					a.scheduleLeaseTimer(accID, msg.ConnGen)
+					a.notifyAdminPresence(accID, st, false)
 					prep := &pbi.PlayerPrepare{
-						AccountId:   msg.AccountId,
-						CharacterId: rep.BoundCharacterId,
-						ServerId:    msg.ServerId,
+						AccountId:      msg.AccountId,
+						CharacterId:    rep.BoundCharacterId,
+						ServerId:       msg.ServerId,
+						ConnGen:        msg.ConnGen,
+						LeaseUntilUnix: leaseUnix,
 					}
 					var out ret.SelectCharacter_Reply
 					if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Spawn != nil {
@@ -354,6 +440,8 @@ func (a *accountActor) Receive(ctx grain.Context) {
 				}
 			case ret.Rpc_LeaveWorld:
 				if rep.LeftWorld && msg.BoundCharacterId > 0 {
+					a.cancelTimers()
+					a.notifyAdminPresence(accID, nil, true)
 					charID := identity.CharacterID(msg.BoundCharacterId)
 					if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
 						_, _ = a.AskContext[*pbi.PlayerFlushReply](reqCtx, pRef, &pbi.PlayerFlush{
@@ -365,21 +453,75 @@ func (a *accountActor) Receive(ctx grain.Context) {
 			}
 		}
 		ctx.Reply(rep)
+
 	case *pbi.SessionDisconnect:
-		if a.services.online != nil {
-			a.services.online.OnDisconnect(identity.AccountID(msg.AccountId), identity.CharacterID(msg.CharacterId), msg.ConnGen)
+		accID := identity.AccountID(msg.AccountId)
+		charID := identity.CharacterID(msg.CharacterId)
+		if a.online.OnDisconnect(accID, charID, msg.ConnGen) {
+			a.scheduleGraceTimer(accID, msg.ConnGen)
+			if charID > 0 {
+				if pRef, err := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); err == nil {
+					pRef.Tell(&pbi.PlayerSessionSync{
+						CharacterId:  msg.CharacterId,
+						ConnGen:      msg.ConnGen,
+						Disconnected: true,
+					})
+				}
+			}
 		}
+
 	case *pbi.SessionLeaseRenew:
-		if a.services.online == nil {
-			ctx.Reply(&pbi.SessionLeaseReply{Ok: false, Reason: "online manager unavailable"})
-			return
-		}
-		until, err := a.services.online.RenewLease(identity.AccountID(msg.AccountId), identity.CharacterID(msg.CharacterId), msg.ConnGen)
+		accID := identity.AccountID(msg.AccountId)
+		charID := identity.CharacterID(msg.CharacterId)
+		until, err := a.online.RenewLease(accID, charID, msg.ConnGen)
 		if err != nil {
 			ctx.Reply(&pbi.SessionLeaseReply{Ok: false, Reason: err.Error()})
 			return
 		}
+		a.scheduleLeaseTimer(accID, msg.ConnGen)
+		a.notifyAdminPresence(accID, a.online.State(accID), false)
+		if charID > 0 {
+			if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
+				pRef.Tell(&pbi.PlayerSessionSync{
+					CharacterId:    msg.CharacterId,
+					ConnGen:        msg.ConnGen,
+					LeaseUntilUnix: until.Unix(),
+				})
+			}
+		}
 		ctx.Reply(&pbi.SessionLeaseReply{Ok: true, ExpiresAtUnix: until.Unix()})
+
+	case *pbi.AccountTimerExpire:
+		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		spawner := &grainWorldSpawner{actor: a}
+		released := a.online.SweepExpired(reqCtx, spawner)
+		if len(released) > 0 {
+			a.cancelTimers()
+			a.notifyAdminPresence(identity.AccountID(msg.AccountId), nil, true)
+			for _, cid := range released {
+				if pRef, err := a.System().ClusterRef(common.PlayerKind, FormalActorName(cid)); err == nil {
+					_, _ = a.AskContext[*pbi.PlayerFlushReply](reqCtx, pRef, &pbi.PlayerFlush{
+						CharacterId: int64(cid),
+						Reason:      "session_expired",
+					})
+				}
+			}
+		}
+
+	case *pbi.AccountForceEvict:
+		accID := identity.AccountID(msg.AccountId)
+		a.cancelTimers()
+		if st, ok := a.online.ForceEvict(accID); ok {
+			a.notifyAdminPresence(accID, nil, true)
+			ctx.Reply(&pbi.AccountForceEvictReply{
+				Evicted:     true,
+				CharacterId: int64(st.CharacterID),
+				ConnGen:     st.ConnGen,
+			})
+			return
+		}
+		ctx.Reply(&pbi.AccountForceEvictReply{Evicted: false})
 	}
 }
 

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"math/rand/v2"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -24,23 +25,41 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
+const (
+	defaultPlayerSaveBase   = 5 * time.Second
+	defaultPlayerSaveJitter = 3 * time.Second
+	defaultPlayerIdleTTL    = 5 * time.Minute
+)
+
 var _ iface.IPlayer = (*Player)(nil)
 
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
 	cancelTick   context.CancelFunc
 	onFlush      func(mode iface.SaveMode) error
+	onIdleStop   func()
 	saveInterval time.Duration
+	idleTimeout  time.Duration
 	lastSaveAt   time.Time
+	lastActiveAt time.Time
+	nowFn        func() time.Time
 	cache        *CharacterCache
-	inited       bool
-	loaded       bool
-	curSceneID   string
+	inited              bool
+	loaded              bool
+	curSceneID          string
+	sessionConnGen      int64
+	sessionLeaseUntil   time.Time
+	sessionDisconnected bool
 }
 
 func NewPlayer() *Player {
+	jitter := time.Duration(rand.Int64N(int64(defaultPlayerSaveJitter) + 1))
+	now := time.Now()
 	p := &Player{
-		saveInterval: 5 * time.Second,
+		saveInterval: defaultPlayerSaveBase + jitter,
+		idleTimeout:  defaultPlayerIdleTTL,
+		lastActiveAt: now,
+		nowFn:        time.Now,
 		curSceneID:   DefaultSceneID,
 	}
 	p.BaseEntity = giface.NewBaseEntity[iface.IPlayer, iface.IPlayerModule](p)
@@ -59,6 +78,35 @@ func NewPlayer() *Player {
 	return p
 }
 
+func (p *Player) now() time.Time {
+	if p.nowFn != nil {
+		return p.nowFn()
+	}
+	return time.Now()
+}
+
+// TouchActive records real business activity so internal self-ticks do not keep
+// offline PlayerActors alive forever.
+func (p *Player) TouchActive() {
+	p.lastActiveAt = p.now()
+}
+
+// RequestStop cancels the periodic tick and poisons this actor so PreStop runs SaveAll
+// and memory is cleanly reclaimed.
+func (p *Player) RequestStop() {
+	if p.cancelTick != nil {
+		p.cancelTick()
+		p.cancelTick = nil
+	}
+	if p.onIdleStop != nil {
+		p.onIdleStop()
+		return
+	}
+	if sys := p.System(); sys != nil && p.Self() != nil {
+		sys.Poison(p.Self())
+	}
+}
+
 // InitModules guarantees OnInit -> OnStarted run exactly once before any module business call.
 func (p *Player) InitModules() {
 	if p.inited {
@@ -74,8 +122,6 @@ func (p *Player) InitModules() {
 }
 
 // BindCharacter attaches the loaded CharacterCache and runs OnLoad(isNew) once across all modules.
-// For brand-new characters (starterInit == false), each module grants its own starter state directly
-// onto *model.Character and marks starterInit = true.
 func (p *Player) BindCharacter(cache *CharacterCache) (isNew bool) {
 	p.InitModules()
 	p.cache = cache
@@ -120,6 +166,7 @@ func (p *Player) Save(ctx context.Context, mode iface.SaveMode) error {
 
 func (p *Player) Started() {
 	p.InitModules()
+	p.lastActiveAt = p.now()
 	cancelTick, err := p.ScheduleRepeated(time.Second, time.Second, &pbi.Tick{})
 	if err != nil {
 		p.Logger().Error("schedule player tick failed", "err", err)
@@ -144,7 +191,6 @@ func (p *Player) PreStop() {
 func (p *Player) Receive(ctx grain.Context) {
 	defer utils.Recover(func(e any, trace string) {
 		if err, ok := e.(*ret.Error); ok {
-			//todo send err code to client
 			p.Logger().Warn("receive catch err code", "code", err.Code, "des", err.Des)
 		} else {
 			p.Logger().Error("receive unexpect panic", "err", e)

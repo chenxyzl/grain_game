@@ -2,8 +2,6 @@ package internal
 
 import (
 	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,33 +42,16 @@ func TestD05SeasonRankDuplicateReportRolloverAndRewardIdempotency(t *testing.T) 
 		t.Fatalf("season 1 standings mismatch: %+v %v", top1, err)
 	}
 
-	// 3a. SeasonRankService concurrency check for #2 (1001) without sharing lock-free player wallet
-	var claims1001 atomic.Int32
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if reward, err := svc.ClaimSeasonReward(1, 1001, nil); err == nil && reward == 500 {
-				claims1001.Add(1)
-			}
-		}()
-	}
-	wg.Wait()
-	if claims1001.Load() != 1 {
-		t.Fatalf("season service concurrent claim violated once-only invariant: claims=%d", claims1001.Load())
-	}
-
-	// 3b. Serialized PlayerActor reward claim for #1 (1002) -> succeeds EXACTLY ONCE, grants 1000 gold!
-	claims1002 := 0
+	// 3. Repeated reward claim attempts (serialized in SeasonRankActor) -> succeeds EXACTLY ONCE, grants 1000 gold!
+	claims := 0
 	for range 8 {
 		if reward, err := svc.ClaimSeasonReward(1, 1002, w); err == nil && reward == 1000 {
-			claims1002++
+			claims++
 		} else if !errors.Is(err, ErrSeasonRewardClaimed) {
 			t.Fatalf("unexpected claim error: %v", err)
 		}
 	}
-	if claims1002 != 1 || w.Balance(iface.CurrencyGold) != 1000 {
-		t.Fatalf("season reward idempotency violated: claims=%d gold=%d", claims1002, w.Balance(iface.CurrencyGold))
+	if claims != 1 || w.Balance(iface.CurrencyGold) != 1000 {
+		t.Fatalf("season reward idempotency violated: claims=%d gold=%d", claims, w.Balance(iface.CurrencyGold))
 	}
 }

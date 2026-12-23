@@ -2435,16 +2435,18 @@ func (x *PlayerFlushReply) GetMsg() string {
 // PlayerPrepare wakes the owning PlayerActor on character select to load persisted state
 // and return the authoritative attribute snapshot for World Avatar synchronization.
 type PlayerPrepare struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
-	ServerId      string                 `protobuf:"bytes,3,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
-	HasSpawn      bool                   `protobuf:"varint,4,opt,name=has_spawn,json=hasSpawn,proto3" json:"has_spawn,omitempty"`
-	SpawnX        int32                  `protobuf:"zigzag32,5,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
-	SpawnY        int32                  `protobuf:"zigzag32,6,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
-	NonCombat     bool                   `protobuf:"varint,7,opt,name=non_combat,json=nonCombat,proto3" json:"non_combat,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AccountId      int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	CharacterId    int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	ServerId       string                 `protobuf:"bytes,3,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	HasSpawn       bool                   `protobuf:"varint,4,opt,name=has_spawn,json=hasSpawn,proto3" json:"has_spawn,omitempty"`
+	SpawnX         int32                  `protobuf:"zigzag32,5,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
+	SpawnY         int32                  `protobuf:"zigzag32,6,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
+	NonCombat      bool                   `protobuf:"varint,7,opt,name=non_combat,json=nonCombat,proto3" json:"non_combat,omitempty"`
+	ConnGen        int64                  `protobuf:"varint,8,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	LeaseUntilUnix int64                  `protobuf:"varint,9,opt,name=lease_until_unix,json=leaseUntilUnix,proto3" json:"lease_until_unix,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PlayerPrepare) Reset() {
@@ -2526,6 +2528,1480 @@ func (x *PlayerPrepare) GetNonCombat() bool {
 	return false
 }
 
+func (x *PlayerPrepare) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+func (x *PlayerPrepare) GetLeaseUntilUnix() int64 {
+	if x != nil {
+		return x.LeaseUntilUnix
+	}
+	return 0
+}
+
+// PlayerSessionSync propagates lease renewal or disconnect state from AccountActor to PlayerActor.
+type PlayerSessionSync struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CharacterId    int64                  `protobuf:"varint,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	ConnGen        int64                  `protobuf:"varint,2,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	LeaseUntilUnix int64                  `protobuf:"varint,3,opt,name=lease_until_unix,json=leaseUntilUnix,proto3" json:"lease_until_unix,omitempty"`
+	Disconnected   bool                   `protobuf:"varint,4,opt,name=disconnected,proto3" json:"disconnected,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PlayerSessionSync) Reset() {
+	*x = PlayerSessionSync{}
+	mi := &file_inner_scene_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerSessionSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerSessionSync) ProtoMessage() {}
+
+func (x *PlayerSessionSync) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerSessionSync.ProtoReflect.Descriptor instead.
+func (*PlayerSessionSync) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *PlayerSessionSync) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *PlayerSessionSync) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+func (x *PlayerSessionSync) GetLeaseUntilUnix() int64 {
+	if x != nil {
+		return x.LeaseUntilUnix
+	}
+	return 0
+}
+
+func (x *PlayerSessionSync) GetDisconnected() bool {
+	if x != nil {
+		return x.Disconnected
+	}
+	return false
+}
+
+// AccountTimerExpire is self-scheduled via AccountActor.ScheduleOnce for grace/lease expiry.
+type AccountTimerExpire struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	ConnGen       int64                  `protobuf:"varint,2,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"` // "grace" | "lease"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountTimerExpire) Reset() {
+	*x = AccountTimerExpire{}
+	mi := &file_inner_scene_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountTimerExpire) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountTimerExpire) ProtoMessage() {}
+
+func (x *AccountTimerExpire) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountTimerExpire.ProtoReflect.Descriptor instead.
+func (*AccountTimerExpire) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *AccountTimerExpire) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *AccountTimerExpire) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+func (x *AccountTimerExpire) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+// AccountForceEvict lets AdminActor evict an account's session via its owning AccountActor.
+type AccountForceEvict struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountForceEvict) Reset() {
+	*x = AccountForceEvict{}
+	mi := &file_inner_scene_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountForceEvict) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountForceEvict) ProtoMessage() {}
+
+func (x *AccountForceEvict) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountForceEvict.ProtoReflect.Descriptor instead.
+func (*AccountForceEvict) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *AccountForceEvict) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *AccountForceEvict) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type AccountForceEvictReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Evicted       bool                   `protobuf:"varint,1,opt,name=evicted,proto3" json:"evicted,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	ConnGen       int64                  `protobuf:"varint,3,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AccountForceEvictReply) Reset() {
+	*x = AccountForceEvictReply{}
+	mi := &file_inner_scene_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountForceEvictReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountForceEvictReply) ProtoMessage() {}
+
+func (x *AccountForceEvictReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountForceEvictReply.ProtoReflect.Descriptor instead.
+func (*AccountForceEvictReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *AccountForceEvictReply) GetEvicted() bool {
+	if x != nil {
+		return x.Evicted
+	}
+	return false
+}
+
+func (x *AccountForceEvictReply) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *AccountForceEvictReply) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+// OnlinePresenceUpdate notifies the singleton AdminActor of online session changes.
+type OnlinePresenceUpdate struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AccountId      int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	CharacterId    int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	SessionId      string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ConnGen        int64                  `protobuf:"varint,4,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	LeaseUntilUnix int64                  `protobuf:"varint,5,opt,name=lease_until_unix,json=leaseUntilUnix,proto3" json:"lease_until_unix,omitempty"`
+	Offline        bool                   `protobuf:"varint,6,opt,name=offline,proto3" json:"offline,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *OnlinePresenceUpdate) Reset() {
+	*x = OnlinePresenceUpdate{}
+	mi := &file_inner_scene_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OnlinePresenceUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OnlinePresenceUpdate) ProtoMessage() {}
+
+func (x *OnlinePresenceUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OnlinePresenceUpdate.ProtoReflect.Descriptor instead.
+func (*OnlinePresenceUpdate) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *OnlinePresenceUpdate) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *OnlinePresenceUpdate) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *OnlinePresenceUpdate) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *OnlinePresenceUpdate) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+func (x *OnlinePresenceUpdate) GetLeaseUntilUnix() int64 {
+	if x != nil {
+		return x.LeaseUntilUnix
+	}
+	return 0
+}
+
+func (x *OnlinePresenceUpdate) GetOffline() bool {
+	if x != nil {
+		return x.Offline
+	}
+	return false
+}
+
+// SeasonRankActor messages (lock-free singleton actor in Game).
+type SeasonReportScore struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ReportId      string                 `protobuf:"bytes,1,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	Delta         int64                  `protobuf:"varint,3,opt,name=delta,proto3" json:"delta,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonReportScore) Reset() {
+	*x = SeasonReportScore{}
+	mi := &file_inner_scene_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonReportScore) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonReportScore) ProtoMessage() {}
+
+func (x *SeasonReportScore) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonReportScore.ProtoReflect.Descriptor instead.
+func (*SeasonReportScore) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *SeasonReportScore) GetReportId() string {
+	if x != nil {
+		return x.ReportId
+	}
+	return ""
+}
+
+func (x *SeasonReportScore) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *SeasonReportScore) GetDelta() int64 {
+	if x != nil {
+		return x.Delta
+	}
+	return 0
+}
+
+type SeasonQueryTop struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SeasonId      uint32                 `protobuf:"varint,1,opt,name=season_id,json=seasonId,proto3" json:"season_id,omitempty"`
+	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonQueryTop) Reset() {
+	*x = SeasonQueryTop{}
+	mi := &file_inner_scene_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonQueryTop) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonQueryTop) ProtoMessage() {}
+
+func (x *SeasonQueryTop) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonQueryTop.ProtoReflect.Descriptor instead.
+func (*SeasonQueryTop) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *SeasonQueryTop) GetSeasonId() uint32 {
+	if x != nil {
+		return x.SeasonId
+	}
+	return 0
+}
+
+func (x *SeasonQueryTop) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type SeasonQueryTopReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SeasonId      uint32                 `protobuf:"varint,1,opt,name=season_id,json=seasonId,proto3" json:"season_id,omitempty"`
+	Rows          []*ret.SeasonRankRow   `protobuf:"bytes,2,rep,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonQueryTopReply) Reset() {
+	*x = SeasonQueryTopReply{}
+	mi := &file_inner_scene_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonQueryTopReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonQueryTopReply) ProtoMessage() {}
+
+func (x *SeasonQueryTopReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonQueryTopReply.ProtoReflect.Descriptor instead.
+func (*SeasonQueryTopReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *SeasonQueryTopReply) GetSeasonId() uint32 {
+	if x != nil {
+		return x.SeasonId
+	}
+	return 0
+}
+
+func (x *SeasonQueryTopReply) GetRows() []*ret.SeasonRankRow {
+	if x != nil {
+		return x.Rows
+	}
+	return nil
+}
+
+type SeasonClaimReward struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SeasonId      uint32                 `protobuf:"varint,1,opt,name=season_id,json=seasonId,proto3" json:"season_id,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonClaimReward) Reset() {
+	*x = SeasonClaimReward{}
+	mi := &file_inner_scene_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonClaimReward) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonClaimReward) ProtoMessage() {}
+
+func (x *SeasonClaimReward) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonClaimReward.ProtoReflect.Descriptor instead.
+func (*SeasonClaimReward) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *SeasonClaimReward) GetSeasonId() uint32 {
+	if x != nil {
+		return x.SeasonId
+	}
+	return 0
+}
+
+func (x *SeasonClaimReward) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+type SeasonClaimRewardReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	RewardGold    int64                  `protobuf:"varint,2,opt,name=reward_gold,json=rewardGold,proto3" json:"reward_gold,omitempty"`
+	Msg           string                 `protobuf:"bytes,3,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonClaimRewardReply) Reset() {
+	*x = SeasonClaimRewardReply{}
+	mi := &file_inner_scene_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonClaimRewardReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonClaimRewardReply) ProtoMessage() {}
+
+func (x *SeasonClaimRewardReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonClaimRewardReply.ProtoReflect.Descriptor instead.
+func (*SeasonClaimRewardReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *SeasonClaimRewardReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SeasonClaimRewardReply) GetRewardGold() int64 {
+	if x != nil {
+		return x.RewardGold
+	}
+	return 0
+}
+
+func (x *SeasonClaimRewardReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+// CombatActor messages (lock-free authoritative combat actor in World).
+type CombatUpsertUnit struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Uid             uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Npc             bool                   `protobuf:"varint,2,opt,name=npc,proto3" json:"npc,omitempty"`
+	X               int32                  `protobuf:"zigzag32,3,opt,name=x,proto3" json:"x,omitempty"`
+	Y               int32                  `protobuf:"zigzag32,4,opt,name=y,proto3" json:"y,omitempty"`
+	MaxHp           int32                  `protobuf:"varint,5,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Attack          int32                  `protobuf:"varint,6,opt,name=attack,proto3" json:"attack,omitempty"`
+	Defense         int32                  `protobuf:"varint,7,opt,name=defense,proto3" json:"defense,omitempty"`
+	Faction         uint32                 `protobuf:"varint,8,opt,name=faction,proto3" json:"faction,omitempty"`
+	NonCombat       bool                   `protobuf:"varint,9,opt,name=non_combat,json=nonCombat,proto3" json:"non_combat,omitempty"`
+	UpdatePosOnly   bool                   `protobuf:"varint,10,opt,name=update_pos_only,json=updatePosOnly,proto3" json:"update_pos_only,omitempty"`
+	UpdateStatsOnly bool                   `protobuf:"varint,11,opt,name=update_stats_only,json=updateStatsOnly,proto3" json:"update_stats_only,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CombatUpsertUnit) Reset() {
+	*x = CombatUpsertUnit{}
+	mi := &file_inner_scene_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatUpsertUnit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatUpsertUnit) ProtoMessage() {}
+
+func (x *CombatUpsertUnit) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatUpsertUnit.ProtoReflect.Descriptor instead.
+func (*CombatUpsertUnit) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *CombatUpsertUnit) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetNpc() bool {
+	if x != nil {
+		return x.Npc
+	}
+	return false
+}
+
+func (x *CombatUpsertUnit) GetX() int32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetY() int32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetAttack() int32 {
+	if x != nil {
+		return x.Attack
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetDefense() int32 {
+	if x != nil {
+		return x.Defense
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *CombatUpsertUnit) GetNonCombat() bool {
+	if x != nil {
+		return x.NonCombat
+	}
+	return false
+}
+
+func (x *CombatUpsertUnit) GetUpdatePosOnly() bool {
+	if x != nil {
+		return x.UpdatePosOnly
+	}
+	return false
+}
+
+func (x *CombatUpsertUnit) GetUpdateStatsOnly() bool {
+	if x != nil {
+		return x.UpdateStatsOnly
+	}
+	return false
+}
+
+type CombatLearnSkill struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	SkillId       uint32                 `protobuf:"varint,2,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatLearnSkill) Reset() {
+	*x = CombatLearnSkill{}
+	mi := &file_inner_scene_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatLearnSkill) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatLearnSkill) ProtoMessage() {}
+
+func (x *CombatLearnSkill) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatLearnSkill.ProtoReflect.Descriptor instead.
+func (*CombatLearnSkill) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *CombatLearnSkill) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatLearnSkill) GetSkillId() uint32 {
+	if x != nil {
+		return x.SkillId
+	}
+	return 0
+}
+
+type CombatSelectTarget struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	TargetId      uint64                 `protobuf:"varint,2,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	Npc           bool                   `protobuf:"varint,3,opt,name=npc,proto3" json:"npc,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatSelectTarget) Reset() {
+	*x = CombatSelectTarget{}
+	mi := &file_inner_scene_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatSelectTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatSelectTarget) ProtoMessage() {}
+
+func (x *CombatSelectTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatSelectTarget.ProtoReflect.Descriptor instead.
+func (*CombatSelectTarget) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *CombatSelectTarget) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatSelectTarget) GetTargetId() uint64 {
+	if x != nil {
+		return x.TargetId
+	}
+	return 0
+}
+
+func (x *CombatSelectTarget) GetNpc() bool {
+	if x != nil {
+		return x.Npc
+	}
+	return false
+}
+
+type CombatOpReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatOpReply) Reset() {
+	*x = CombatOpReply{}
+	mi := &file_inner_scene_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatOpReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatOpReply) ProtoMessage() {}
+
+func (x *CombatOpReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatOpReply.ProtoReflect.Descriptor instead.
+func (*CombatOpReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *CombatOpReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatOpReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+type CombatCastSkill struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	SkillId       uint32                 `protobuf:"varint,2,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	CastId        string                 `protobuf:"bytes,3,opt,name=cast_id,json=castId,proto3" json:"cast_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatCastSkill) Reset() {
+	*x = CombatCastSkill{}
+	mi := &file_inner_scene_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatCastSkill) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatCastSkill) ProtoMessage() {}
+
+func (x *CombatCastSkill) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatCastSkill.ProtoReflect.Descriptor instead.
+func (*CombatCastSkill) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *CombatCastSkill) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatCastSkill) GetSkillId() uint32 {
+	if x != nil {
+		return x.SkillId
+	}
+	return 0
+}
+
+func (x *CombatCastSkill) GetCastId() string {
+	if x != nil {
+		return x.CastId
+	}
+	return ""
+}
+
+type CombatCastReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Result        *ret.CastSkill_Reply   `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatCastReply) Reset() {
+	*x = CombatCastReply{}
+	mi := &file_inner_scene_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatCastReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatCastReply) ProtoMessage() {}
+
+func (x *CombatCastReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatCastReply.ProtoReflect.Descriptor instead.
+func (*CombatCastReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *CombatCastReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatCastReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *CombatCastReply) GetResult() *ret.CastSkill_Reply {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+type CombatRespawn struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	X             int32                  `protobuf:"zigzag32,2,opt,name=x,proto3" json:"x,omitempty"`
+	Y             int32                  `protobuf:"zigzag32,3,opt,name=y,proto3" json:"y,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatRespawn) Reset() {
+	*x = CombatRespawn{}
+	mi := &file_inner_scene_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatRespawn) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatRespawn) ProtoMessage() {}
+
+func (x *CombatRespawn) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatRespawn.ProtoReflect.Descriptor instead.
+func (*CombatRespawn) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *CombatRespawn) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatRespawn) GetX() int32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *CombatRespawn) GetY() int32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+type CombatRespawnReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Hp            int32                  `protobuf:"varint,3,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,4,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatRespawnReply) Reset() {
+	*x = CombatRespawnReply{}
+	mi := &file_inner_scene_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatRespawnReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatRespawnReply) ProtoMessage() {}
+
+func (x *CombatRespawnReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatRespawnReply.ProtoReflect.Descriptor instead.
+func (*CombatRespawnReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *CombatRespawnReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatRespawnReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *CombatRespawnReply) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *CombatRespawnReply) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+type CombatUnitStatusReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Npc           bool                   `protobuf:"varint,2,opt,name=npc,proto3" json:"npc,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatUnitStatusReq) Reset() {
+	*x = CombatUnitStatusReq{}
+	mi := &file_inner_scene_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatUnitStatusReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatUnitStatusReq) ProtoMessage() {}
+
+func (x *CombatUnitStatusReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatUnitStatusReq.ProtoReflect.Descriptor instead.
+func (*CombatUnitStatusReq) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *CombatUnitStatusReq) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatUnitStatusReq) GetNpc() bool {
+	if x != nil {
+		return x.Npc
+	}
+	return false
+}
+
+type CombatUnitStatusReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Hp            int32                  `protobuf:"varint,2,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,3,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Dead          bool                   `protobuf:"varint,4,opt,name=dead,proto3" json:"dead,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatUnitStatusReply) Reset() {
+	*x = CombatUnitStatusReply{}
+	mi := &file_inner_scene_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatUnitStatusReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatUnitStatusReply) ProtoMessage() {}
+
+func (x *CombatUnitStatusReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatUnitStatusReply.ProtoReflect.Descriptor instead.
+func (*CombatUnitStatusReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *CombatUnitStatusReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatUnitStatusReply) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *CombatUnitStatusReply) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatUnitStatusReply) GetDead() bool {
+	if x != nil {
+		return x.Dead
+	}
+	return false
+}
+
+// Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.
+type CombatNPCRespawnTick struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NpcId         uint64                 `protobuf:"varint,1,opt,name=npc_id,json=npcId,proto3" json:"npc_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatNPCRespawnTick) Reset() {
+	*x = CombatNPCRespawnTick{}
+	mi := &file_inner_scene_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatNPCRespawnTick) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatNPCRespawnTick) ProtoMessage() {}
+
+func (x *CombatNPCRespawnTick) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatNPCRespawnTick.ProtoReflect.Descriptor instead.
+func (*CombatNPCRespawnTick) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *CombatNPCRespawnTick) GetNpcId() uint64 {
+	if x != nil {
+		return x.NpcId
+	}
+	return 0
+}
+
+// InstanceSwitchReq routes scene instance create/switch requests to World's lock-free CombatActor.
+type InstanceSwitchReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	WorldId       string                 `protobuf:"bytes,2,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	MapId         string                 `protobuf:"bytes,3,opt,name=map_id,json=mapId,proto3" json:"map_id,omitempty"`
+	FromSceneId   string                 `protobuf:"bytes,4,opt,name=from_scene_id,json=fromSceneId,proto3" json:"from_scene_id,omitempty"`
+	ToSceneId     string                 `protobuf:"bytes,5,opt,name=to_scene_id,json=toSceneId,proto3" json:"to_scene_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstanceSwitchReq) Reset() {
+	*x = InstanceSwitchReq{}
+	mi := &file_inner_scene_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstanceSwitchReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstanceSwitchReq) ProtoMessage() {}
+
+func (x *InstanceSwitchReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstanceSwitchReq.ProtoReflect.Descriptor instead.
+func (*InstanceSwitchReq) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *InstanceSwitchReq) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *InstanceSwitchReq) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReq) GetMapId() string {
+	if x != nil {
+		return x.MapId
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReq) GetFromSceneId() string {
+	if x != nil {
+		return x.FromSceneId
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReq) GetToSceneId() string {
+	if x != nil {
+		return x.ToSceneId
+	}
+	return ""
+}
+
+type InstanceSwitchReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	WorldId       string                 `protobuf:"bytes,3,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	MapId         string                 `protobuf:"bytes,4,opt,name=map_id,json=mapId,proto3" json:"map_id,omitempty"`
+	SceneId       string                 `protobuf:"bytes,5,opt,name=scene_id,json=sceneId,proto3" json:"scene_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstanceSwitchReply) Reset() {
+	*x = InstanceSwitchReply{}
+	mi := &file_inner_scene_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstanceSwitchReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstanceSwitchReply) ProtoMessage() {}
+
+func (x *InstanceSwitchReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstanceSwitchReply.ProtoReflect.Descriptor instead.
+func (*InstanceSwitchReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *InstanceSwitchReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *InstanceSwitchReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReply) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReply) GetMapId() string {
+	if x != nil {
+		return x.MapId
+	}
+	return ""
+}
+
+func (x *InstanceSwitchReply) GetSceneId() string {
+	if x != nil {
+		return x.SceneId
+	}
+	return ""
+}
+
 // PlayerAdminOp routes single-character GM mutations/reads to the owning PlayerActor
 // so no external actor mutates character memory or MongoDB documents directly.
 type PlayerAdminOp struct {
@@ -2541,7 +4017,7 @@ type PlayerAdminOp struct {
 
 func (x *PlayerAdminOp) Reset() {
 	*x = PlayerAdminOp{}
-	mi := &file_inner_scene_proto_msgTypes[34]
+	mi := &file_inner_scene_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2553,7 +4029,7 @@ func (x *PlayerAdminOp) String() string {
 func (*PlayerAdminOp) ProtoMessage() {}
 
 func (x *PlayerAdminOp) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[34]
+	mi := &file_inner_scene_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2566,7 +4042,7 @@ func (x *PlayerAdminOp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerAdminOp.ProtoReflect.Descriptor instead.
 func (*PlayerAdminOp) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{34}
+	return file_inner_scene_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *PlayerAdminOp) GetCharacterId() int64 {
@@ -2621,7 +4097,7 @@ type OpsRuntimeConfig struct {
 
 func (x *OpsRuntimeConfig) Reset() {
 	*x = OpsRuntimeConfig{}
-	mi := &file_inner_scene_proto_msgTypes[35]
+	mi := &file_inner_scene_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2633,7 +4109,7 @@ func (x *OpsRuntimeConfig) String() string {
 func (*OpsRuntimeConfig) ProtoMessage() {}
 
 func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[35]
+	mi := &file_inner_scene_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2646,7 +4122,7 @@ func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpsRuntimeConfig.ProtoReflect.Descriptor instead.
 func (*OpsRuntimeConfig) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{35}
+	return file_inner_scene_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *OpsRuntimeConfig) GetTarget() string {
@@ -2709,7 +4185,7 @@ var File_inner_scene_proto protoreflect.FileDescriptor
 
 const file_inner_scene_proto_rawDesc = "" +
 	"\n" +
-	"\x11inner/scene.proto\x12\x05inner\x1a\x0eret/1rpc.proto\x1a\x0eret/move.proto\"\x94\x03\n" +
+	"\x11inner/scene.proto\x12\x05inner\x1a\x0eret/1rpc.proto\x1a\x12ret/gameplay.proto\x1a\x0eret/move.proto\"\x94\x03\n" +
 	"\tSceneMove\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12'\n" +
 	"\x05input\x18\x02 \x01(\v2\x11.ret.Move.RequestR\x05input\x12\x1a\n" +
@@ -2926,7 +4402,7 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"4\n" +
 	"\x10PlayerFlushReply\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
-	"\x03msg\x18\x02 \x01(\tR\x03msg\"\xdc\x01\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\"\xa1\x02\n" +
 	"\rPlayerPrepare\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
@@ -2936,7 +4412,117 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\aspawn_x\x18\x05 \x01(\x11R\x06spawnX\x12\x17\n" +
 	"\aspawn_y\x18\x06 \x01(\x11R\x06spawnY\x12\x1d\n" +
 	"\n" +
-	"non_combat\x18\a \x01(\bR\tnonCombat\"\x9f\x01\n" +
+	"non_combat\x18\a \x01(\bR\tnonCombat\x12\x19\n" +
+	"\bconn_gen\x18\b \x01(\x03R\aconnGen\x12(\n" +
+	"\x10lease_until_unix\x18\t \x01(\x03R\x0eleaseUntilUnix\"\x9f\x01\n" +
+	"\x11PlayerSessionSync\x12!\n" +
+	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x19\n" +
+	"\bconn_gen\x18\x02 \x01(\x03R\aconnGen\x12(\n" +
+	"\x10lease_until_unix\x18\x03 \x01(\x03R\x0eleaseUntilUnix\x12\"\n" +
+	"\fdisconnected\x18\x04 \x01(\bR\fdisconnected\"b\n" +
+	"\x12AccountTimerExpire\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12\x19\n" +
+	"\bconn_gen\x18\x02 \x01(\x03R\aconnGen\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\"J\n" +
+	"\x11AccountForceEvict\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"p\n" +
+	"\x16AccountForceEvictReply\x12\x18\n" +
+	"\aevicted\x18\x01 \x01(\bR\aevicted\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12\x19\n" +
+	"\bconn_gen\x18\x03 \x01(\x03R\aconnGen\"\xd6\x01\n" +
+	"\x14OnlinePresenceUpdate\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x19\n" +
+	"\bconn_gen\x18\x04 \x01(\x03R\aconnGen\x12(\n" +
+	"\x10lease_until_unix\x18\x05 \x01(\x03R\x0eleaseUntilUnix\x12\x18\n" +
+	"\aoffline\x18\x06 \x01(\bR\aoffline\"i\n" +
+	"\x11SeasonReportScore\x12\x1b\n" +
+	"\treport_id\x18\x01 \x01(\tR\breportId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12\x14\n" +
+	"\x05delta\x18\x03 \x01(\x03R\x05delta\"C\n" +
+	"\x0eSeasonQueryTop\x12\x1b\n" +
+	"\tseason_id\x18\x01 \x01(\rR\bseasonId\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"Z\n" +
+	"\x13SeasonQueryTopReply\x12\x1b\n" +
+	"\tseason_id\x18\x01 \x01(\rR\bseasonId\x12&\n" +
+	"\x04rows\x18\x02 \x03(\v2\x12.ret.SeasonRankRowR\x04rows\"S\n" +
+	"\x11SeasonClaimReward\x12\x1b\n" +
+	"\tseason_id\x18\x01 \x01(\rR\bseasonId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\"[\n" +
+	"\x16SeasonClaimRewardReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1f\n" +
+	"\vreward_gold\x18\x02 \x01(\x03R\n" +
+	"rewardGold\x12\x10\n" +
+	"\x03msg\x18\x03 \x01(\tR\x03msg\"\xa8\x02\n" +
+	"\x10CombatUpsertUnit\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
+	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
+	"\x01x\x18\x03 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x04 \x01(\x11R\x01y\x12\x15\n" +
+	"\x06max_hp\x18\x05 \x01(\x05R\x05maxHp\x12\x16\n" +
+	"\x06attack\x18\x06 \x01(\x05R\x06attack\x12\x18\n" +
+	"\adefense\x18\a \x01(\x05R\adefense\x12\x18\n" +
+	"\afaction\x18\b \x01(\rR\afaction\x12\x1d\n" +
+	"\n" +
+	"non_combat\x18\t \x01(\bR\tnonCombat\x12&\n" +
+	"\x0fupdate_pos_only\x18\n" +
+	" \x01(\bR\rupdatePosOnly\x12*\n" +
+	"\x11update_stats_only\x18\v \x01(\bR\x0fupdateStatsOnly\"?\n" +
+	"\x10CombatLearnSkill\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x19\n" +
+	"\bskill_id\x18\x02 \x01(\rR\askillId\"U\n" +
+	"\x12CombatSelectTarget\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1b\n" +
+	"\ttarget_id\x18\x02 \x01(\x04R\btargetId\x12\x10\n" +
+	"\x03npc\x18\x03 \x01(\bR\x03npc\"1\n" +
+	"\rCombatOpReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\"W\n" +
+	"\x0fCombatCastSkill\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x19\n" +
+	"\bskill_id\x18\x02 \x01(\rR\askillId\x12\x17\n" +
+	"\acast_id\x18\x03 \x01(\tR\x06castId\"a\n" +
+	"\x0fCombatCastReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12,\n" +
+	"\x06result\x18\x03 \x01(\v2\x14.ret.CastSkill.ReplyR\x06result\"=\n" +
+	"\rCombatRespawn\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\f\n" +
+	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x03 \x01(\x11R\x01y\"]\n" +
+	"\x12CombatRespawnReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x0e\n" +
+	"\x02hp\x18\x03 \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x04 \x01(\x05R\x05maxHp\"9\n" +
+	"\x13CombatUnitStatusReq\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
+	"\x03npc\x18\x02 \x01(\bR\x03npc\"b\n" +
+	"\x15CombatUnitStatusReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x0e\n" +
+	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
+	"\x04dead\x18\x04 \x01(\bR\x04dead\"-\n" +
+	"\x14CombatNPCRespawnTick\x12\x15\n" +
+	"\x06npc_id\x18\x01 \x01(\x04R\x05npcId\"\x9b\x01\n" +
+	"\x11InstanceSwitchReq\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x19\n" +
+	"\bworld_id\x18\x02 \x01(\tR\aworldId\x12\x15\n" +
+	"\x06map_id\x18\x03 \x01(\tR\x05mapId\x12\"\n" +
+	"\rfrom_scene_id\x18\x04 \x01(\tR\vfromSceneId\x12\x1e\n" +
+	"\vto_scene_id\x18\x05 \x01(\tR\ttoSceneId\"\x84\x01\n" +
+	"\x13InstanceSwitchReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x19\n" +
+	"\bworld_id\x18\x03 \x01(\tR\aworldId\x12\x15\n" +
+	"\x06map_id\x18\x04 \x01(\tR\x05mapId\x12\x19\n" +
+	"\bscene_id\x18\x05 \x01(\tR\asceneId\"\x9f\x01\n" +
 	"\rPlayerAdminOp\x12!\n" +
 	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x1a\n" +
@@ -2970,56 +4556,81 @@ func file_inner_scene_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_scene_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_inner_scene_proto_goTypes = []any{
-	(RegionOp_Phase)(0),       // 0: inner.RegionOp.Phase
-	(*SceneMove)(nil),         // 1: inner.SceneMove
-	(*SceneLeave)(nil),        // 2: inner.SceneLeave
-	(*SceneLeaveReply)(nil),   // 3: inner.SceneLeaveReply
-	(*SessionKick)(nil),       // 4: inner.SessionKick
-	(*SessionDisconnect)(nil), // 5: inner.SessionDisconnect
-	(*SessionLeaseRenew)(nil), // 6: inner.SessionLeaseRenew
-	(*SessionLeaseReply)(nil), // 7: inner.SessionLeaseReply
-	(*AccountRPC)(nil),        // 8: inner.AccountRPC
-	(*AccountRPCReply)(nil),   // 9: inner.AccountRPCReply
-	(*CharacterRPC)(nil),      // 10: inner.CharacterRPC
-	(*ServiceRPC)(nil),        // 11: inner.ServiceRPC
-	(*DirectPush)(nil),        // 12: inner.DirectPush
-	(*SpatialBody)(nil),       // 13: inner.SpatialBody
-	(*AttrSnapshot)(nil),      // 14: inner.AttrSnapshot
-	(*AttrSyncReply)(nil),     // 15: inner.AttrSyncReply
-	(*AttrPullRequest)(nil),   // 16: inner.AttrPullRequest
-	(*SpatialZone)(nil),       // 17: inner.SpatialZone
-	(*RegionOp)(nil),          // 18: inner.RegionOp
-	(*RegionView)(nil),        // 19: inner.RegionView
-	(*RegionCursor)(nil),      // 20: inner.RegionCursor
-	(*RegionDelta)(nil),       // 21: inner.RegionDelta
-	(*FrameTick)(nil),         // 22: inner.FrameTick
-	(*AreaQuery)(nil),         // 23: inner.AreaQuery
-	(*Patrol)(nil),            // 24: inner.Patrol
-	(*NPCSync)(nil),           // 25: inner.NPCSync
-	(*MoveSync)(nil),          // 26: inner.MoveSync
-	(*AreaFlush)(nil),         // 27: inner.AreaFlush
-	(*RegionBatch)(nil),       // 28: inner.RegionBatch
-	(*LeaseWake)(nil),         // 29: inner.LeaseWake
-	(*AdminCommand)(nil),      // 30: inner.AdminCommand
-	(*AdminReply)(nil),        // 31: inner.AdminReply
-	(*PlayerFlush)(nil),       // 32: inner.PlayerFlush
-	(*PlayerFlushReply)(nil),  // 33: inner.PlayerFlushReply
-	(*PlayerPrepare)(nil),     // 34: inner.PlayerPrepare
-	(*PlayerAdminOp)(nil),     // 35: inner.PlayerAdminOp
-	(*OpsRuntimeConfig)(nil),  // 36: inner.OpsRuntimeConfig
-	(*ret.Move_Request)(nil),  // 37: ret.Move.Request
-	(*ret.ReqPack)(nil),       // 38: ret.ReqPack
-	(*ret.ReplyPack)(nil),     // 39: ret.ReplyPack
-	(*ret.Move_Reply)(nil),    // 40: ret.Move.Reply
+	(RegionOp_Phase)(0),            // 0: inner.RegionOp.Phase
+	(*SceneMove)(nil),              // 1: inner.SceneMove
+	(*SceneLeave)(nil),             // 2: inner.SceneLeave
+	(*SceneLeaveReply)(nil),        // 3: inner.SceneLeaveReply
+	(*SessionKick)(nil),            // 4: inner.SessionKick
+	(*SessionDisconnect)(nil),      // 5: inner.SessionDisconnect
+	(*SessionLeaseRenew)(nil),      // 6: inner.SessionLeaseRenew
+	(*SessionLeaseReply)(nil),      // 7: inner.SessionLeaseReply
+	(*AccountRPC)(nil),             // 8: inner.AccountRPC
+	(*AccountRPCReply)(nil),        // 9: inner.AccountRPCReply
+	(*CharacterRPC)(nil),           // 10: inner.CharacterRPC
+	(*ServiceRPC)(nil),             // 11: inner.ServiceRPC
+	(*DirectPush)(nil),             // 12: inner.DirectPush
+	(*SpatialBody)(nil),            // 13: inner.SpatialBody
+	(*AttrSnapshot)(nil),           // 14: inner.AttrSnapshot
+	(*AttrSyncReply)(nil),          // 15: inner.AttrSyncReply
+	(*AttrPullRequest)(nil),        // 16: inner.AttrPullRequest
+	(*SpatialZone)(nil),            // 17: inner.SpatialZone
+	(*RegionOp)(nil),               // 18: inner.RegionOp
+	(*RegionView)(nil),             // 19: inner.RegionView
+	(*RegionCursor)(nil),           // 20: inner.RegionCursor
+	(*RegionDelta)(nil),            // 21: inner.RegionDelta
+	(*FrameTick)(nil),              // 22: inner.FrameTick
+	(*AreaQuery)(nil),              // 23: inner.AreaQuery
+	(*Patrol)(nil),                 // 24: inner.Patrol
+	(*NPCSync)(nil),                // 25: inner.NPCSync
+	(*MoveSync)(nil),               // 26: inner.MoveSync
+	(*AreaFlush)(nil),              // 27: inner.AreaFlush
+	(*RegionBatch)(nil),            // 28: inner.RegionBatch
+	(*LeaseWake)(nil),              // 29: inner.LeaseWake
+	(*AdminCommand)(nil),           // 30: inner.AdminCommand
+	(*AdminReply)(nil),             // 31: inner.AdminReply
+	(*PlayerFlush)(nil),            // 32: inner.PlayerFlush
+	(*PlayerFlushReply)(nil),       // 33: inner.PlayerFlushReply
+	(*PlayerPrepare)(nil),          // 34: inner.PlayerPrepare
+	(*PlayerSessionSync)(nil),      // 35: inner.PlayerSessionSync
+	(*AccountTimerExpire)(nil),     // 36: inner.AccountTimerExpire
+	(*AccountForceEvict)(nil),      // 37: inner.AccountForceEvict
+	(*AccountForceEvictReply)(nil), // 38: inner.AccountForceEvictReply
+	(*OnlinePresenceUpdate)(nil),   // 39: inner.OnlinePresenceUpdate
+	(*SeasonReportScore)(nil),      // 40: inner.SeasonReportScore
+	(*SeasonQueryTop)(nil),         // 41: inner.SeasonQueryTop
+	(*SeasonQueryTopReply)(nil),    // 42: inner.SeasonQueryTopReply
+	(*SeasonClaimReward)(nil),      // 43: inner.SeasonClaimReward
+	(*SeasonClaimRewardReply)(nil), // 44: inner.SeasonClaimRewardReply
+	(*CombatUpsertUnit)(nil),       // 45: inner.CombatUpsertUnit
+	(*CombatLearnSkill)(nil),       // 46: inner.CombatLearnSkill
+	(*CombatSelectTarget)(nil),     // 47: inner.CombatSelectTarget
+	(*CombatOpReply)(nil),          // 48: inner.CombatOpReply
+	(*CombatCastSkill)(nil),        // 49: inner.CombatCastSkill
+	(*CombatCastReply)(nil),        // 50: inner.CombatCastReply
+	(*CombatRespawn)(nil),          // 51: inner.CombatRespawn
+	(*CombatRespawnReply)(nil),     // 52: inner.CombatRespawnReply
+	(*CombatUnitStatusReq)(nil),    // 53: inner.CombatUnitStatusReq
+	(*CombatUnitStatusReply)(nil),  // 54: inner.CombatUnitStatusReply
+	(*CombatNPCRespawnTick)(nil),   // 55: inner.CombatNPCRespawnTick
+	(*InstanceSwitchReq)(nil),      // 56: inner.InstanceSwitchReq
+	(*InstanceSwitchReply)(nil),    // 57: inner.InstanceSwitchReply
+	(*PlayerAdminOp)(nil),          // 58: inner.PlayerAdminOp
+	(*OpsRuntimeConfig)(nil),       // 59: inner.OpsRuntimeConfig
+	(*ret.Move_Request)(nil),       // 60: ret.Move.Request
+	(*ret.ReqPack)(nil),            // 61: ret.ReqPack
+	(*ret.ReplyPack)(nil),          // 62: ret.ReplyPack
+	(*ret.Move_Reply)(nil),         // 63: ret.Move.Reply
+	(*ret.SeasonRankRow)(nil),      // 64: ret.SeasonRankRow
+	(*ret.CastSkill_Reply)(nil),    // 65: ret.CastSkill.Reply
 }
 var file_inner_scene_proto_depIdxs = []int32{
-	37, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	38, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
-	39, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
-	38, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
-	38, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
+	60, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	61, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
+	62, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
+	61, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
+	61, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
 	0,  // 5: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	13, // 6: inner.RegionOp.body:type_name -> inner.SpatialBody
 	17, // 7: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -3027,18 +4638,20 @@ var file_inner_scene_proto_depIdxs = []int32{
 	20, // 9: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	13, // 10: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	17, // 11: inner.RegionView.closed:type_name -> inner.SpatialZone
-	40, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
+	63, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
 	21, // 13: inner.RegionView.delta:type_name -> inner.RegionDelta
 	20, // 14: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	13, // 15: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	13, // 16: inner.RegionDelta.removed:type_name -> inner.SpatialBody
-	40, // 17: inner.MoveSync.move:type_name -> ret.Move.Reply
+	63, // 17: inner.MoveSync.move:type_name -> ret.Move.Reply
 	21, // 18: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	64, // 19: inner.SeasonQueryTopReply.rows:type_name -> ret.SeasonRankRow
+	65, // 20: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_inner_scene_proto_init() }
@@ -3052,7 +4665,7 @@ func file_inner_scene_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_scene_proto_rawDesc), len(file_inner_scene_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   36,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

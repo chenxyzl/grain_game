@@ -59,7 +59,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		firstInit := p.BindCharacter(cache)
 		if s.gameplay != nil && !combatRegistered {
 			combatRegistered = true
-			s.gameplay.RegisterPlayerCombat(p)
+			s.gameplay.RegisterPlayerCombat(p, firstInit)
 		}
 		return c, firstInit, nil
 	}
@@ -89,6 +89,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		if p.Self().Name() != FormalActorName(charID) {
 			return
 		}
+		p.TouchActive()
 		if s.gameplay != nil {
 			s.gameplay.SyncMovement(charID, sync.Move)
 		}
@@ -111,6 +112,14 @@ func (s *Services) NewPlayer() grain.Actor {
 		charID := identity.CharacterID(prep.CharacterId)
 		if p.Self().Name() != FormalActorName(charID) {
 			return nil, errors.New("character actor mismatch")
+		}
+		p.TouchActive()
+		if prep.ConnGen > 0 {
+			p.sessionConnGen = prep.ConnGen
+			p.sessionDisconnected = false
+			if prep.LeaseUntilUnix > 0 {
+				p.sessionLeaseUntil = time.Unix(prep.LeaseUntilUnix, 0).UTC()
+			}
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -136,7 +145,29 @@ func (s *Services) NewPlayer() grain.Actor {
 		return giface.GetMust[iface.IAttr](p).Snapshot(), nil
 	})
 
+	// PlayerSessionSync receives lease renewal or disconnect state from AccountActor (lock-free).
+	p.Handle(func(_ grain.Context, sync *pbi.PlayerSessionSync) {
+		if sync == nil || sync.CharacterId <= 0 || p.Self().Name() != FormalActorName(identity.CharacterID(sync.CharacterId)) {
+			return
+		}
+		if sync.ConnGen > 0 && sync.ConnGen < p.sessionConnGen {
+			return
+		}
+		if sync.ConnGen > p.sessionConnGen {
+			p.sessionConnGen = sync.ConnGen
+		}
+		if sync.Disconnected {
+			p.sessionDisconnected = true
+			return
+		}
+		p.sessionDisconnected = false
+		if sync.LeaseUntilUnix > 0 {
+			p.sessionLeaseUntil = time.Unix(sync.LeaseUntilUnix, 0).UTC()
+		}
+	})
+
 	// PlayerFlush triggers an immediate incremental save (used on logout, grace expiry, and kick).
+	// On explicit offline reasons it also requests actor stop so PreStop runs SaveAll and frees memory.
 	p.HandleAsk(func(_ grain.Context, req *pbi.PlayerFlush) (*pbi.PlayerFlushReply, error) {
 		if req != nil && req.CharacterId > 0 && p.Self().Name() != FormalActorName(identity.CharacterID(req.CharacterId)) {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: "character actor mismatch"}, nil
@@ -145,6 +176,12 @@ func (s *Services) NewPlayer() grain.Actor {
 		defer cancel()
 		if err := p.Save(reqCtx, iface.SaveDirty); err != nil {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: err.Error()}, nil
+		}
+		if req != nil {
+			switch req.Reason {
+			case "leave_world", "session_expired", "gm_kick", "kick_all":
+				p.RequestStop()
+			}
 		}
 		return &pbi.PlayerFlushReply{Ok: true}, nil
 	})
@@ -158,6 +195,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		if p.Self().Name() != FormalActorName(charID) {
 			return errReply(403, "character actor mismatch"), nil
 		}
+		p.TouchActive()
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		return s.execPlayerAdminOp(reqCtx, p, ensureLoaded, op), nil
@@ -202,15 +240,22 @@ func (s *Services) NewPlayer() grain.Actor {
 		if charID <= 0 || env.AccountId <= 0 || p.Self().Name() != FormalActorName(charID) {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character identity mismatch"}, nil
 		}
+		p.TouchActive()
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
 		c, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
 		if err != nil {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character not found or forbidden"}, nil
 		}
-		if s.online != nil {
-			if err := s.online.CheckWrite(identity.AccountID(env.AccountId), charID, env.ConnGen); err != nil {
-				return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 401, Msg: err.Error()}, nil
+		if p.sessionConnGen > 0 {
+			if env.ConnGen > 0 && env.ConnGen < p.sessionConnGen {
+				return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 401, Msg: errStaleConnGen.Error()}, nil
+			}
+			if p.sessionDisconnected {
+				return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 401, Msg: errStaleConnGen.Error()}, nil
+			}
+			if !p.sessionLeaseUntil.IsZero() && !time.Now().UTC().Before(p.sessionLeaseUntil) {
+				return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 401, Msg: errLeaseExpired.Error()}, nil
 			}
 		}
 		if env.Req.RpcId == int32(ret.Rpc_Move) {
@@ -298,17 +343,11 @@ func (s *Services) execPlayerAdminOp(
 				Equipped: equipMod.ListEquipped(),
 			},
 		}
-		if s.online != nil {
-			isOnline := false
-			for _, st := range s.online.ListActive() {
-				if st.CharacterID == charID {
-					isOnline = true
-					res["connGen"] = st.ConnGen
-					res["sessionId"] = string(st.SessionID)
-					break
-				}
-			}
-			res["online"] = isOnline
+		if p.sessionConnGen > 0 && !p.sessionDisconnected && (p.sessionLeaseUntil.IsZero() || time.Now().UTC().Before(p.sessionLeaseUntil)) {
+			res["online"] = true
+			res["connGen"] = p.sessionConnGen
+		} else {
+			res["online"] = false
 		}
 		if s.gameplay != nil {
 			if list, mErr := s.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, time.Time{}, baseMod.GetServerId()); mErr == nil {

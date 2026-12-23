@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -56,6 +54,7 @@ type MapTemplate struct {
 }
 
 // SceneInstance is a running isolated spatial instance of a MapTemplate.
+// Lock-free: owned by a single Actor (e.g. MatchActor or World CombatActor).
 type SceneInstance struct {
 	WorldID string
 	MapID   string
@@ -64,7 +63,6 @@ type SceneInstance struct {
 	MaxCap  int
 	Statics *StaticMap
 
-	mu         sync.RWMutex
 	grid       Grid
 	entities   map[ID]*Entity
 	subs       map[uint64]func()
@@ -94,8 +92,6 @@ func (s *SceneInstance) RegionAddr(p Point) RegionAddress {
 }
 
 func (s *SceneInstance) Enter(id ID, pos Point, now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
 		return ErrInstanceClosed
 	}
@@ -113,8 +109,6 @@ func (s *SceneInstance) Enter(id ID, pos Point, now time.Time) error {
 }
 
 func (s *SceneInstance) Leave(id ID, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if e, ok := s.entities[id]; ok {
 		s.grid.Remove(*e)
 		delete(s.entities, id)
@@ -129,8 +123,6 @@ func (s *SceneInstance) Leave(id ID, now time.Time) {
 }
 
 func (s *SceneInstance) Subscribe(viewer uint64, cancel func()) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
 		return ErrInstanceClosed
 	}
@@ -142,8 +134,6 @@ func (s *SceneInstance) Subscribe(viewer uint64, cancel func()) error {
 }
 
 func (s *SceneInstance) Unsubscribe(viewer uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if prev, ok := s.subs[viewer]; ok {
 		delete(s.subs, viewer)
 		if prev != nil {
@@ -153,8 +143,6 @@ func (s *SceneInstance) Unsubscribe(viewer uint64) {
 }
 
 func (s *SceneInstance) Nearby(viewer ID, radius int32) []Entity {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	self, ok := s.entities[viewer]
 	if !ok {
 		return nil
@@ -174,19 +162,14 @@ func (s *SceneInstance) Nearby(viewer ID, radius int32) []Entity {
 }
 
 func (s *SceneInstance) EntityCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	return len(s.entities)
 }
 
 func (s *SceneInstance) SubscriberCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	return len(s.subs)
 }
 
 func (s *SceneInstance) closeAll() {
-	s.mu.Lock()
 	s.closed = true
 	cancels := make([]func(), 0, len(s.subs))
 	for _, fn := range s.subs {
@@ -199,7 +182,6 @@ func (s *SceneInstance) closeAll() {
 		s.grid.Remove(*e)
 	}
 	s.entities = make(map[ID]*Entity)
-	s.mu.Unlock()
 
 	for _, fn := range cancels {
 		fn()
@@ -207,11 +189,11 @@ func (s *SceneInstance) closeAll() {
 }
 
 // InstanceManager manages World -> Map -> Scene instances with isolation, switching, and recycling.
+// Lock-free: owned by a single Actor (MatchActor or World CombatActor).
 type InstanceManager struct {
-	mu        sync.RWMutex
 	maps      map[string]MapTemplate
 	instances map[string]*SceneInstance // key: worldID + ":" + sceneID
-	seq       atomic.Uint64
+	seq       uint64
 	now       func() time.Time
 }
 
@@ -227,23 +209,20 @@ func NewInstanceManager(now func() time.Time) *InstanceManager {
 }
 
 func (m *InstanceManager) RegisterMap(tpl MapTemplate) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.maps[tpl.MapID] = tpl
 }
 
 func instKey(worldID, sceneID string) string { return worldID + ":" + sceneID }
 
 func (m *InstanceManager) CreateInstance(worldID, mapID, explicitSceneID string) (*SceneInstance, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	tpl, ok := m.maps[mapID]
 	if !ok {
 		return nil, ErrMapNotFound
 	}
 	sceneID := explicitSceneID
 	if sceneID == "" {
-		sceneID = fmt.Sprintf("inst_%d", m.seq.Add(1))
+		m.seq++
+		sceneID = fmt.Sprintf("inst_%d", m.seq)
 	}
 	key := instKey(worldID, sceneID)
 	if inst, exists := m.instances[key]; exists {
@@ -255,17 +234,13 @@ func (m *InstanceManager) CreateInstance(worldID, mapID, explicitSceneID string)
 }
 
 func (m *InstanceManager) GetInstance(worldID, sceneID string) (*SceneInstance, bool) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	inst, ok := m.instances[instKey(worldID, sceneID)]
 	return inst, ok
 }
 
 func (m *InstanceManager) SwitchInstance(worldID string, id ID, fromSceneID, toSceneID string, spawn Point) error {
-	m.mu.RLock()
 	from := m.instances[instKey(worldID, fromSceneID)]
 	to := m.instances[instKey(worldID, toSceneID)]
-	m.mu.RUnlock()
 	if to == nil {
 		return ErrInstanceNotFound
 	}
@@ -280,21 +255,17 @@ func (m *InstanceManager) SwitchInstance(worldID string, id ID, fromSceneID, toS
 }
 
 func (m *InstanceManager) RecycleInstance(worldID, sceneID string) error {
-	m.mu.Lock()
 	key := instKey(worldID, sceneID)
 	inst, ok := m.instances[key]
 	if !ok {
-		m.mu.Unlock()
 		return ErrInstanceNotFound
 	}
 	delete(m.instances, key)
-	m.mu.Unlock()
 	inst.closeAll()
 	return nil
 }
 
 func (m *InstanceManager) RecycleIdle(idleTTL time.Duration) []string {
-	m.mu.Lock()
 	now := m.now()
 	var victims []*SceneInstance
 	var ids []string
@@ -309,7 +280,6 @@ func (m *InstanceManager) RecycleIdle(idleTTL time.Duration) []string {
 			delete(m.instances, key)
 		}
 	}
-	m.mu.Unlock()
 	for _, v := range victims {
 		v.closeAll()
 	}

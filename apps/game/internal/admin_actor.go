@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type AdminHandler struct {
 	broadcast    func(rpcID ret.Rpc_Id, data []byte)
 	execPlayerOp func(ctx context.Context, charID identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply
 	flushPlayer  func(ctx context.Context, charID identity.CharacterID, reason string)
+	evictAccount func(ctx context.Context, accountID identity.AccountID, reason string) (identity.CharacterID, int64, bool)
 }
 
 func NewAdminHandler(charStore CharacterStore, online *OnlineSessionManager, gameplay *GameplayHub) *AdminHandler {
@@ -105,7 +107,6 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 	// instantiates a standard Player with all IPlayerModule implementations bound to CharacterCache.
 	svc := &Services{
 		charStore: h.charStore,
-		online:    h.online,
 		gameplay:  h.gameplay,
 	}
 	p := NewPlayer()
@@ -126,7 +127,21 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		firstInit := p.BindCharacter(cache)
 		return c, firstInit, nil
 	}
-	return svc.execPlayerAdminOp(ctx, p, ensureLoaded, op)
+	rep := svc.execPlayerAdminOp(ctx, p, ensureLoaded, op)
+	if op.Action == "get_character" && rep != nil && rep.Code == 0 && h.online != nil {
+		var m map[string]any
+		if json.Unmarshal(rep.Payload, &m) == nil {
+			for _, st := range h.online.ListActive() {
+				if st.CharacterID == charID {
+					m["online"] = true
+					m["connGen"] = st.ConnGen
+					m["sessionId"] = string(st.SessionID)
+					return okReply(m)
+				}
+			}
+		}
+	}
+	return rep
 }
 
 func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pbi.AdminReply {
@@ -202,9 +217,16 @@ func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, cmd *pbi.Admin
 	_ = json.Unmarshal(rep.Payload, &res)
 	owner := identity.AccountID(res.AccountID)
 	var connGen int64
-	if h.online != nil && owner > 0 {
-		if st, ok := h.online.ForceEvict(owner); ok {
-			connGen = st.ConnGen
+	if owner > 0 {
+		if h.evictAccount != nil {
+			if _, cg, ok := h.evictAccount(ctx, owner, req.Reason); ok {
+				connGen = cg
+			}
+		}
+		if h.online != nil {
+			if st, ok := h.online.ForceEvict(owner); ok && connGen == 0 {
+				connGen = st.ConnGen
+			}
 		}
 	}
 	if h.leave != nil {
@@ -383,14 +405,23 @@ func (h *AdminHandler) handleKickAccount(ctx context.Context, raw []byte) *pbi.A
 		return errReply(400, "valid accountId required")
 	}
 	accID := identity.AccountID(req.AccountID)
+	var evictedChar identity.CharacterID
+	var evictedGen int64
+	var evicted bool
+	if h.evictAccount != nil {
+		evictedChar, evictedGen, evicted = h.evictAccount(ctx, accID, req.Reason)
+	}
 	if h.online != nil {
-		if st, ok := h.online.ForceEvict(accID); ok {
-			if h.flushPlayer != nil && st.CharacterID > 0 {
-				h.flushPlayer(ctx, st.CharacterID, "gm_kick")
-			}
-			if h.leave != nil {
-				h.leave(st.CharacterID, st.ConnGen)
-			}
+		if st, ok := h.online.ForceEvict(accID); ok && !evicted {
+			evictedChar, evictedGen, evicted = st.CharacterID, st.ConnGen, true
+		}
+	}
+	if evicted {
+		if h.flushPlayer != nil && evictedChar > 0 {
+			h.flushPlayer(ctx, evictedChar, "gm_kick")
+		}
+		if h.leave != nil && evictedChar > 0 {
+			h.leave(evictedChar, evictedGen)
 		}
 	}
 	if h.kick != nil {
@@ -417,6 +448,9 @@ func (h *AdminHandler) handleKickAll(ctx context.Context, raw []byte) *pbi.Admin
 		all := h.online.ForceEvictAll()
 		evicted = len(all)
 		for _, st := range all {
+			if h.evictAccount != nil {
+				_, _, _ = h.evictAccount(ctx, st.AccountID, reason)
+			}
 			if h.flushPlayer != nil && st.CharacterID > 0 {
 				h.flushPlayer(ctx, st.CharacterID, "kick_all")
 			}
@@ -465,21 +499,39 @@ func (h *AdminHandler) handleBroadcastNotice(raw []byte) *pbi.AdminReply {
 type gameAdminActor struct {
 	grain.BaseActor
 	services *Services
+	online   *OnlineSessionManager
 }
 
 func (s *Services) NewAdminActor() grain.Actor {
 	return &gameAdminActor{services: s}
 }
 
-func (*gameAdminActor) Started() {}
+func (a *gameAdminActor) Started() {
+	a.online = NewOnlineSessionManager(OnlineOptions{})
+}
 func (*gameAdminActor) PreStop() {}
 
 func (a *gameAdminActor) Receive(ctx grain.Context) {
+	if upd, ok := ctx.Message().(*pbi.OnlinePresenceUpdate); ok {
+		accID := identity.AccountID(upd.AccountId)
+		if upd.Offline {
+			a.online.ForceEvict(accID)
+		} else {
+			a.online.UpsertPresence(AccountOnlineState{
+				AccountID:   accID,
+				CharacterID: identity.CharacterID(upd.CharacterId),
+				SessionID:   identity.SessionID(upd.SessionId),
+				ConnGen:     upd.ConnGen,
+				LeaseUntil:  time.Unix(upd.LeaseUntilUnix, 0).UTC(),
+			})
+		}
+		return
+	}
 	cmd, ok := ctx.Message().(*pbi.AdminCommand)
 	if !ok {
 		return
 	}
-	h := NewAdminHandler(a.services.charStore, a.services.online, a.services.gameplay)
+	h := NewAdminHandler(a.services.charStore, a.online, a.services.gameplay)
 	h.kick = func(accountID identity.AccountID, reason string) {
 		if sys := a.System(); sys != nil {
 			sys.PublishGlobal(&pbi.SessionKick{
@@ -529,6 +581,19 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 				})
 			}
 		}
+	}
+	h.evictAccount = func(eCtx context.Context, accID identity.AccountID, reason string) (identity.CharacterID, int64, bool) {
+		if sys := a.System(); sys != nil && accID > 0 {
+			if ref, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(accID), 10)); err == nil {
+				if rep, askErr := a.AskContext[*pbi.AccountForceEvictReply](eCtx, ref, &pbi.AccountForceEvict{
+					AccountId: int64(accID),
+					Reason:    reason,
+				}); askErr == nil && rep != nil && rep.Evicted {
+					return identity.CharacterID(rep.CharacterId), rep.ConnGen, true
+				}
+			}
+		}
+		return 0, 0, false
 	}
 	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

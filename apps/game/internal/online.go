@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"grain_game/apps/shared/identity"
@@ -49,8 +48,8 @@ type AccountOnlineState struct {
 
 // OnlineSessionManager enforces one active online character per account,
 // connection-generation eviction, leases, explicit logout, and reconnect grace windows.
+// Owned privately by each AccountActor (or singleton AdminActor presence view), therefore lock-free.
 type OnlineSessionManager struct {
-	mu     sync.Mutex
 	opts   OnlineOptions
 	states map[identity.AccountID]*AccountOnlineState
 }
@@ -62,11 +61,12 @@ func NewOnlineSessionManager(opts OnlineOptions) *OnlineSessionManager {
 	}
 }
 
+func (m *OnlineSessionManager) LeaseTTL() time.Duration    { return m.opts.LeaseTTL }
+func (m *OnlineSessionManager) GracePeriod() time.Duration { return m.opts.GracePeriod }
+
 // BeginSelect validates connGen and determines whether this selection replaces an older
 // character binding or reuses an existing Avatar within the reconnect grace window.
 func (m *OnlineSessionManager) BeginSelect(accountID identity.AccountID, charID identity.CharacterID, sessionID identity.SessionID, connGen int64) (evictChar identity.CharacterID, reusedAvatar bool, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := m.opts.Now()
 	cur := m.states[accountID]
 	if cur != nil {
@@ -74,16 +74,13 @@ func (m *OnlineSessionManager) BeginSelect(accountID identity.AccountID, charID 
 			return 0, false, errStaleConnGen
 		}
 		if cur.CharacterID == charID && cur.GraceUntil != nil && now.Before(*cur.GraceUntil) {
-			// Reconnecting to the same character within grace period: reuse Avatar!
 			reusedAvatar = true
 		} else if cur.CharacterID == charID && connGen > cur.ConnGen {
-			// Same character evicted by newer login (顶号): reuse Avatar under new gen and kick old conn!
 			reusedAvatar = true
 			if m.opts.OnKick != nil {
 				m.opts.OnKick(accountID, connGen, "superseded")
 			}
 		} else if cur.CharacterID != 0 && cur.CharacterID != charID {
-			// Switching to another character (after eviction or during grace): leave old character first!
 			evictChar = cur.CharacterID
 			if connGen > cur.ConnGen && m.opts.OnKick != nil {
 				m.opts.OnKick(accountID, connGen, "superseded")
@@ -95,8 +92,6 @@ func (m *OnlineSessionManager) BeginSelect(accountID identity.AccountID, charID 
 
 // CommitSelect records the active online binding after World spawn/refresh succeeds.
 func (m *OnlineSessionManager) CommitSelect(accountID identity.AccountID, charID identity.CharacterID, sessionID identity.SessionID, connGen int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur != nil && connGen > 0 && connGen < cur.ConnGen {
 		return errStaleConnGen
@@ -115,8 +110,6 @@ func (m *OnlineSessionManager) CommitSelect(accountID identity.AccountID, charID
 // CheckWrite validates that an in-world write/move comes from the latest connection generation
 // and holds an unexpired lease for the bound character.
 func (m *OnlineSessionManager) CheckWrite(accountID identity.AccountID, charID identity.CharacterID, connGen int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur == nil {
 		return errNotBoundOnline
@@ -139,8 +132,6 @@ func (m *OnlineSessionManager) CheckWrite(accountID identity.AccountID, charID i
 
 // RenewLease extends the active lease when account, character, and connGen match.
 func (m *OnlineSessionManager) RenewLease(accountID identity.AccountID, charID identity.CharacterID, connGen int64) (time.Time, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur == nil || cur.CharacterID != charID {
 		return time.Time{}, errNotBoundOnline
@@ -157,10 +148,8 @@ func (m *OnlineSessionManager) RenewLease(accountID identity.AccountID, charID i
 }
 
 // OnDisconnect puts the active binding into the reconnect grace period.
-// A delayed disconnect from a superseded connection generation is ignored!
+// A delayed disconnect from a superseded connection generation is ignored.
 func (m *OnlineSessionManager) OnDisconnect(accountID identity.AccountID, charID identity.CharacterID, connGen int64) (enteredGrace bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur == nil {
 		return false
@@ -180,10 +169,7 @@ func (m *OnlineSessionManager) OnDisconnect(accountID identity.AccountID, charID
 }
 
 // ExplicitLeave removes the active online binding immediately on LeaveWorld or logout.
-// Rejects stale connGen so an evicted connection cannot tear down a newer session.
 func (m *OnlineSessionManager) ExplicitLeave(accountID identity.AccountID, charID identity.CharacterID, connGen int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur == nil {
 		return nil
@@ -200,7 +186,6 @@ func (m *OnlineSessionManager) ExplicitLeave(accountID identity.AccountID, charI
 
 // SweepExpired releases any character whose reconnect grace window or active lease has expired.
 func (m *OnlineSessionManager) SweepExpired(ctx context.Context, spawner WorldSpawner) []identity.CharacterID {
-	m.mu.Lock()
 	now := m.opts.Now()
 	type expired struct {
 		acc  identity.AccountID
@@ -217,7 +202,6 @@ func (m *OnlineSessionManager) SweepExpired(ctx context.Context, spawner WorldSp
 			delete(m.states, accID)
 		}
 	}
-	m.mu.Unlock()
 
 	released := make([]identity.CharacterID, 0, len(toRelease))
 	for _, item := range toRelease {
@@ -229,10 +213,13 @@ func (m *OnlineSessionManager) SweepExpired(ctx context.Context, spawner WorldSp
 	return released
 }
 
-// State returns a snapshot of the account's current online state (nil if offline).
+// UpsertPresence updates a presence record inside AdminActor's local online view.
+func (m *OnlineSessionManager) UpsertPresence(st AccountOnlineState) {
+	cp := st
+	m.states[st.AccountID] = &cp
+}
+
 func (m *OnlineSessionManager) State(accountID identity.AccountID) *AccountOnlineState {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur := m.states[accountID]
 	if cur == nil {
 		return nil
@@ -249,25 +236,18 @@ func (m *OnlineSessionManager) State(accountID identity.AccountID) *AccountOnlin
 	return &cp
 }
 
-// ListActive returns a snapshot of all currently tracked online sessions.
 func (m *OnlineSessionManager) ListActive() []AccountOnlineState {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make([]AccountOnlineState, 0, len(m.states))
 	for _, st := range m.states {
 		if st == nil {
 			continue
 		}
-		cp := *st
-		out = append(out, cp)
+		out = append(out, *st)
 	}
 	return out
 }
 
-// ForceEvict removes an account from online state (used by GM kick / character deletion).
 func (m *OnlineSessionManager) ForceEvict(accountID identity.AccountID) (AccountOnlineState, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	cur, ok := m.states[accountID]
 	if !ok || cur == nil {
 		return AccountOnlineState{}, false
@@ -277,10 +257,7 @@ func (m *OnlineSessionManager) ForceEvict(accountID identity.AccountID) (Account
 	return cp, true
 }
 
-// ForceEvictAll removes all active online sessions (used by Ops maintenance kick-all).
 func (m *OnlineSessionManager) ForceEvictAll() []AccountOnlineState {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make([]AccountOnlineState, 0, len(m.states))
 	for id, st := range m.states {
 		if st != nil {
@@ -289,33 +266,4 @@ func (m *OnlineSessionManager) ForceEvictAll() []AccountOnlineState {
 		delete(m.states, id)
 	}
 	return out
-}
-
-// StartSweeper launches a background goroutine that periodically releases expired
-// reconnect grace windows and expired session leases until ctx is canceled.
-func (m *OnlineSessionManager) StartSweeper(ctx context.Context, interval time.Duration, spawner WorldSpawner) func() {
-	if interval <= 0 {
-		interval = 5 * time.Second
-	}
-	sweepCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-sweepCtx.Done():
-				return
-			case <-ticker.C:
-				reqCtx, reqCancel := context.WithTimeout(sweepCtx, 4*time.Second)
-				m.SweepExpired(reqCtx, spawner)
-				reqCancel()
-			}
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
 }

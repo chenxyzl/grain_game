@@ -3,11 +3,16 @@
 package housing
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/chenxyzl/gsgen/gsmodel"
+	model "grain_game/apps/housing/internal/housing_model"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/world"
 )
@@ -85,7 +90,9 @@ type HousingService struct {
 	plots        map[string]Plot
 	plotToEstate map[string]string
 	estates      map[string]*Estate
+	docs         map[string]*model.EstateDoc
 	ownerIndex   map[identity.CharacterID][]string
+	store        EstateStore
 	seq          uint64
 	now          func() time.Time
 }
@@ -98,9 +105,173 @@ func NewHousingService(now func() time.Time) *HousingService {
 		plots:        make(map[string]Plot),
 		plotToEstate: make(map[string]string),
 		estates:      make(map[string]*Estate),
+		docs:         make(map[string]*model.EstateDoc),
 		ownerIndex:   make(map[identity.CharacterID][]string),
 		now:          now,
 	}
+}
+
+func parseSeqSuffix(id, prefix string) uint64 {
+	if !strings.HasPrefix(id, prefix) {
+		return 0
+	}
+	rest := strings.TrimPrefix(id, prefix)
+	if idx := strings.IndexByte(rest, '_'); idx >= 0 {
+		rest = rest[:idx]
+	}
+	n, _ := strconv.ParseUint(rest, 10, 64)
+	return n
+}
+
+// AttachStore binds an EstateStore and hydrates all persisted estates into memory.
+func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) error {
+	h.store = store
+	if store == nil {
+		return nil
+	}
+	loaded, err := store.LoadAll(ctx)
+	if err != nil {
+		return err
+	}
+	for _, doc := range loaded {
+		est := estateFromDoc(doc)
+		h.docs[est.EstateID] = doc
+		h.plots[est.Plot.PlotID] = est.Plot
+		h.plotToEstate[est.Plot.PlotID] = est.EstateID
+		h.estates[est.EstateID] = est
+		h.ownerIndex[est.Owner] = append(h.ownerIndex[est.Owner], est.EstateID)
+		if n := parseSeqSuffix(est.EstateID, "estate_"); n > h.seq {
+			h.seq = n
+		}
+		for pid := range est.Placements {
+			if n := parseSeqSuffix(pid, "st_"); n > h.seq {
+				h.seq = n
+			}
+			if n := parseSeqSuffix(pid, "bp_"); n > h.seq {
+				h.seq = n
+			}
+		}
+	}
+	return nil
+}
+
+// Flush persists any remaining dirty EstateDoc records (called on Actor PreStop).
+func (h *HousingService) Flush(ctx context.Context) error {
+	if h.store == nil {
+		return nil
+	}
+	var firstErr error
+	for _, doc := range h.docs {
+		if doc.IsDirty() {
+			if err := h.store.SaveDirty(ctx, doc); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+func placementToDoc(p Placement) *model.PlacementDoc {
+	d := new(model.PlacementDoc)
+	d.SetId(p.ID)
+	d.SetKind(string(p.Kind))
+	d.SetTemplateId(p.TemplateID)
+	d.SetMinX(p.MinX)
+	d.SetMinY(p.MinY)
+	d.SetMaxX(p.MaxX)
+	d.SetMaxY(p.MaxY)
+	d.SetRotDeg(p.RotDeg)
+	return d
+}
+
+func estateFromDoc(doc *model.EstateDoc) *Estate {
+	est := &Estate{
+		EstateID: doc.GetId(),
+		Plot: Plot{
+			PlotID:  doc.GetPlotId(),
+			WorldID: doc.GetWorldId(),
+			SceneID: doc.GetSceneId(),
+			MinX:    doc.GetPlotMinX(),
+			MinY:    doc.GetPlotMinY(),
+			MaxX:    doc.GetPlotMaxX(),
+			MaxY:    doc.GetPlotMaxY(),
+		},
+		Owner:       identity.CharacterID(doc.GetOwner()),
+		PublicVisit: doc.GetPublicVisit(),
+		ACL:         make(map[identity.CharacterID]AccessLevel),
+		Version:     doc.GetVersion(),
+		Placements:  make(map[string]Placement),
+		UpdatedAt:   time.Unix(doc.GetUpdatedAt(), 0).UTC(),
+	}
+	if acl := doc.GetAcl(); acl != nil {
+		acl.Range(func(cid int64, lvl uint8) bool {
+			est.ACL[identity.CharacterID(cid)] = AccessLevel(lvl)
+			return true
+		})
+	}
+	if pls := doc.GetPlacements(); pls != nil {
+		pls.Range(func(id string, p *model.PlacementDoc) bool {
+			if p == nil {
+				return true
+			}
+			est.Placements[id] = Placement{
+				ID:         p.GetId(),
+				Kind:       StructureKind(p.GetKind()),
+				TemplateID: p.GetTemplateId(),
+				MinX:       p.GetMinX(),
+				MinY:       p.GetMinY(),
+				MaxX:       p.GetMaxX(),
+				MaxY:       p.GetMaxY(),
+				RotDeg:     p.GetRotDeg(),
+			}
+			return true
+		})
+	}
+	return est
+}
+
+func (h *HousingService) ensureEstateDoc(est *Estate) (*model.EstateDoc, bool) {
+	if doc, ok := h.docs[est.EstateID]; ok {
+		return doc, false
+	}
+	doc := new(model.EstateDoc)
+	doc.SetId(est.EstateID)
+	doc.SetPlotId(est.Plot.PlotID)
+	doc.SetWorldId(est.Plot.WorldID)
+	doc.SetSceneId(est.Plot.SceneID)
+	doc.SetPlotMinX(est.Plot.MinX)
+	doc.SetPlotMinY(est.Plot.MinY)
+	doc.SetPlotMaxX(est.Plot.MaxX)
+	doc.SetPlotMaxY(est.Plot.MaxY)
+	doc.SetOwner(int64(est.Owner))
+	doc.SetPublicVisit(est.PublicVisit)
+	doc.SetVersion(est.Version)
+	doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	acl := gsmodel.NewDMap[int64, uint8]()
+	for cid, lvl := range est.ACL {
+		acl.Set(int64(cid), uint8(lvl))
+	}
+	doc.SetAcl(acl)
+	pls := gsmodel.NewDMap[string, *model.PlacementDoc]()
+	for id, pl := range est.Placements {
+		pls.Set(id, placementToDoc(pl))
+	}
+	doc.SetPlacements(pls)
+	h.docs[est.EstateID] = doc
+	return doc, true
+}
+
+func (h *HousingService) persistEstate(doc *model.EstateDoc, isNew bool) {
+	if h.store == nil || doc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if isNew {
+		_ = h.store.Insert(ctx, doc)
+		return
+	}
+	_ = h.store.SaveDirty(ctx, doc)
 }
 
 func (h *HousingService) RegisterPlot(p Plot) {
@@ -135,6 +306,8 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 	h.plotToEstate[plotID] = estateID
 	h.estates[estateID] = est
 	h.ownerIndex[claimant] = append(h.ownerIndex[claimant], estateID)
+	doc, isNew := h.ensureEstateDoc(est)
+	h.persistEstate(doc, isNew)
 	return cloneEstate(est), nil
 }
 
@@ -158,6 +331,20 @@ func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.Ch
 	} else {
 		est.ACL[grantee] = level
 	}
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		acl := doc.GetAcl()
+		if acl == nil {
+			acl = gsmodel.NewDMap[int64, uint8]()
+			doc.SetAcl(acl)
+		}
+		if level == AccessNone {
+			acl.Remove(int64(grantee))
+		} else {
+			acl.Set(int64(grantee), uint8(level))
+		}
+	}
+	h.persistEstate(doc, isNew)
 	return nil
 }
 
@@ -170,6 +357,11 @@ func (h *HousingService) SetPublicVisit(estateID string, actor identity.Characte
 		return ErrNoEditPermission
 	}
 	est.PublicVisit = public
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		doc.SetPublicVisit(public)
+	}
+	h.persistEstate(doc, isNew)
 	return nil
 }
 
@@ -242,6 +434,18 @@ func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Pl
 	est.Placements[p.ID] = p
 	est.Version++
 	est.UpdatedAt = h.now()
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		pls := doc.GetPlacements()
+		if pls == nil {
+			pls = gsmodel.NewDMap[string, *model.PlacementDoc]()
+			doc.SetPlacements(pls)
+		}
+		pls.Set(p.ID, placementToDoc(p))
+		doc.SetVersion(est.Version)
+		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	}
+	h.persistEstate(doc, isNew)
 	return est.Version, nil
 }
 
@@ -263,6 +467,18 @@ func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Pla
 	est.Placements[p.ID] = p
 	est.Version++
 	est.UpdatedAt = h.now()
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		pls := doc.GetPlacements()
+		if pls == nil {
+			pls = gsmodel.NewDMap[string, *model.PlacementDoc]()
+			doc.SetPlacements(pls)
+		}
+		pls.Set(p.ID, placementToDoc(p))
+		doc.SetVersion(est.Version)
+		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	}
+	h.persistEstate(doc, isNew)
 	return est.Version, nil
 }
 
@@ -281,6 +497,15 @@ func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, p
 	delete(est.Placements, placementID)
 	est.Version++
 	est.UpdatedAt = h.now()
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		if pls := doc.GetPlacements(); pls != nil {
+			pls.Remove(placementID)
+		}
+		doc.SetVersion(est.Version)
+		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	}
+	h.persistEstate(doc, isNew)
 	return est.Version, nil
 }
 
@@ -335,6 +560,17 @@ func (h *HousingService) ApplyBlueprint(estateID string, actor identity.Characte
 	est.Placements = next
 	est.Version++
 	est.UpdatedAt = h.now()
+	doc, isNew := h.ensureEstateDoc(est)
+	if !isNew {
+		pls := gsmodel.NewDMap[string, *model.PlacementDoc]()
+		for id, pl := range next {
+			pls.Set(id, placementToDoc(pl))
+		}
+		doc.SetPlacements(pls)
+		doc.SetVersion(est.Version)
+		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	}
+	h.persistEstate(doc, isNew)
 	return est.Version, nil
 }
 

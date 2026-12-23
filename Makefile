@@ -91,8 +91,11 @@ GSGEN_TOOLS ?= go tool gsgen_tools
 model:version
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/common_model/" -f=".model.go" -s -b
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/game/internal/player_model" -f=".model.go" -s -b -i=$(IgnoreModelRef)
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/housing/internal/housing_model" -f=".model.go" -s -b
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/trade/internal/trade_model" -f=".model.go" -s -b
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/social/internal/social_model" -f=".model.go" -s -b
 	go test ./apps/game/internal -run '^(TestNestedDirtyPaths|TestAbsentChildren)$$'
-	go test ./apps/game/internal/player_model
+	go test ./apps/game/internal/player_model ./apps/housing/internal/housing_model ./apps/trade/internal/trade_model ./apps/social/internal/social_model
 
 IgnoreTableRef := "time.Time"
 table:version

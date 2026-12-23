@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -27,7 +26,6 @@ type Services struct {
 	players    *mongo.Collection // legacy guests only
 	characters *mongo.Collection
 	charStore  CharacterStore
-	online     *OnlineSessionManager
 	gameplay   *GameplayHub
 	publish    func(msg proto.Message)
 }
@@ -55,7 +53,6 @@ func OpenServices() (*Services, error) {
 		players:    client.Database(app).Collection("player"),
 		characters: charCol,
 		charStore:  NewMongoCharacterStore(charCol),
-		online:     NewOnlineSessionManager(OnlineOptions{}),
 	}
 	s.pool = &redis.Pool{MaxIdle: 3, MaxActive: 10, IdleTimeout: time.Minute, Dial: func() (redis.Conn, error) {
 		return redis.Dial("tcp", addr, redis.DialUsername(ru), redis.DialPassword(rp), redis.DialConnectTimeout(time.Second), redis.DialReadTimeout(time.Second), redis.DialWriteTimeout(time.Second))
@@ -124,12 +121,9 @@ func (s *Services) AttachSystem(sys *grain.System) {
 		sys.PublishGlobal(msg)
 	}
 	if s.gameplay != nil {
+		s.gameplay.AttachSystem(sys)
 		s.gameplay.SetWorldSyncers(
-			func(npcID uint64, hp, maxHP int32, dead bool) {
-				if ref, err := sys.ClusterRef(common.NPCKind, strconv.FormatUint(npcID, 10)); err == nil {
-					ref.Tell(&pbi.NPCSync{Uid: npcID, Hp: hp, MaxHp: maxHP, Dead: dead})
-				}
-			},
+			nil,
 			func(ctx context.Context, charID identity.CharacterID) {
 				pRef, pErr := sys.ClusterRef(common.PlayerKind, FormalActorName(charID))
 				if pErr != nil {
@@ -173,39 +167,4 @@ func (s *Services) AttachSystem(sys *grain.System) {
 			return grain.Ask[*ret.Move_Reply](ctx, ref, msg)
 		})
 	}
-}
-
-// StartOnlineSweeper periodically evicts expired reconnect grace windows and session leases from World.
-func (s *Services) StartOnlineSweeper(ctx context.Context, sys interface {
-	ClusterRef(kind, name string) (grain.ActorRef, error)
-}) func() {
-	if s.online == nil || sys == nil {
-		return func() {}
-	}
-	return s.online.StartSweeper(ctx, 5*time.Second, &systemLeaveSpawner{sys: sys})
-}
-
-type systemLeaveSpawner struct {
-	sys interface {
-		ClusterRef(kind, name string) (grain.ActorRef, error)
-	}
-}
-
-func (w *systemLeaveSpawner) EnterWorld(context.Context, identity.CharacterID, uint32, int64, SpawnTarget) (*ret.Move_Reply, error) {
-	return nil, errors.New("not supported")
-}
-
-func (w *systemLeaveSpawner) LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error {
-	if pRef, pErr := w.sys.ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
-		_, _ = grain.Ask[*pbi.PlayerFlushReply](ctx, pRef, &pbi.PlayerFlush{
-			CharacterId: int64(charID),
-			Reason:      "session_expired",
-		})
-	}
-	ref, err := w.sys.ClusterRef(common.AvatarKind, FormalActorName(charID))
-	if err != nil {
-		return err
-	}
-	ref.Tell(&pbi.SceneLeave{Uid: uint64(charID), ConnGen: connGen})
-	return nil
 }

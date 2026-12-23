@@ -2,14 +2,13 @@ package internal
 
 import (
 	"testing"
+	"time"
 
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/game/internal/impl/bag"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
-	pbi "grain_game/proto/gen/inner"
-	"grain_game/proto/gen/ret"
 )
 
 // newBoundTestPlayer creates a standard Player with all 9 IPlayerModule implementations
@@ -96,12 +95,48 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 		t.Fatalf("expected 9 modules, got %d", got)
 	}
 
-	// Verify Mails works directly after OnInit (without redundant ensureInit calls)
-	mailMod.SendMail(&pbi.MailTemplate{Title: "Hello", Content: "World"})
-	if code := mailMod.ReadMail(1); code != ret.Code_ok {
-		t.Fatalf("expected ReadMail ok after OnInit, got %v", code)
+	// Verify IMails works directly after OnInit (without redundant ensureInit calls)
+	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
+	if !mailMod.CheckSendRate(now, 2, time.Minute) || !mailMod.CheckSendRate(now.Add(time.Second), 2, time.Minute) {
+		t.Fatal("expected first 2 sends allowed")
 	}
-	if got := mailMod.GetMails([]uint64{1}); len(got) != 1 || got[0].Title != "Hello" {
-		t.Fatalf("unexpected GetMails result: %+v", got)
+	if mailMod.CheckSendRate(now.Add(2*time.Second), 2, time.Minute) {
+		t.Fatal("expected 3rd send within window rate-limited")
+	}
+}
+
+func TestPlayerIdleTimeoutReclaimAndSaveJitter(t *testing.T) {
+	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
+	p := NewPlayer()
+	if p.saveInterval < defaultPlayerSaveBase || p.saveInterval > defaultPlayerSaveBase+defaultPlayerSaveJitter {
+		t.Fatalf("saveInterval out of jitter range: %v", p.saveInterval)
+	}
+	p.nowFn = func() time.Time { return now }
+	p.idleTimeout = 5 * time.Minute
+	p.lastActiveAt = now
+
+	stopped := false
+	p.onIdleStop = func() { stopped = true }
+
+	// Active within idle window -> NOT stopped
+	now = now.Add(4 * time.Minute)
+	p.onTick()
+	if stopped {
+		t.Fatal("player should not stop before idleTimeout")
+	}
+
+	// Real business activity refreshes idle timer!
+	p.TouchActive()
+	now = now.Add(4 * time.Minute)
+	p.onTick()
+	if stopped {
+		t.Fatal("TouchActive should have extended idle window")
+	}
+
+	// Exceeding idleTimeout without business traffic -> self-reclaims via RequestStop!
+	now = now.Add(2 * time.Minute)
+	p.onTick()
+	if !stopped {
+		t.Fatal("expected idle offline PlayerActor to trigger RequestStop")
 	}
 }

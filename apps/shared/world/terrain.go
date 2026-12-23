@@ -2,7 +2,6 @@ package world
 
 import (
 	"math"
-	"sync"
 )
 
 // TerrainHeightCm computes deterministic ground height in centimetres for (x, y).
@@ -38,8 +37,8 @@ type StaticObstacle struct {
 }
 
 // StaticMap holds static terrain/building colliders (and dynamic estate projections in C03).
+// Lock-free: either immutable after construction (shared DefaultStaticMap) or owned by a single Actor.
 type StaticMap struct {
-	mu        sync.RWMutex
 	obstacles []StaticObstacle
 }
 
@@ -49,14 +48,10 @@ func NewStaticMap(obs ...StaticObstacle) *StaticMap {
 }
 
 func (m *StaticMap) Add(o StaticObstacle) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.obstacles = append(m.obstacles, o)
 }
 
 func (m *StaticMap) RemoveByID(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := m.obstacles[:0]
 	for _, o := range m.obstacles {
 		if o.ID != id {
@@ -72,8 +67,6 @@ func (m *StaticMap) SegmentBlocked(a, b Point, r int32) bool {
 	if m == nil {
 		return false
 	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	for _, o := range m.obstacles {
 		switch o.Kind {
 		case ObstacleCircle:

@@ -4,18 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 
+	"github.com/chenxyzl/grain"
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/identity"
+	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
 )
 
 var (
-	ErrSeasonNotFound        = errors.New("season not found")
-	ErrSeasonNotClosed       = errors.New("season is still active")
-	ErrSeasonRewardClaimed   = errors.New("season reward already claimed")
-	ErrSeasonNotRanked       = errors.New("character has no rank in season")
+	ErrSeasonNotFound      = errors.New("season not found")
+	ErrSeasonNotClosed     = errors.New("season is still active")
+	ErrSeasonRewardClaimed = errors.New("season reward already claimed")
+	ErrSeasonNotRanked     = errors.New("character has no rank in season")
 )
 
 type SeasonRankEntry struct {
@@ -37,12 +39,12 @@ type seasonRecord struct {
 
 // SeasonRankService extends the check-in leaderboard to multi-season rankings with
 // idempotent score reporting, clean season rollover, and once-only reward claims.
+// Owned serially by the singleton SeasonRankActor (lock-free).
 type SeasonRankService struct {
-	mu            sync.Mutex
-	activeSeason  uint32
-	seasons       map[uint32]*seasonRecord
-	rewardByRank  func(rank int) int64
-	now           func() time.Time
+	activeSeason uint32
+	seasons      map[uint32]*seasonRecord
+	rewardByRank func(rank int) int64
+	now          func() time.Time
 }
 
 func NewSeasonRankService(rewardByRank func(rank int) int64, now func() time.Time) *SeasonRankService {
@@ -84,8 +86,6 @@ func newSeasonRecord(id uint32) *seasonRecord {
 }
 
 func (s *SeasonRankService) ActiveSeason() uint32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	return s.activeSeason
 }
 
@@ -94,8 +94,6 @@ func (s *SeasonRankService) ReportScore(reportID string, charID identity.Charact
 	if delta <= 0 || charID <= 0 {
 		return 0, 0, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	rec := s.seasons[s.activeSeason]
 	if reportID != "" && rec.seenReports[reportID] {
 		return rec.seasonID, rec.scores[charID], false
@@ -133,8 +131,6 @@ func computeStandings(rec *seasonRecord) []SeasonRankEntry {
 }
 
 func (s *SeasonRankService) Top(seasonID uint32, limit int) ([]SeasonRankEntry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	rec, ok := s.seasons[seasonID]
 	if !ok {
 		return nil, ErrSeasonNotFound
@@ -153,8 +149,6 @@ func (s *SeasonRankService) Top(seasonID uint32, limit int) ([]SeasonRankEntry, 
 
 // RolloverSeason freezes final standings for the current season and opens seasonID+1 cleanly.
 func (s *SeasonRankService) RolloverSeason() (closedSeason, newSeason uint32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cur := s.seasons[s.activeSeason]
 	cur.closed = true
 	cur.finalTop = computeStandings(cur)
@@ -167,18 +161,14 @@ func (s *SeasonRankService) RolloverSeason() (closedSeason, newSeason uint32) {
 
 // ClaimSeasonReward pays out a closed season's rank reward at most once per character.
 func (s *SeasonRankService) ClaimSeasonReward(seasonID uint32, charID identity.CharacterID, wallet iface.IWallet) (int64, error) {
-	s.mu.Lock()
 	rec, ok := s.seasons[seasonID]
 	if !ok {
-		s.mu.Unlock()
 		return 0, ErrSeasonNotFound
 	}
 	if !rec.closed {
-		s.mu.Unlock()
 		return 0, ErrSeasonNotClosed
 	}
 	if rec.claimed[charID] {
-		s.mu.Unlock()
 		return 0, ErrSeasonRewardClaimed
 	}
 	rank := 0
@@ -189,15 +179,60 @@ func (s *SeasonRankService) ClaimSeasonReward(seasonID uint32, charID identity.C
 		}
 	}
 	if rank == 0 {
-		s.mu.Unlock()
 		return 0, ErrSeasonNotRanked
 	}
 	rec.claimed[charID] = true
 	reward := s.rewardByRank(rank)
-	s.mu.Unlock()
-
 	if wallet != nil && reward > 0 {
 		_, _ = wallet.Credit(fmt.Sprintf("season:%d:%d", seasonID, charID), iface.CurrencyGold, reward)
 	}
 	return reward, nil
+}
+
+type seasonRankActor struct {
+	grain.BaseActor
+	svc *SeasonRankService
+}
+
+func NewSeasonRankActor() grain.Actor {
+	return &seasonRankActor{}
+}
+
+func (a *seasonRankActor) Started() {
+	a.svc = NewSeasonRankService(nil, nil)
+}
+
+func (*seasonRankActor) PreStop() {}
+
+func (a *seasonRankActor) Receive(ctx grain.Context) {
+	switch msg := ctx.Message().(type) {
+	case *pbi.SeasonReportScore:
+		a.svc.ReportScore(msg.ReportId, identity.CharacterID(msg.CharacterId), msg.Delta)
+	case *pbi.SeasonQueryTop:
+		sid := msg.SeasonId
+		if sid == 0 {
+			sid = a.svc.ActiveSeason()
+		}
+		rows, err := a.svc.Top(sid, int(msg.Limit))
+		if err != nil {
+			ctx.Reply(&pbi.SeasonQueryTopReply{SeasonId: sid})
+			return
+		}
+		out := &pbi.SeasonQueryTopReply{SeasonId: sid}
+		for _, r := range rows {
+			out.Rows = append(out.Rows, &ret.SeasonRankRow{
+				Rank:        int32(r.Rank),
+				CharacterId: int64(r.CharacterID),
+				Score:       r.Score,
+			})
+		}
+		ctx.Reply(out)
+	case *pbi.SeasonClaimReward:
+		reward, err := a.svc.ClaimSeasonReward(msg.SeasonId, identity.CharacterID(msg.CharacterId), nil)
+		if err != nil {
+			ctx.Reply(&pbi.SeasonClaimRewardReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.SeasonClaimRewardReply{Ok: true, RewardGold: reward})
+	}
 }

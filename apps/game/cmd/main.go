@@ -29,6 +29,7 @@ func main() {
 			grain.WithKind(common.AccountKind, services.NewAccountActor, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.PlayerKind, services.NewPlayer, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.AdminKind, services.NewAdminActor),
+			grain.WithKind(common.SeasonRankKind, internal.NewSeasonRankActor),
 		}
 		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
 		if err != nil {
@@ -42,7 +43,6 @@ func main() {
 		system.Logger().Warn("system started successfully")
 		services.AttachSystem(system)
 		defer metrics.Start(system)()
-		defer services.StartOnlineSweeper(context.Background(), system)()
 		//wait ctrl+c
 		if err = runner.WaitStop(system); err != nil {
 			system.Logger().Error("system stopped with error", "err", err)

@@ -26,6 +26,7 @@ func main() {
 
 			grain.WithKind(common.AvatarKind, scene.NewAvatar, grain.WithIdleTimeout(2*time.Minute)),
 			grain.WithKind(common.NPCKind, scene.NewNPC, grain.WithIdleTimeout(2*time.Minute)),
+			grain.WithKind(common.CombatKind, scene.NewCombatActor, grain.WithIdleTimeout(10*time.Minute)),
 		}
 		var err error
 		cap := 128

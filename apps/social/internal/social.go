@@ -2,12 +2,17 @@
 package social
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/shared/identity"
+	model "grain_game/apps/social/internal/social_model"
 )
 
 var (
@@ -64,10 +69,13 @@ type DeliverFunc func(gateID string, recipient identity.CharacterID, msg ChatMes
 type SocialService struct {
 	onlineGate map[identity.CharacterID]string
 	friends    map[identity.CharacterID]map[identity.CharacterID]bool
+	friendDocs map[identity.CharacterID]*model.FriendListDoc
 	parties    map[string]*Party
 	charParty  map[identity.CharacterID]string
 	guilds     map[string]*Guild
+	guildDocs  map[string]*model.GuildDoc
 	charGuild  map[identity.CharacterID]string
+	store      SocialStore
 	deliver    DeliverFunc
 	seq        uint64
 	now        func() time.Time
@@ -80,13 +88,131 @@ func NewSocialService(deliver DeliverFunc, now func() time.Time) *SocialService 
 	return &SocialService{
 		onlineGate: make(map[identity.CharacterID]string),
 		friends:    make(map[identity.CharacterID]map[identity.CharacterID]bool),
+		friendDocs: make(map[identity.CharacterID]*model.FriendListDoc),
 		parties:    make(map[string]*Party),
 		charParty:  make(map[identity.CharacterID]string),
 		guilds:     make(map[string]*Guild),
+		guildDocs:  make(map[string]*model.GuildDoc),
 		charGuild:  make(map[identity.CharacterID]string),
 		deliver:    deliver,
 		now:        now,
 	}
+}
+
+// AttachStore binds a SocialStore and hydrates all persisted friend lists and guilds.
+func (s *SocialService) AttachStore(ctx context.Context, store SocialStore) error {
+	s.store = store
+	if store == nil {
+		return nil
+	}
+	fls, guilds, err := store.LoadAll(ctx)
+	if err != nil {
+		return err
+	}
+	for _, doc := range fls {
+		cid := identity.CharacterID(doc.GetId())
+		m := make(map[identity.CharacterID]bool)
+		if dm := doc.GetFriends(); dm != nil {
+			dm.Range(func(fid int64, ok bool) bool {
+				if ok {
+					m[identity.CharacterID(fid)] = true
+				}
+				return true
+			})
+		}
+		s.friends[cid] = m
+		s.friendDocs[cid] = doc
+	}
+	for _, doc := range guilds {
+		members := make(map[identity.CharacterID]GuildRole)
+		if dm := doc.GetMembers(); dm != nil {
+			dm.Range(func(cid int64, role uint8) bool {
+				members[identity.CharacterID(cid)] = GuildRole(role)
+				s.charGuild[identity.CharacterID(cid)] = doc.GetId()
+				return true
+			})
+		}
+		s.guilds[doc.GetId()] = &Guild{ID: doc.GetId(), Name: doc.GetName(), Members: members}
+		s.guildDocs[doc.GetId()] = doc
+		if strings.HasPrefix(doc.GetId(), "guild_") {
+			if n, err := strconv.ParseUint(strings.TrimPrefix(doc.GetId(), "guild_"), 10, 64); err == nil && n > s.seq {
+				s.seq = n
+			}
+		}
+	}
+	return nil
+}
+
+// Flush saves any remaining dirty friend/guild documents (called on Actor PreStop).
+func (s *SocialService) Flush(ctx context.Context) error {
+	if s.store == nil {
+		return nil
+	}
+	var firstErr error
+	for _, doc := range s.friendDocs {
+		if doc.IsDirty() {
+			if err := s.store.SaveFriendListDirty(ctx, doc); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	for _, doc := range s.guildDocs {
+		if doc.IsDirty() {
+			if err := s.store.SaveGuildDirty(ctx, doc); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+func (s *SocialService) syncFriendDoc(owner, peer identity.CharacterID, add bool) {
+	doc, exists := s.friendDocs[owner]
+	isNew := !exists
+	if isNew {
+		doc = new(model.FriendListDoc)
+		doc.SetId(int64(owner))
+		dm := gsmodel.NewDMap[int64, bool]()
+		for fid := range s.friends[owner] {
+			dm.Set(int64(fid), true)
+		}
+		doc.SetFriends(dm)
+		s.friendDocs[owner] = doc
+	} else {
+		dm := doc.GetFriends()
+		if dm == nil {
+			dm = gsmodel.NewDMap[int64, bool]()
+			doc.SetFriends(dm)
+		}
+		if add {
+			dm.Set(int64(peer), true)
+		} else {
+			dm.Remove(int64(peer))
+		}
+	}
+	if s.store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if isNew {
+		_ = s.store.InsertFriendList(ctx, doc)
+		return
+	}
+	_ = s.store.SaveFriendListDirty(ctx, doc)
+}
+
+func (s *SocialService) persistGuild(doc *model.GuildDoc, isNew bool) {
+	if s.store == nil || doc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if isNew {
+		_ = s.store.InsertGuild(ctx, doc)
+		return
+	}
+	_ = s.store.SaveGuildDirty(ctx, doc)
 }
 
 func (s *SocialService) BindOnline(charID identity.CharacterID, gateID string) {
@@ -109,12 +235,16 @@ func (s *SocialService) AddFriend(a, b identity.CharacterID) error {
 	}
 	s.friends[a][b] = true
 	s.friends[b][a] = true
+	s.syncFriendDoc(a, b, true)
+	s.syncFriendDoc(b, a, true)
 	return nil
 }
 
 func (s *SocialService) RemoveFriend(a, b identity.CharacterID) {
 	delete(s.friends[a], b)
 	delete(s.friends[b], a)
+	s.syncFriendDoc(a, b, false)
+	s.syncFriendDoc(b, a, false)
 }
 
 func (s *SocialService) AreFriends(a, b identity.CharacterID) bool {
@@ -184,6 +314,14 @@ func (s *SocialService) CreateGuild(founder identity.CharacterID, name string) (
 	id := fmt.Sprintf("guild_%d", s.seq)
 	s.guilds[id] = &Guild{ID: id, Name: name, Members: map[identity.CharacterID]GuildRole{founder: RoleLeader}}
 	s.charGuild[founder] = id
+	gDoc := new(model.GuildDoc)
+	gDoc.SetId(id)
+	gDoc.SetName(name)
+	dm := gsmodel.NewDMap[int64, uint8]()
+	dm.Set(int64(founder), uint8(RoleLeader))
+	gDoc.SetMembers(dm)
+	s.guildDocs[id] = gDoc
+	s.persistGuild(gDoc, true)
 	return id, nil
 }
 
@@ -197,6 +335,13 @@ func (s *SocialService) JoinGuild(guildID string, member identity.CharacterID) e
 	}
 	g.Members[member] = RoleMember
 	s.charGuild[member] = guildID
+	if gDoc := s.guildDocs[guildID]; gDoc != nil {
+		if gDoc.GetMembers() == nil {
+			gDoc.SetMembers(gsmodel.NewDMap[int64, uint8]())
+		}
+		gDoc.GetMembers().Set(int64(member), uint8(RoleMember))
+		s.persistGuild(gDoc, false)
+	}
 	return nil
 }
 
@@ -210,6 +355,10 @@ func (s *SocialService) SetGuildRole(actor, target identity.CharacterID, newRole
 		return ErrPermissionDenied
 	}
 	g.Members[target] = newRole
+	if gDoc := s.guildDocs[gid]; gDoc != nil && gDoc.GetMembers() != nil {
+		gDoc.GetMembers().Set(int64(target), uint8(newRole))
+		s.persistGuild(gDoc, false)
+	}
 	return nil
 }
 
@@ -224,6 +373,10 @@ func (s *SocialService) KickFromGuild(actor, target identity.CharacterID) error 
 	}
 	delete(g.Members, target)
 	delete(s.charGuild, target)
+	if gDoc := s.guildDocs[gid]; gDoc != nil && gDoc.GetMembers() != nil {
+		gDoc.GetMembers().Remove(int64(target))
+		s.persistGuild(gDoc, false)
+	}
 	return nil
 }
 

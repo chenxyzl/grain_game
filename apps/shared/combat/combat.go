@@ -1,10 +1,10 @@
 // Package combat provides shared skill, buff, cooldown, damage, death, and respawn logic.
+// Engine is owned exclusively by a single CombatActor and is therefore lock-free.
 package combat
 
 import (
 	"errors"
 	"math"
-	"sync"
 	"time"
 
 	"grain_game/apps/shared/world"
@@ -86,7 +86,6 @@ type CastResult struct {
 }
 
 type Engine struct {
-	mu     sync.Mutex
 	skills map[uint32]SkillDef
 	units  map[world.ID]*Unit
 }
@@ -98,15 +97,26 @@ func NewEngine() *Engine {
 	}
 }
 
+// NewDefaultEngine creates a pre-configured combat engine with default starter skills
+// and frontier patrol NPCs (1..8).
+func NewDefaultEngine() *Engine {
+	eng := NewEngine()
+	eng.RegisterSkill(SkillDef{SkillID: 1, Name: "Slash", RangeCm: 500, Cooldown: 1500 * time.Millisecond, BaseDamage: 120})
+	eng.RegisterSkill(SkillDef{SkillID: 2, Name: "BattleCry", SelfOnly: true, Cooldown: 8 * time.Second, BuffAttackBonus: 40, BuffDuration: 8 * time.Second})
+	eng.RegisterSkill(SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: 5 * time.Second, HealAmount: 200})
+	for i := uint64(1); i <= 8; i++ {
+		pos := world.Point{X: int32(150 * i), Y: 0}
+		eng.UpsertUnit(world.ID{Number: i, NPC: true}, pos, 240, 35, 5)
+		eng.SetUnitFaction(world.ID{Number: i, NPC: true}, FactionHostile)
+	}
+	return eng
+}
+
 func (c *Engine) RegisterSkill(def SkillDef) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.skills[def.SkillID] = def
 }
 
 func (c *Engine) UpsertUnit(id world.ID, pos world.Point, maxHP, attack, defense int32) *Unit {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		faction := FactionDawn
@@ -135,8 +145,6 @@ func (c *Engine) UpsertUnit(id world.ID, pos world.Point, maxHP, attack, defense
 }
 
 func (c *Engine) UpdateUnitStats(id world.ID, maxHP, attack, defense int32) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return
@@ -150,8 +158,6 @@ func (c *Engine) UpdateUnitStats(id world.ID, maxHP, attack, defense int32) {
 }
 
 func (c *Engine) SetUnitFaction(id world.ID, faction uint32) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return
@@ -167,8 +173,6 @@ func (c *Engine) SetUnitFaction(id world.ID, faction uint32) {
 }
 
 func (c *Engine) UpdateUnitPosition(id world.ID, pos world.Point, inSafeZone bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return
@@ -178,8 +182,6 @@ func (c *Engine) UpdateUnitPosition(id world.ID, pos world.Point, inSafeZone boo
 }
 
 func (c *Engine) LearnSkill(id world.ID, skillID uint32) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if _, ok := c.skills[skillID]; !ok {
 		return ErrSkillNotFound
 	}
@@ -192,8 +194,6 @@ func (c *Engine) LearnSkill(id world.ID, skillID uint32) error {
 }
 
 func (c *Engine) SelectTarget(id, targetID world.ID) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return ErrUnitNotFound
@@ -207,8 +207,6 @@ func (c *Engine) SelectTarget(id, targetID world.ID) error {
 }
 
 func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now time.Time) (*CastResult, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	caster, ok := c.units[casterID]
 	if !ok {
 		return nil, ErrUnitNotFound
@@ -287,7 +285,6 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 			res.TargetDead = true
 		}
 		res.Damage = dmg
-		// Living hostile NPC immediately retaliates so players experience real combat pressure & heal/respawn flow.
 		if !target.Dead && target.ID.NPC && target.Faction == FactionHostile && !caster.ID.NPC {
 			counter := max(int32(5), target.Stats.Attack-caster.Stats.Defense/2)
 			caster.Stats.CurrentHP -= counter
@@ -307,8 +304,6 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 }
 
 func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return ErrUnitNotFound
@@ -324,8 +319,6 @@ func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
 }
 
 func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, exists := c.units[id]
 	if !exists {
 		return 0, 0, false, false
@@ -333,10 +326,7 @@ func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
 	return u.Stats.CurrentHP, u.Stats.MaxHP, u.Dead, true
 }
 
-// IsOffensiveSkill reports whether skillID is an offensive (non-self) attack skill.
 func (c *Engine) IsOffensiveSkill(skillID uint32) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	def, ok := c.skills[skillID]
 	return ok && !def.SelfOnly
 }

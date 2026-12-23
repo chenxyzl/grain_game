@@ -4,7 +4,6 @@ import (
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/utils"
 	"grain_game/proto/gen/ret"
-	"time"
 )
 
 func (p *Player) onTick() {
@@ -16,7 +15,7 @@ func (p *Player) onTick() {
 			p.Logger().Error("tick unexpect panic", "err", e)
 		}
 	})
-	now := time.Now()
+	now := p.now()
 	nowUnix := now.Unix()
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
@@ -27,6 +26,11 @@ func (p *Player) onTick() {
 		if err := p.onFlush(iface.SaveDirty); err == nil {
 			p.lastSaveAt = now
 		}
+	}
+	// Self-scheduled Tick messages would otherwise reset Grain's idle timer indefinitely.
+	// Reclaim idle offline PlayerActors explicitly so PreStop performs SaveAll and frees memory.
+	if p.idleTimeout > 0 && !p.lastActiveAt.IsZero() && now.Sub(p.lastActiveAt) >= p.idleTimeout {
+		p.RequestStop()
 	}
 	//todo check cross day?
 	//todo check cross week?

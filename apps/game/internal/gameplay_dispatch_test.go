@@ -17,7 +17,7 @@ func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testin
 	hub := NewGameplayHub(nil)
 	defer hub.Close()
 	p := newBoundTestPlayer(5001, "Hero", 1, false)
-	hub.RegisterPlayerCombat(p)
+	hub.RegisterPlayerCombat(p, true)
 	ctx := context.Background()
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
@@ -107,8 +107,8 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 
 	p1 := newBoundTestPlayer(6001, c1.GetName(), c1.GetFaction(), false)
 	p2 := newBoundTestPlayer(6002, c2.GetName(), c2.GetFaction(), false)
-	hub.RegisterPlayerCombat(p1)
-	hub.RegisterPlayerCombat(p2)
+	hub.RegisterPlayerCombat(p1, true)
+	hub.RegisterPlayerCombat(p2, true)
 	players := map[int64]*Player{6001: p1, 6002: p2}
 
 	callAs := func(charID int64, _ string, rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
@@ -175,7 +175,7 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 
 	ctx := context.Background()
 	p1 := newBoundTestPlayer(7001, "Hunter", 1, false)
-	hub.RegisterPlayerCombat(p1)
+	hub.RegisterPlayerCombat(p1, true)
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
@@ -208,7 +208,7 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 
 	// Clear cooldown via direct second character (7002) attacking same wounded NPC -> lethal kill!
 	p2 := newBoundTestPlayer(7002, "Ally", 1, false)
-	hub.RegisterPlayerCombat(p2)
+	hub.RegisterPlayerCombat(p2, true)
 	hub.HandleRPC(ctx, p2, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_SelectTarget), Data: mustMarshalProto(t, &ret.SelectTarget_Request{TargetId: 1, Npc: true})}, nil)
 	rep2 := hub.HandleRPC(ctx, p2, "s1", &ret.ReqPack{Sn: 2, RpcId: int32(ret.Rpc_CastSkill), Data: mustMarshalProto(t, &ret.CastSkill_Request{SkillId: 1, CastId: "h2"})}, nil)
 	var r2 ret.CastSkill_Reply
@@ -217,33 +217,23 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 	}
 
 	// Immediately after death: World notified with dead=true, NPC remains dead during wait window
-	mu.Lock()
 	if len(events) != 2 || events[1] != (npcEvent{id: 1, hp: 0, maxHP: 240, dead: true}) {
-		mu.Unlock()
 		t.Fatalf("expected dead=true sync to World, got %+v", events)
 	}
-	mu.Unlock()
 	if hp, _, dead, ok := hub.combat.UnitStatus(world.ID{Number: 1, NPC: true}); !ok || !dead || hp != 0 {
 		t.Fatalf("NPC must stay dead while waiting to respawn, got hp=%d dead=%v ok=%v", hp, dead, ok)
 	}
 
-	// Wait for respawn timer -> NPC automatically revives to 240/240 and notifies World!
-	deadline := time.Now().Add(time.Second)
-	for {
-		mu.Lock()
-		n := len(events)
-		var last npcEvent
-		if n > 0 {
-			last = events[n-1]
-		}
-		mu.Unlock()
-		if n >= 3 && last == (npcEvent{id: 1, hp: 240, maxHP: 240, dead: false}) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for NPC respawn sync, events=%+v", events)
-		}
-		time.Sleep(15 * time.Millisecond)
+	// Before delay elapses: NPC stays dead
+	hub.StepNPCRespawns(time.Now().UTC().Add(10 * time.Millisecond))
+	if _, _, dead, _ := hub.combat.UnitStatus(world.ID{Number: 1, NPC: true}); !dead {
+		t.Fatal("NPC respawned before delay elapsed")
+	}
+
+	// After delay elapses: StepNPCRespawns revives NPC to full HP and notifies World!
+	hub.StepNPCRespawns(time.Now().UTC().Add(200 * time.Millisecond))
+	if len(events) < 3 || events[len(events)-1] != (npcEvent{id: 1, hp: 240, maxHP: 240, dead: false}) {
+		t.Fatalf("expected NPC respawn sync, events=%+v", events)
 	}
 	if hp, maxHP, dead, ok := hub.combat.UnitStatus(world.ID{Number: 1, NPC: true}); !ok || dead || hp != maxHP {
 		t.Fatalf("expected respawned full HP NPC, got hp=%d max=%d dead=%v", hp, maxHP, dead)
@@ -273,7 +263,7 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 	})
 
 	p := newBoundTestPlayer(8001, "Rider", 1, false)
-	hub.RegisterPlayerCombat(p)
+	hub.RegisterPlayerCombat(p, true)
 	call := func(rpcID ret.Rpc_Id, req proto.Message, out proto.Message) *ret.ReplyPack {
 		var data []byte
 		if req != nil {
