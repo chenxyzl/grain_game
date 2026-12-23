@@ -133,6 +133,11 @@ func DialTCP(ctx context.Context, addr string, tlsCfg *tls.Config) (*LengthPrefi
 		if cfg.MinVersion == 0 {
 			cfg.MinVersion = tls.VersionTLS12
 		}
+		if cfg.ServerName == "" && !cfg.InsecureSkipVerify {
+			if host, _, splitErr := net.SplitHostPort(addr); splitErr == nil {
+				cfg.ServerName = host
+			}
+		}
 		tconn := tls.Client(raw, cfg)
 		if err := tconn.HandshakeContext(ctx); err != nil {
 			_ = raw.Close()

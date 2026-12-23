@@ -57,11 +57,30 @@ func (g GateSettings) String() string {
 		g.Host, g.PublicHost, g.Port, g.TCPPort, g.KCPPort, g.KCPFEC, g.ServerID, g.AuthURL)
 }
 
+// AdminSettings holds GM & Ops management console configuration.
+type AdminSettings struct {
+	Addr           string `json:"addr"`
+	AuthURL        string `json:"authUrl"`
+	AuthCACert     string `json:"authCaCert"`
+	TLSCert        string `json:"tlsCert"`
+	TLSKey         string `json:"tlsKey"`
+	GMToken        string `json:"gmToken"`
+	OpsToken       string `json:"opsToken"`
+	MetricsTargets string `json:"metricsTargets"`
+}
+
+// String redacts tokens so accidental logging never leaks credentials.
+func (a AdminSettings) String() string {
+	return fmt.Sprintf("AdminSettings{Addr:%q, AuthURL:%q, TLSCert:%q, TLSKey:%q, GMToken:[REDACTED], OpsToken:[REDACTED]}",
+		a.Addr, a.AuthURL, a.TLSCert, a.TLSKey)
+}
+
 type databases struct {
 	Mongo struct{ URI, Username, Password string }
 	Redis struct{ Addr, Username, Password string }
 	Auth  AuthSettings
 	Gate  GateSettings
+	Admin AdminSettings
 }
 
 func (d *databases) applyEnv() {
@@ -95,6 +114,14 @@ func (d *databases) applyEnv() {
 		"GRAIN_GATE_HANDSHAKE_TIMEOUT": &d.Gate.HandshakeTimeout,
 		"GRAIN_GATE_LEASE_INTERVAL":    &d.Gate.LeaseInterval,
 		"GRAIN_GATE_STATS_INTERVAL":    &d.Gate.StatsInterval,
+		"GRAIN_ADMIN_ADDR":             &d.Admin.Addr,
+		"GRAIN_ADMIN_AUTH_URL":         &d.Admin.AuthURL,
+		"GRAIN_ADMIN_AUTH_CA_CERT":     &d.Admin.AuthCACert,
+		"GRAIN_ADMIN_TLS_CERT":         &d.Admin.TLSCert,
+		"GRAIN_ADMIN_TLS_KEY":          &d.Admin.TLSKey,
+		"GRAIN_ADMIN_GM_TOKEN":         &d.Admin.GMToken,
+		"GRAIN_ADMIN_OPS_TOKEN":        &d.Admin.OpsToken,
+		"GRAIN_ADMIN_METRICS_TARGETS":  &d.Admin.MetricsTargets,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
@@ -155,4 +182,13 @@ func GateAllowGuest() *bool {
 // GateKCPKey returns the private KCP pre-shared encryption key (never exposed in config.Get()).
 func GateKCPKey() string {
 	return GateConfig().KCPKey
+}
+
+// Admin returns GM/Ops management console settings after a successful Reload.
+func Admin() AdminSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return AdminSettings{}
+	}
+	return s.private.Admin
 }

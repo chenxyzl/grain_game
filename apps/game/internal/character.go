@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -37,6 +38,8 @@ type CharacterStore interface {
 	ListByAccount(ctx context.Context, owner identity.AccountID, serverID string) ([]*model.Character, error)
 	Create(ctx context.Context, owner identity.AccountID, serverID, name, requestID string) (*model.Character, error)
 	FindOwned(ctx context.Context, owner identity.AccountID, id identity.CharacterID, serverID string) (*model.Character, error)
+	FindByID(ctx context.Context, id identity.CharacterID) (*model.Character, error)
+	SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error)
 	SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error)
 }
 
@@ -84,7 +87,10 @@ func (m *MongoCharacterStore) ListByAccount(ctx context.Context, owner identity.
 	if owner <= 0 {
 		return nil, nil
 	}
-	filter := bson.M{"accountId": owner}
+	filter := bson.M{
+		"accountId": owner,
+		"deleted":   bson.M{"$ne": true},
+	}
 	if serverID != "" {
 		filter["$or"] = bson.A{
 			bson.M{"serverId": serverID},
@@ -125,7 +131,7 @@ func (m *MongoCharacterStore) Create(ctx context.Context, owner identity.Account
 			return nil, err
 		}
 	}
-	count, err := m.col.CountDocuments(ctx, bson.M{"accountId": owner})
+	count, err := m.col.CountDocuments(ctx, bson.M{"accountId": owner, "deleted": bson.M{"$ne": true}})
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +186,7 @@ func (m *MongoCharacterStore) FindOwned(ctx context.Context, owner identity.Acco
 	if owner <= 0 || id <= 0 {
 		return nil, mongo.ErrNoDocuments
 	}
-	c, err := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"_id": id, "accountId": owner})
+	c, err := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"_id": id, "accountId": owner, "deleted": bson.M{"$ne": true}})
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +195,29 @@ func (m *MongoCharacterStore) FindOwned(ctx context.Context, owner identity.Acco
 	}
 	if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
 		return nil, errWrongServer
+	}
+	return c, nil
+}
+
+func (m *MongoCharacterStore) FindByID(ctx context.Context, id identity.CharacterID) (*model.Character, error) {
+	if id <= 0 {
+		return nil, mongo.ErrNoDocuments
+	}
+	return mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"_id": id})
+}
+
+func (m *MongoCharacterStore) SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error) {
+	c, err := m.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c.GetDeleted() {
+		return c, nil
+	}
+	c.SetDeleted(true)
+	c.SetDeletedAt(now.UTC().Unix())
+	if err := mongo_helper.SaveDirty(ctx, m.col, bson.M{"_id": id}, c); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -290,6 +319,9 @@ func cloneChar(c *model.Character) *model.Character {
 	cp.SetPosX(c.GetPosX())
 	cp.SetPosY(c.GetPosY())
 	cp.SetSaveVersion(c.GetSaveVersion())
+	cp.SetDeleted(c.GetDeleted())
+	cp.SetDeletedAt(c.GetDeletedAt())
+	cp.SetGold(c.GetGold())
 	cp.CleanDirty()
 	return cp
 }
@@ -299,7 +331,7 @@ func (m *MemoryCharacterStore) ListByAccount(_ context.Context, owner identity.A
 	defer m.mu.RUnlock()
 	var out []*model.Character
 	for _, c := range m.byID {
-		if identity.AccountID(c.GetOwner()) != owner {
+		if identity.AccountID(c.GetOwner()) != owner || c.GetDeleted() {
 			continue
 		}
 		if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
@@ -334,7 +366,7 @@ func (m *MemoryCharacterStore) Create(_ context.Context, owner identity.AccountI
 	}
 	count := 0
 	for _, c := range m.byID {
-		if identity.AccountID(c.GetOwner()) == owner {
+		if identity.AccountID(c.GetOwner()) == owner && !c.GetDeleted() {
 			count++
 		}
 	}
@@ -380,7 +412,7 @@ func (m *MemoryCharacterStore) FindOwned(_ context.Context, owner identity.Accou
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.byID[id]
-	if !ok || identity.AccountID(c.GetOwner()) != owner {
+	if !ok || identity.AccountID(c.GetOwner()) != owner || c.GetDeleted() {
 		return nil, mongo.ErrNoDocuments
 	}
 	if c.GetSchema() != characterSchema {
@@ -389,6 +421,29 @@ func (m *MemoryCharacterStore) FindOwned(_ context.Context, owner identity.Accou
 	if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
 		return nil, errWrongServer
 	}
+	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) FindByID(_ context.Context, id identity.CharacterID) (*model.Character, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	c, ok := m.byID[id]
+	if !ok {
+		return nil, mongo.ErrNoDocuments
+	}
+	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) SoftDelete(_ context.Context, id identity.CharacterID, now time.Time) (*model.Character, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.byID[id]
+	if !ok {
+		return nil, mongo.ErrNoDocuments
+	}
+	c.SetDeleted(true)
+	c.SetDeletedAt(now.UTC().Unix())
+	c.CleanDirty()
 	return cloneChar(c), nil
 }
 

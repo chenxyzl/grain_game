@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,7 +83,19 @@ type TicketResult struct {
 type ServerEntry struct {
 	ServerID   string   `json:"serverId"`
 	Status     string   `json:"status"`
+	Notice     string   `json:"notice,omitempty"`
 	Transports []string `json:"transports,omitempty"`
+}
+
+// AccountSummary is a sanitized admin view of an Auth account.
+type AccountSummary struct {
+	AccountID    identity.AccountID `json:"accountId"`
+	Username     string             `json:"username"`
+	Banned       bool               `json:"banned"`
+	BanReason    string             `json:"banReason,omitempty"`
+	BanUntil     *time.Time         `json:"banUntil,omitempty"`
+	TokenVersion int64              `json:"tokenVersion"`
+	CreatedAt    time.Time          `json:"createdAt"`
 }
 
 // SessionInfo describes a validated login session.
@@ -95,6 +109,7 @@ type SessionInfo struct {
 type Client struct {
 	baseURL       string
 	internalToken string
+	adminToken    string
 	http          *http.Client
 }
 
@@ -104,6 +119,11 @@ type Option func(*Client)
 // WithInternalToken sets the shared secret used for Gate-to-Auth internal endpoints.
 func WithInternalToken(token string) Option {
 	return func(c *Client) { c.internalToken = token }
+}
+
+// WithAdminToken sets the shared secret used for GM/Ops admin endpoints.
+func WithAdminToken(token string) Option {
+	return func(c *Client) { c.adminToken = token }
 }
 
 // WithHTTPClient injects a custom *http.Client (for example httptest.Server.Client()).
@@ -249,6 +269,64 @@ func (c *Client) ValidateSession(ctx context.Context, sessionToken string) (*Ses
 func (c *Client) Logout(ctx context.Context, sessionToken string) error {
 	return c.doJSON(ctx, http.MethodPost, "/v1/logout", nil, map[string]string{
 		"Authorization": "Bearer " + sessionToken,
+	}, nil)
+}
+
+// AdminGetAccountByID fetches sanitized account metadata by AccountID.
+func (c *Client) AdminGetAccountByID(ctx context.Context, id identity.AccountID) (*AccountSummary, error) {
+	var out AccountSummary
+	err := c.doJSON(ctx, http.MethodGet, "/v1/admin/accounts/"+strconv.FormatInt(int64(id), 10), nil, map[string]string{
+		"X-Admin-Token": c.adminToken,
+	}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdminGetAccountByUsername fetches sanitized account metadata by username.
+func (c *Client) AdminGetAccountByUsername(ctx context.Context, username string) (*AccountSummary, error) {
+	var out AccountSummary
+	err := c.doJSON(ctx, http.MethodGet, "/v1/admin/accounts?username="+url.QueryEscape(username), nil, map[string]string{
+		"X-Admin-Token": c.adminToken,
+	}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdminBanAccount locks/bans an account for durationSeconds (0 = permanent).
+func (c *Client) AdminBanAccount(ctx context.Context, id identity.AccountID, reason string, durationSeconds int64) error {
+	return c.doJSON(ctx, http.MethodPost, "/v1/admin/accounts/"+strconv.FormatInt(int64(id), 10)+"/ban", map[string]any{
+		"reason":          reason,
+		"durationSeconds": durationSeconds,
+	}, map[string]string{
+		"X-Admin-Token": c.adminToken,
+	}, nil)
+}
+
+// AdminUnbanAccount unlocks/unbans an account.
+func (c *Client) AdminUnbanAccount(ctx context.Context, id identity.AccountID) error {
+	return c.doJSON(ctx, http.MethodPost, "/v1/admin/accounts/"+strconv.FormatInt(int64(id), 10)+"/unban", nil, map[string]string{
+		"X-Admin-Token": c.adminToken,
+	}, nil)
+}
+
+// AdminRevokeAccount revokes all active sessions for an account.
+func (c *Client) AdminRevokeAccount(ctx context.Context, id identity.AccountID) error {
+	return c.doJSON(ctx, http.MethodPost, "/v1/admin/accounts/"+strconv.FormatInt(int64(id), 10)+"/revoke", nil, map[string]string{
+		"X-Admin-Token": c.adminToken,
+	}, nil)
+}
+
+// AdminSetServerState updates server status ("online" | "busy" | "maintenance") and notice.
+func (c *Client) AdminSetServerState(ctx context.Context, serverID, status, notice string) error {
+	return c.doJSON(ctx, http.MethodPost, "/v1/admin/servers/"+url.PathEscape(serverID)+"/state", map[string]string{
+		"status": status,
+		"notice": notice,
+	}, map[string]string{
+		"X-Admin-Token": c.adminToken,
 	}, nil)
 }
 

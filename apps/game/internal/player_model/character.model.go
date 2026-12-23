@@ -15,4 +15,7 @@ type Character struct {
 	posX               int32  `bson:"posX"`
 	posY               int32  `bson:"posY"`
 	saveVersion        int64  `bson:"saveVersion"`
+	deleted            bool   `bson:"deleted,omitempty"`
+	deletedAt          int64  `bson:"deletedAt,omitempty"`
+	gold               int64  `bson:"gold,omitempty"`
 }

@@ -39,8 +39,14 @@ func (a *regionActor) Started() {
 		panic(err)
 	}
 	a.feed.key = addr.Coord
+	if sys := a.System(); sys != nil {
+		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+	}
 }
 func (a *regionActor) PreStop() {
+	if sys := a.System(); sys != nil {
+		sys.Unsubscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+	}
 	for _, w := range a.queue {
 		w.ctx.ReplyError(errBusy)
 	}
@@ -98,6 +104,23 @@ func (a *regionActor) Receive(ctx grain.Context) {
 	if _, ok := ctx.Message().(*pbi.AreaFlush); ok {
 		a.feed.pending = false
 		a.publish(time.Now())
+		return
+	}
+	if cfg, ok := ctx.Message().(*pbi.OpsRuntimeConfig); ok {
+		if cfg != nil && (cfg.Target == "" || cfg.Target == "all" || cfg.Target == "world") {
+			if cfg.HasCellCap && cfg.CellCap > 0 {
+				a.capacity = int(cfg.CellCap)
+				if a.index != nil {
+					a.index.capacity = int(cfg.CellCap)
+				}
+			}
+			if cfg.HasSafeCap && cfg.SafeCap > 0 {
+				a.policy.safe = int(cfg.SafeCap)
+				if a.index != nil {
+					a.index.policy.safe = int(cfg.SafeCap)
+				}
+			}
+		}
 		return
 	}
 	defer a.scheduleFeed()

@@ -53,7 +53,7 @@ type WebsocketServer struct {
 	statsLogInterval   time.Duration
 	serverID           string
 	handshakeTimeout   time.Duration
-	allowGuest         bool
+	allowGuest         atomic.Bool
 	directMove         bool
 	localHandler       LocalAccountHandler
 	localAvatar        LocalAvatarHandler
@@ -103,7 +103,22 @@ func (wss *WebsocketServer) unbindCharSocket(charID identity.CharacterID, sock *
 // DeliverDirectPush sends a server-initiated push (e.g. NewMail 10003 or ChatPush 10063)
 // to the recipient character if connected to this Gate.
 func (wss *WebsocketServer) DeliverDirectPush(msg *pbi.DirectPush) bool {
-	if msg == nil || msg.RecipientCharId <= 0 {
+	if msg == nil {
+		return false
+	}
+	if msg.RecipientCharId == 0 {
+		wss.formalMu.Lock()
+		targets := make([]*socket, 0, len(wss.charSockets))
+		for _, s := range wss.charSockets {
+			targets = append(targets, s)
+		}
+		wss.formalMu.Unlock()
+		for _, s := range targets {
+			_ = s.send(&ret.ReplyPack{Sn: 0, RpcId: msg.RpcId, Data: msg.Data})
+		}
+		return len(targets) > 0
+	}
+	if msg.RecipientCharId < 0 {
 		return false
 	}
 	wss.formalMu.Lock()
@@ -151,7 +166,23 @@ func (wss *WebsocketServer) unregisterFormalConn(accountID identity.AccountID, c
 }
 
 // KickAccount closes any local formal connection (WS, TCP, or KCP) for accountID with connGen < newConnGen.
+// When accountID == 0, all local formal connections are closed (e.g., Ops maintenance kick-all).
 func (wss *WebsocketServer) KickAccount(accountID identity.AccountID, newConnGen int64) {
+	if accountID == 0 {
+		wss.formalMu.Lock()
+		all := make([]io.Closer, 0, len(wss.formalConns))
+		for id, cur := range wss.formalConns {
+			if cur != nil && cur.conn != nil {
+				all = append(all, cur.conn)
+			}
+			delete(wss.formalConns, id)
+		}
+		wss.formalMu.Unlock()
+		for _, c := range all {
+			_ = c.Close()
+		}
+		return
+	}
 	wss.formalMu.Lock()
 	cur := wss.formalConns[accountID]
 	var toClose io.Closer
@@ -235,7 +266,7 @@ func NewWebsocketServerWithOptions(path, host, port string, opts WSOptions) *Web
 	if statsInterval <= 0 {
 		statsInterval = 30 * time.Second
 	}
-	return &WebsocketServer{
+	srv := &WebsocketServer{
 		path:               path,
 		host:               host,
 		port:               port,
@@ -253,12 +284,13 @@ func NewWebsocketServerWithOptions(path, host, port string, opts WSOptions) *Web
 		statsLogInterval:   statsInterval,
 		serverID:           opts.ServerID,
 		handshakeTimeout:   timeout,
-		allowGuest:         opts.AllowGuest,
 		directMove:         opts.DirectMove,
 		localHandler:       opts.LocalHandler,
 		localAvatar:        opts.LocalAvatar,
 		sessions:           utils.NewRWMap[string, io.Closer](),
 	}
+	srv.allowGuest.Store(opts.AllowGuest)
+	return srv
 }
 
 // ConnectionStats returns the current active connection counts (total, ws, tcp, kcp).
@@ -338,7 +370,7 @@ func (wss *WebsocketServer) ServeKCP(ln *kcp.Listener) {
 	for {
 		sess, err := ln.AcceptKCP()
 		if err != nil {
-			if !errors.Is(err, net.ErrClosed) && wss.system() != nil {
+			if !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.ErrClosedPipe) && wss.system() != nil {
 				wss.Logger().Error("kcp server closed unexpectedly", "err", err)
 			}
 			return
@@ -467,16 +499,18 @@ func (wss *WebsocketServer) Started() {
 	wss.System().Subscribe(wss.Self(), &pbi.RegionBatch{})
 	wss.System().Subscribe(wss.Self(), &pbi.SessionKick{})
 	wss.System().Subscribe(wss.Self(), &pbi.DirectPush{})
+	wss.System().Subscribe(wss.Self(), &pbi.OpsRuntimeConfig{})
 	if _, err := wss.ScheduleRepeated(time.Second, time.Second, &pbi.AreaFlush{}); err != nil {
 		panic(err)
 	}
-	wss.Logger().Info("websocket server start success", "websocket.addr", ln.Addr(), "websocket.wsPath", wss.path, "tls", useTLS, "allowGuest", wss.allowGuest, "serverId", epRecord.ServerID)
+	wss.Logger().Info("websocket server start success", "websocket.addr", ln.Addr(), "websocket.wsPath", wss.path, "tls", useTLS, "allowGuest", wss.allowGuest.Load(), "serverId", epRecord.ServerID)
 }
 
 func (wss *WebsocketServer) PreStop() {
 	wss.System().Unsubscribe(wss.Self(), &pbi.RegionBatch{})
 	wss.System().Unsubscribe(wss.Self(), &pbi.SessionKick{})
 	wss.System().Unsubscribe(wss.Self(), &pbi.DirectPush{})
+	wss.System().Unsubscribe(wss.Self(), &pbi.OpsRuntimeConfig{})
 	wss.lnMu.Lock()
 	srv := wss.server
 	wss.server = nil
@@ -514,6 +548,15 @@ func (wss *WebsocketServer) Receive(ctx grain.Context) {
 		wss.KickAccount(identity.AccountID(msg.AccountId), msg.NewConnGen)
 	case *pbi.DirectPush:
 		wss.DeliverDirectPush(msg)
+	case *pbi.OpsRuntimeConfig:
+		if msg != nil && (msg.Target == "" || msg.Target == "all" || msg.Target == "gate") {
+			if msg.HasAllowGuest {
+				wss.allowGuest.Store(msg.AllowGuest)
+				if wss.system() != nil {
+					wss.Logger().Warn("ops runtime config updated gate allowGuest", "allowGuest", msg.AllowGuest)
+				}
+			}
+		}
 	default:
 
 	}
@@ -533,7 +576,7 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 
 	rawGuestKey := r.URL.Query().Get(constant.ParamToken)
 	if rawGuestKey != "" {
-		if !wss.allowGuest {
+		if !wss.allowGuest.Load() {
 			http.Error(w, "guest login disabled", http.StatusUnauthorized)
 			return
 		}

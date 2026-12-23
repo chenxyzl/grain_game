@@ -243,7 +243,14 @@ Gate 默认开启 `GRAIN_GATE_DIRECT_MOVE=true`。需要回退时设置 `GRAIN_G
 所有配置键均先在 `config/base.toml` 中声明（敏感凭据与私有拓扑在 `base.toml` 中保持空字符串 `""` 占位），再由 `dev.toml`/`release.toml` 覆盖非敏感差异、`secret.toml`/环境变量注入凭据。`GET /v1/servers` 仅公开区服元数据（不含地址）；客户端在 `POST /v1/tickets` 提交 `{"serverId":"...","transport":"ws|tcp|kcp"}` 获取唯一绑定的 `endpoint`。
 
 ```bash
+# 一键启动本地基础设施（etcd + MongoDB + Redis）
+docker compose -f deploy/dev-deps/compose.yaml up -d
+
+# 一键启动 9 类正式多协议服务（含 GM & Ops 控制台 http://127.0.0.1:8450/）
 bash tools/formal-world.sh
+
+# 一键端到端多协议验收（/v1/servers 零泄漏、WSS/TCP+TLS/KCP 跨区与后台健康检查）
+bash tools/formal-baseline.sh
 
 # Robot 分别测试三种接入协议（自动从 Auth 读取对应端点）
 go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport ws
@@ -251,8 +258,29 @@ go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -trans
 GRAIN_GATE_KCP_KEY=<your-kcp-key> go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport kcp
 ```
 
+### GM 管理后台与 Ops 运维后台参数与前端构建
+
+前端工程位于 `web/admin`（Vue 3 + TypeScript + Vite + Element Plus），打包输出至 `apps/admin/internal/ui/dist` 由 Go `embed` 静态托管：
+
 ```bash
-# 全仓库构建与竞态验证（含 WS/TCP+TLS/KCP 多协议、跨协议顶号、正式版邮件、全玩法 RPC 与 Redis 集成）
+# 重新构建 Vue 3 后台生产产物并编译 bin/admin
+make admin-ui && make admin
+
+# 或前端本地热重载开发（自动将 /api 代理到 127.0.0.1:8450）
+cd web/admin && npm run dev
+```
+
+| 配置项（`base.toml` `[admin]`） | 环境变量 | 说明 |
+|---|---|---|
+| `addr` (`127.0.0.1:8450`) | `GRAIN_ADMIN_ADDR` | Web 控制台与 API 监听地址 |
+| `authUrl` (`https://127.0.0.1:8443`) | `GRAIN_ADMIN_AUTH_URL` | Auth HTTPS 管理接口地址 |
+| `authCaCert` | `GRAIN_ADMIN_AUTH_CA_CERT` | 信任 Auth 自签/私有证书的 CA 路径 |
+| `gmToken`（`secret.toml` 注入） | `GRAIN_ADMIN_GM_TOKEN` | `/api/gm/*` 鉴权头 `X-GM-Token` |
+| `opsToken`（`secret.toml` 注入） | `GRAIN_ADMIN_OPS_TOKEN` | `/api/ops/*` 鉴权头 `X-Ops-Token` |
+| `metricsTargets` | `GRAIN_ADMIN_METRICS_TARGETS` | 逗号分隔的节点 `/metrics` 地址供运维面板聚合 |
+
+```bash
+# 全仓库构建与竞态验证（含 GM/Ops 控制台、WS/TCP+TLS/KCP 多协议、跨协议顶号、正式版邮件、配置基线校验与 Redis 集成）
 go build ./apps/...
 GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...
 ```

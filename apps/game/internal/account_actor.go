@@ -313,7 +313,21 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		defer cancel()
 		spawner := &grainWorldSpawner{actor: a}
 		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.services.online)
-		ctx.Reply(svc.HandleAccountRPC(reqCtx, msg))
+		rep := svc.HandleAccountRPC(reqCtx, msg)
+		if a.services.gameplay != nil && rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
+			switch ret.Rpc_Id(msg.GetReq().GetRpcId()) {
+			case ret.Rpc_CreateCharacter:
+				var out ret.CreateCharacter_Reply
+				if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Character != nil {
+					a.services.gameplay.Runtime(identity.CharacterID(out.Character.CharacterId), out.Character.Name)
+				}
+			case ret.Rpc_SelectCharacter:
+				if rep.BoundCharacterId > 0 {
+					a.services.gameplay.Runtime(identity.CharacterID(rep.BoundCharacterId), "")
+				}
+			}
+		}
+		ctx.Reply(rep)
 	case *pbi.SessionDisconnect:
 		if a.services.online != nil {
 			a.services.online.OnDisconnect(identity.AccountID(msg.AccountId), identity.CharacterID(msg.CharacterId), msg.ConnGen)

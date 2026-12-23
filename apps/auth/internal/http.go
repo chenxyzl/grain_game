@@ -65,10 +65,13 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/session", h.handleSession)
 	mux.HandleFunc("POST /v1/tickets", h.handleIssueTicket)
 	mux.HandleFunc("POST /v1/internal/tickets/consume", h.requireInternal(h.handleConsumeTicket))
+	mux.HandleFunc("GET /v1/admin/accounts", h.requireAdmin(h.handleAdminLookupAccount))
+	mux.HandleFunc("GET /v1/admin/accounts/{id}", h.requireAdmin(h.handleAdminGetAccount))
 	mux.HandleFunc("POST /v1/admin/accounts/{id}/ban", h.requireAdmin(h.handleAdminBan))
 	mux.HandleFunc("POST /v1/admin/accounts/{id}/unban", h.requireAdmin(h.handleAdminUnban))
 	mux.HandleFunc("POST /v1/admin/accounts/{id}/revoke", h.requireAdmin(h.handleAdminRevokeAccount))
 	mux.HandleFunc("POST /v1/admin/sessions/{sessionId}/revoke", h.requireAdmin(h.handleAdminRevokeSession))
+	mux.HandleFunc("POST /v1/admin/servers/{id}/state", h.requireAdmin(h.handleAdminServerState))
 	return h.rejectSensitiveQuery(mux)
 }
 
@@ -252,6 +255,59 @@ func (h *HTTPServer) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (h *HTTPServer) handleAdminLookupAccount(w http.ResponseWriter, r *http.Request) {
+	username := strings.TrimSpace(r.URL.Query().Get("username"))
+	if username == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "username query parameter required")
+		return
+	}
+	summary, err := h.svc.GetAccountSummaryByUsername(r.Context(), username)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+func (h *HTTPServer) handleAdminGetAccount(w http.ResponseWriter, r *http.Request) {
+	id, err := ParseAccountID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_account_id", "invalid account ID")
+		return
+	}
+	summary, err := h.svc.GetAccountSummaryByID(r.Context(), id)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, summary)
+}
+
+func (h *HTTPServer) handleAdminServerState(w http.ResponseWriter, r *http.Request) {
+	serverID := strings.TrimSpace(r.PathValue("id"))
+	if serverID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_server_id", "server ID required")
+		return
+	}
+	var req struct {
+		Status string `json:"status"`
+		Notice string `json:"notice"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON request")
+		return
+	}
+	if err := h.svc.SetServerState(serverID, req.Status, req.Notice); err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"serverId": serverID,
+		"status":   req.Status,
+		"notice":   req.Notice,
+	})
+}
+
 func (h *HTTPServer) handleAdminBan(w http.ResponseWriter, r *http.Request) {
 	id, err := ParseAccountID(r.PathValue("id"))
 	if err != nil {
@@ -354,6 +410,10 @@ func (h *HTTPServer) writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_transport", "transport must be ws, tcp, or kcp")
 	case errors.Is(err, ErrTransportUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "gate_unavailable", "no gate endpoint available for server")
+	case errors.Is(err, ErrServerMaintenance):
+		writeError(w, http.StatusServiceUnavailable, "server_maintenance", "server is under maintenance")
+	case errors.Is(err, ErrInvalidServerState):
+		writeError(w, http.StatusBadRequest, "invalid_server_state", "status must be online, busy, or maintenance")
 	case errors.Is(err, ErrServerNotFound):
 		writeError(w, http.StatusBadRequest, "server_not_found", "unknown target server")
 	case errors.Is(err, ErrAccountNotFound):

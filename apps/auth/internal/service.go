@@ -4,11 +4,35 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"grain_game/apps/shared/identity"
 )
+
+var (
+	ErrServerMaintenance = errors.New("server is under maintenance")
+	ErrInvalidServerState = errors.New("invalid server status")
+)
+
+// ServerStateOverride stores operator-controlled runtime status and maintenance notice for a serverId.
+type ServerStateOverride struct {
+	Status string `json:"status"` // "online" | "busy" | "maintenance"
+	Notice string `json:"notice,omitempty"`
+}
+
+// AccountSummary is a sanitized admin view of an account (never exposes password hash or tokens).
+type AccountSummary struct {
+	AccountID    identity.AccountID `json:"accountId"`
+	Username     string             `json:"username"`
+	Banned       bool               `json:"banned"`
+	BanReason    string             `json:"banReason,omitempty"`
+	BanUntil     *time.Time         `json:"banUntil,omitempty"`
+	TokenVersion int64              `json:"tokenVersion"`
+	CreatedAt    time.Time          `json:"createdAt"`
+}
 
 // ServiceOptions configures Auth security, Gate directory discovery, and rate-limiting policies.
 type ServiceOptions struct {
@@ -65,6 +89,7 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 type ServerEntry struct {
 	ServerID   string   `json:"serverId"`
 	Status     string   `json:"status"`
+	Notice     string   `json:"notice,omitempty"`
 	Transports []string `json:"transports,omitempty"`
 }
 
@@ -111,21 +136,24 @@ func (e RateLimitError) Unwrap() error { return ErrRateLimited }
 
 // Service implements Auth account lifecycle, login, ban, session revocation, and ticket issuance/consumption.
 type Service struct {
-	store   Store
-	limiter RateLimiter
-	tickets TicketStore
-	opts    ServiceOptions
-	logger  *slog.Logger
+	store        Store
+	limiter      RateLimiter
+	tickets      TicketStore
+	opts         ServiceOptions
+	logger       *slog.Logger
+	stateMu      sync.RWMutex
+	serverStates map[string]ServerStateOverride
 }
 
 func NewService(store Store, limiter RateLimiter, opts ServiceOptions) *Service {
 	o := opts.withDefaults()
 	return &Service{
-		store:   store,
-		limiter: limiter,
-		tickets: o.Tickets,
-		opts:    o,
-		logger:  o.Logger,
+		store:        store,
+		limiter:      limiter,
+		tickets:      o.Tickets,
+		opts:         o,
+		logger:       o.Logger,
+		serverStates: make(map[string]ServerStateOverride),
 	}
 }
 
@@ -142,13 +170,61 @@ func (s *Service) Health(ctx context.Context) error {
 	return nil
 }
 
+// SetServerState updates a server's operational status ("online", "busy", "maintenance") and notice.
+func (s *Service) SetServerState(serverID, status, notice string) error {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return ErrServerNotFound
+	}
+	st := strings.ToLower(strings.TrimSpace(status))
+	if st == "" {
+		st = "online"
+	}
+	switch st {
+	case "online", "busy", "maintenance":
+	default:
+		return ErrInvalidServerState
+	}
+	s.stateMu.Lock()
+	s.serverStates[serverID] = ServerStateOverride{Status: st, Notice: strings.TrimSpace(notice)}
+	s.stateMu.Unlock()
+	s.logger.Warn("auth server state updated", "server_id", serverID, "status", st)
+	return nil
+}
+
+// GetServerState returns the current operational override (if any) for serverID.
+func (s *Service) GetServerState(serverID string) (ServerStateOverride, bool) {
+	s.stateMu.RLock()
+	defer s.stateMu.RUnlock()
+	st, ok := s.serverStates[serverID]
+	return st, ok
+}
+
 // ListServers returns public metadata for available servers sorted by serverId (never exposing Gate addresses).
 func (s *Service) ListServers(ctx context.Context) []ServerEntry {
-	if s.opts.Directory == nil {
-		return []ServerEntry{}
+	var out []ServerEntry
+	if s.opts.Directory != nil {
+		if list, err := s.opts.Directory.ListServers(ctx); err == nil {
+			out = list
+		}
 	}
-	out, err := s.opts.Directory.ListServers(ctx)
-	if err != nil {
+	s.stateMu.RLock()
+	seen := make(map[string]bool, len(out))
+	for i := range out {
+		seen[out[i].ServerID] = true
+		if ov, ok := s.serverStates[out[i].ServerID]; ok {
+			out[i].Status = ov.Status
+			out[i].Notice = ov.Notice
+		}
+	}
+	for id, ov := range s.serverStates {
+		if !seen[id] {
+			out = append(out, ServerEntry{ServerID: id, Status: ov.Status, Notice: ov.Notice})
+		}
+	}
+	s.stateMu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ServerID < out[j].ServerID })
+	if out == nil {
 		return []ServerEntry{}
 	}
 	return out
@@ -160,6 +236,9 @@ func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID, re
 	serverID = strings.TrimSpace(serverID)
 	if serverID == "" {
 		return nil, ErrServerNotFound
+	}
+	if ov, ok := s.GetServerState(serverID); ok && ov.Status == "maintenance" {
+		return nil, ErrServerMaintenance
 	}
 	chosenTransport, err := NormalizeTransport(requestedTransport)
 	if err != nil {
@@ -483,4 +562,41 @@ func (s *Service) RevokeSession(ctx context.Context, sessionID identity.SessionI
 	}
 	s.logger.Warn("auth session revoked", "session_id", string(sessionID))
 	return nil
+}
+
+func toAccountSummary(acc *Account, now time.Time) *AccountSummary {
+	if acc == nil {
+		return nil
+	}
+	return &AccountSummary{
+		AccountID:    acc.ID,
+		Username:     acc.Username,
+		Banned:       acc.IsBanned(now),
+		BanReason:    acc.BanReason,
+		BanUntil:     acc.BanUntil,
+		TokenVersion: acc.TokenVersion,
+		CreatedAt:    acc.CreatedAt,
+	}
+}
+
+// GetAccountSummaryByID returns sanitized account metadata for GM/Ops lookup.
+func (s *Service) GetAccountSummaryByID(ctx context.Context, id identity.AccountID) (*AccountSummary, error) {
+	acc, err := s.store.GetAccountByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return toAccountSummary(acc, s.opts.Now()), nil
+}
+
+// GetAccountSummaryByUsername returns sanitized account metadata by case-insensitive username.
+func (s *Service) GetAccountSummaryByUsername(ctx context.Context, username string) (*AccountSummary, error) {
+	lower, _, err := normalizeUsername(username)
+	if err != nil {
+		return nil, ErrAccountNotFound
+	}
+	acc, err := s.store.GetAccountByUsername(ctx, lower)
+	if err != nil {
+		return nil, err
+	}
+	return toAccountSummary(acc, s.opts.Now()), nil
 }

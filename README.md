@@ -1,12 +1,35 @@
 # grain_game
 
-基于 Go 1.27 和 Grain v1.3.1 的多人开放世界服务端示例。Auth 提供 HTTPS 账号认证、一次性入服票据与多协议端点下发，Gate 通过统一帧协议同时承载 WebSocket/WSS（Web）、TCP+TLS（PC）与 KCP/UDP+AES-256（移动端）接入、首帧认证与视野订阅，Game 承载角色、邮件、背包、任务、成长与赛季榜，World 承载 Avatar、NPC、战斗、子弹与分区，Housing 承载开放世界地块与跨区庄园，另含 Social、Match、Trade 领域服务及 Godot 4 3D 客户端。默认开发配置仍保留游客快速体验，正式配置（`config/release.toml`）已关闭游客入口。
-
-## 运行 3D 小世界
-
-准备好下方依赖与配置后，在 WSL 运行 `bash tools/small-world.sh`。看到 Ready 后用 Godot 4 导入 [client/project.godot](client/project.godot)，按 F5。脚本已启动双 World、Game 和 Gate，无需重复执行后面的单 World 示例。
+基于 Go 1.27、Grain v1.3.1 与 Godot 4 的多人无缝开放世界 MMORPG 完整示例：
+- **Auth**：HTTPS 账号注册/登录、限流、封禁与维护模式，一次性入服票据按协议绑定，支持 `etcd`（默认随机选 Gate）与 `static`（SLB/固定域名）双模式发现；`/v1/servers` 零地址暴露。
+- **Gate**：单进程统一帧层同时承载 **WebSocket/WSS（Web）**、**TCP+TLS（PC）** 与 **KCP/UDP+AES-256（移动端）**，支持首帧票据认证、跨协议即时顶号、DirectPush 实时推送（新邮件/聊天/系统公告）与分协议连接数定时日志。
+- **Game / World / Housing / Social / Match / Trade**：正式版邮件系统（MongoDB、附件原子领取、玩家转账退款、全服广播）、角色生命周期与软注销、背包/装备/战斗/任务/坐骑/赛季榜、双 World 东西区跨界迁移与静态碰撞、开放世界家园、跨 Gate 聊天/好友/组队/公会、副本匹配与交易拍卖行。
+- **Admin（GM 游戏管理后台 + Ops 游戏运维后台）**：基于 **Vue 3 + TypeScript + Vite + Element Plus**（源码位于 [web/admin](web/admin)，打包后通过 `go:embed` 嵌入单二进制 `bin/admin`）与角色隔离 API（`X-GM-Token` / `X-Ops-Token`）及操作审计日志，覆盖账号锁定/解锁/踢下线、角色注销、道具发放/回收、金币调整、定向/全服邮件、集群拓扑与多协议 Gate 总览、区服维护开关、全服广播/维护清人与热区/游客开关动态调控。
+- **Godot 4 3D 客户端**：正式登录/选服/选角、PC TCP+TLS / Web WSS 切换、左下角实时聊天框（`Enter`）、邮箱收发与寄金币（`M`）、背包/装备（`I`）、战斗/任务/坐骑/家园与 F3 调试层。
 
 ![Godot 联机演示](docs/images/frontier.png)
+
+## 快速启动正式多协议完整集群（推荐）
+
+1. 启动本地基础设施（etcd、MongoDB、Redis），可使用随库提供的一键 Compose：
+   ```bash
+   docker compose -f deploy/dev-deps/compose.yaml up -d
+   ```
+2. 初始化本地私有配置（首次运行）：
+   ```bash
+   cp config/secret.example.toml config/secret.toml && chmod 600 config/secret.toml
+   # 填写本地 MongoDB (mongodb://127.0.0.1:27017) 与 Redis (127.0.0.1:6379)
+   ```
+3. 一键构建并启动全部 9 类服务（Auth + Gate WSS/TCP/KCP + Game + 东西 World + Housing/Social/Match/Trade + GM/Ops 控制台）：
+   ```bash
+   bash tools/formal-world.sh
+   ```
+4. 体验与验收：
+   - **打开 GM & Ops 后台**：浏览器访问 `http://127.0.0.1:8450/`
+   - **一键多协议端到端验收**：`bash tools/formal-baseline.sh`
+   - **Godot 4 PC 客户端（TCP+TLS）**：导入 [client/project.godot](client/project.godot) 并传入 `-- --auth=https://127.0.0.1:8443 --transport=tcp --insecure-tls`
+
+> 如需本地免登录游客快速联调，仍可使用 `bash tools/small-world.sh` + `bash tools/baseline.sh`。
 
 ## 文档导航
 
@@ -14,35 +37,14 @@
 |---|---|
 | 新 AI 接手项目、定位代码及复现验证 | [开发交接](docs/handoff.md) |
 | 按优先级实施、验收与追踪进度 | [实施清单](docs/roadmap.md) |
-| 规划登录授权、角色归属与 Home 拆分 | [Auth、Game、World 与 Housing 设计](docs/server-design.md) |
-| 操作 3D 客户端、验证跨区 | [Godot 客户端](docs/client.md) |
-| 理解进程、模块、功能和调用链 | [架构与实现](docs/architecture.md) |
+| 理解进程、模块、GM/Ops 后台、多协议与调用链 | [架构与实现](docs/architecture.md) |
+| 规划登录授权、角色归属与服务拆分 | [Auth、Game、World 与 Housing 设计](docs/server-design.md) |
+| 面向万级/十万级 CCU 的前沿演进蓝图 | [前沿无缝大世界演进规划](docs/future-architecture.md) |
+| 操作 3D 客户端（聊天/邮箱/背包/TCP+TLS） | [Godot 客户端](docs/client.md) |
 | 理解空间索引、模拟、热点、迁移和协议 | [开放世界](docs/world.md) |
-| 部署双 World、监控、压测和排障 | [运行与验证手册](docs/operations.md) |
-| 修改代码时维护文档 | [协作约定](AGENTS.md) |
+| 部署、配置分层、监控、压测与排障 | [运行与验证手册](docs/operations.md) |
+| 修改代码与配置分层协作规则 | [协作约定](AGENTS.md) |
 
-从仓库根目录运行下方命令。先准备 Go 1.27、etcd、MongoDB 和 Redis。生成代码已提交，普通构建不需要 protoc。默认只在本机使用游客凭据，尚未接入正式账号系统。
+## 配置分层原则
 
-## 本地数据库配置
-
-首次配置时，若 config/secret.toml 不存在，将 config/secret.example.toml 复制为 config/secret.toml，并执行 `chmod 600 config/secret.toml`。填写连接参数，密码单独填写。启动时依次传入 `-c config/base.toml -c config/dev.toml -c config/secret.toml`。
-
-环境变量 GRAIN_MONGO_URI、GRAIN_MONGO_USERNAME、GRAIN_MONGO_PASSWORD、GRAIN_REDIS_ADDR、GRAIN_REDIS_USERNAME、GRAIN_REDIS_PASSWORD 优先于文件，空值也会覆盖。加载成功后通过 `config.Mongo()` 和 `config.Redis()` 获取参数，避免记录返回值。
-
-模型开发参见 [gsgen 持久化](docs/architecture.md#gsgen-持久化)与 [make model 验证](docs/operations.md#gsgen-模型生成及验证)。
-
-## 游客签到和排行榜
-
-启动本地 etcd（127.0.0.1:2379），按上文配置 MongoDB 和 Redis。依次在四个终端从仓库根目录执行，等待就绪检查返回 HTTP 204 后运行 Robot。
-
-```sh
-go run ./apps/world/cmd -c config/base.toml -c config/dev.toml
-go run ./apps/game/cmd -c config/base.toml -c config/dev.toml -c config/secret.toml
-go run ./apps/gate/cmd -c config/base.toml -c config/dev.toml
-curl -fsS http://127.0.0.1:8080/readyz
-go run ./apps/robot
-```
-
-Gate 默认监听 127.0.0.1:8080，可设置 GRAIN_GATE_PORT 并给 Robot 传入 `-url ws://127.0.0.1:8080/ws`。游客模式仅用于本地演示。Robot 默认每次创建新游客，可在同一终端执行一次 `export GRAIN_ROBOT_KEY=$(openssl rand -hex 32)` 后重复运行以复用身份。请勿公开游客密钥。
-
-Robot 会写入真实数据。MongoDB 使用 app 同名数据库的 player 集合，按 UTC 日期原子累计签到天数。Redis 使用 app:rank 前缀，基于 chenxyzl/rank v1.0.0 展示前十名。榜单写入失败时返回 rank_pending，重新签到会用累计天数重新同步。当前没有后台补偿任务。
+所有配置键均先在 [config/base.toml](config/base.toml) 声明（敏感凭据与私有拓扑保持 `""` 空值占位），非敏感环境差异在 [config/dev.toml](config/dev.toml) 与 [config/release.toml](config/release.toml) 分别覆盖，真实凭据与私有连接串仅通过未入库的 `config/secret.toml`（参照 [config/secret.example.toml](config/secret.example.toml)）或环境变量注入。模型开发参见 [gsgen 持久化](docs/architecture.md#gsgen-持久化)。

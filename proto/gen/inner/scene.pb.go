@@ -1958,6 +1958,236 @@ func (*LeaseWake) Descriptor() ([]byte, []int) {
 	return file_inner_scene_proto_rawDescGZIP(), []int{26}
 }
 
+// AdminCommand / AdminReply carry GM & Ops management commands over Grain RPC to Game.
+type AdminCommand struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Action        string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Operator      string                 `protobuf:"bytes,2,opt,name=operator,proto3" json:"operator,omitempty"`
+	RequestId     string                 `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminCommand) Reset() {
+	*x = AdminCommand{}
+	mi := &file_inner_scene_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminCommand) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminCommand) ProtoMessage() {}
+
+func (x *AdminCommand) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminCommand.ProtoReflect.Descriptor instead.
+func (*AdminCommand) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *AdminCommand) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *AdminCommand) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+func (x *AdminCommand) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *AdminCommand) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+type AdminReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          int32                  `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminReply) Reset() {
+	*x = AdminReply{}
+	mi := &file_inner_scene_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminReply) ProtoMessage() {}
+
+func (x *AdminReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminReply.ProtoReflect.Descriptor instead.
+func (*AdminReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *AdminReply) GetCode() int32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *AdminReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *AdminReply) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+// OpsRuntimeConfig broadcasts live operational parameter updates to Gate and World nodes.
+type OpsRuntimeConfig struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Target          string                 `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"` // "gate" | "world" | "all"
+	HasAllowGuest   bool                   `protobuf:"varint,2,opt,name=has_allow_guest,json=hasAllowGuest,proto3" json:"has_allow_guest,omitempty"`
+	AllowGuest      bool                   `protobuf:"varint,3,opt,name=allow_guest,json=allowGuest,proto3" json:"allow_guest,omitempty"`
+	HasCellCap      bool                   `protobuf:"varint,4,opt,name=has_cell_cap,json=hasCellCap,proto3" json:"has_cell_cap,omitempty"`
+	CellCap         int32                  `protobuf:"varint,5,opt,name=cell_cap,json=cellCap,proto3" json:"cell_cap,omitempty"`
+	HasSafeCap      bool                   `protobuf:"varint,6,opt,name=has_safe_cap,json=hasSafeCap,proto3" json:"has_safe_cap,omitempty"`
+	SafeCap         int32                  `protobuf:"varint,7,opt,name=safe_cap,json=safeCap,proto3" json:"safe_cap,omitempty"`
+	BroadcastNotice string                 `protobuf:"bytes,8,opt,name=broadcast_notice,json=broadcastNotice,proto3" json:"broadcast_notice,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *OpsRuntimeConfig) Reset() {
+	*x = OpsRuntimeConfig{}
+	mi := &file_inner_scene_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpsRuntimeConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpsRuntimeConfig) ProtoMessage() {}
+
+func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpsRuntimeConfig.ProtoReflect.Descriptor instead.
+func (*OpsRuntimeConfig) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *OpsRuntimeConfig) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *OpsRuntimeConfig) GetHasAllowGuest() bool {
+	if x != nil {
+		return x.HasAllowGuest
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetAllowGuest() bool {
+	if x != nil {
+		return x.AllowGuest
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetHasCellCap() bool {
+	if x != nil {
+		return x.HasCellCap
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetCellCap() int32 {
+	if x != nil {
+		return x.CellCap
+	}
+	return 0
+}
+
+func (x *OpsRuntimeConfig) GetHasSafeCap() bool {
+	if x != nil {
+		return x.HasSafeCap
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetSafeCap() int32 {
+	if x != nil {
+		return x.SafeCap
+	}
+	return 0
+}
+
+func (x *OpsRuntimeConfig) GetBroadcastNotice() string {
+	if x != nil {
+		return x.BroadcastNotice
+	}
+	return ""
+}
+
 var File_inner_scene_proto protoreflect.FileDescriptor
 
 const file_inner_scene_proto_rawDesc = "" +
@@ -2135,7 +2365,30 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\astarted\x18\x03 \x01(\x03R\astarted\x12!\n" +
 	"\fbase_version\x18\x04 \x01(\x04R\vbaseVersion\x12(\n" +
 	"\x05delta\x18\x05 \x01(\v2\x12.inner.RegionDeltaR\x05delta\"\v\n" +
-	"\tLeaseWakeB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\tLeaseWake\"{\n" +
+	"\fAdminCommand\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
+	"\boperator\x18\x02 \x01(\tR\boperator\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\x12\x18\n" +
+	"\apayload\x18\x04 \x01(\fR\apayload\"L\n" +
+	"\n" +
+	"AdminReply\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"\x98\x02\n" +
+	"\x10OpsRuntimeConfig\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12&\n" +
+	"\x0fhas_allow_guest\x18\x02 \x01(\bR\rhasAllowGuest\x12\x1f\n" +
+	"\vallow_guest\x18\x03 \x01(\bR\n" +
+	"allowGuest\x12 \n" +
+	"\fhas_cell_cap\x18\x04 \x01(\bR\n" +
+	"hasCellCap\x12\x19\n" +
+	"\bcell_cap\x18\x05 \x01(\x05R\acellCap\x12 \n" +
+	"\fhas_safe_cap\x18\x06 \x01(\bR\n" +
+	"hasSafeCap\x12\x19\n" +
+	"\bsafe_cap\x18\a \x01(\x05R\asafeCap\x12)\n" +
+	"\x10broadcast_notice\x18\b \x01(\tR\x0fbroadcastNoticeB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_scene_proto_rawDescOnce sync.Once
@@ -2150,7 +2403,7 @@ func file_inner_scene_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_scene_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_inner_scene_proto_goTypes = []any{
 	(RegionOp_Phase)(0),       // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),         // 1: inner.SceneMove
@@ -2180,17 +2433,20 @@ var file_inner_scene_proto_goTypes = []any{
 	(*AreaFlush)(nil),         // 25: inner.AreaFlush
 	(*RegionBatch)(nil),       // 26: inner.RegionBatch
 	(*LeaseWake)(nil),         // 27: inner.LeaseWake
-	(*ret.Move_Request)(nil),  // 28: ret.Move.Request
-	(*ret.ReqPack)(nil),       // 29: ret.ReqPack
-	(*ret.ReplyPack)(nil),     // 30: ret.ReplyPack
-	(*ret.Move_Reply)(nil),    // 31: ret.Move.Reply
+	(*AdminCommand)(nil),      // 28: inner.AdminCommand
+	(*AdminReply)(nil),        // 29: inner.AdminReply
+	(*OpsRuntimeConfig)(nil),  // 30: inner.OpsRuntimeConfig
+	(*ret.Move_Request)(nil),  // 31: ret.Move.Request
+	(*ret.ReqPack)(nil),       // 32: ret.ReqPack
+	(*ret.ReplyPack)(nil),     // 33: ret.ReplyPack
+	(*ret.Move_Reply)(nil),    // 34: ret.Move.Reply
 }
 var file_inner_scene_proto_depIdxs = []int32{
-	28, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	29, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
-	30, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
-	29, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
-	29, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
+	31, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	32, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
+	33, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
+	32, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
+	32, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
 	0,  // 5: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	13, // 6: inner.RegionOp.body:type_name -> inner.SpatialBody
 	17, // 7: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -2198,7 +2454,7 @@ var file_inner_scene_proto_depIdxs = []int32{
 	20, // 9: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	13, // 10: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	17, // 11: inner.RegionView.closed:type_name -> inner.SpatialZone
-	31, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
+	34, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
 	21, // 13: inner.RegionView.delta:type_name -> inner.RegionDelta
 	20, // 14: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	13, // 15: inner.RegionDelta.changed:type_name -> inner.SpatialBody
@@ -2222,7 +2478,7 @@ func file_inner_scene_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_scene_proto_rawDesc), len(file_inner_scene_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   27,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

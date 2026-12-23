@@ -26,7 +26,8 @@ go test -race ./apps/...
 | 玩家数据 | [Player](../apps/game/internal/player_impl.go)、[游客](../apps/game/internal/guest.go)、[角色](../apps/game/internal/character.go) | Game 连接玩家库。player 与 character 隔离，禁止凭 UID 认领。正式角色仅有内部存储接口 |
 | 模型存储 | [模型](../apps/game/internal/player_model)、[增量写入](../apps/shared/mongo_helper/dirty.go) | 修改源模型后 make model。读取后清脏，成功保存后清脏。条件冲突重新读取，防止覆盖并发更新 |
 | 移动与同步 | [World 启动](../apps/world/cmd/main.go)、[场景](../apps/world/internal/scene)、[世界设计](world.md) | Gate → Player → Avatar → Region。变更批次发往 Gate。当前 Home 已拆除，历史性能数据需区分部署拓扑 |
-| 协议与客户端 | [协议源](../proto/file)、[网络](../client/network.gd)、[编码](../client/wire.gd)、[Robot](../apps/robot) | 先改协议源并重新生成 Go 文件。Godot 手写协议子集也要同步，检查大整数 ID 和有符号坐标 |
+| 协议与客户端 | [协议源](../proto/file)、[网络](../client/network.gd)、[编码](../client/wire.gd)、[Robot](../apps/robot) | 先改协议源并重新生成 Go 文件。Godot 支持正式登录、TCP+TLS/WSS 切换、聊天框（`Enter`）、背包/装备（`I`）与收发邮件（`M`） |
+| 管理与运维后台 | [Admin 入口](../apps/admin/cmd/main.go)、[控制台 API](../apps/admin/internal/server.go)、[Vue 3 前端](../web/admin)、[Game 管理 Actor](../apps/game/internal/admin_actor.go) | Vue 3 + Element Plus SPA 经 `go:embed` 内嵌，`X-GM-Token` 管账号/角色注销/道具/金币/邮件，`X-Ops-Token` 管集群总览/区服维护/广播清人/运行时参数热调与审计日志 |
 
 ## 本轮之后的工作
 

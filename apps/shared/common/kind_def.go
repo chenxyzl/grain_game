@@ -13,6 +13,7 @@ const (
 	SocialKind   = "social"
 	MatchKind    = "match"
 	TradeKind    = "trade"
+	AdminKind    = "game_admin"
 
 	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
 	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).

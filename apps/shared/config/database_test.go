@@ -22,6 +22,9 @@ func TestDatabaseConfig(t *testing.T) {
 		"GRAIN_GATE_TLS_CERT", "GRAIN_GATE_TLS_KEY", "GRAIN_GATE_SERVER_ID",
 		"GRAIN_AUTH_URL", "GRAIN_AUTH_CA_CERT", "GRAIN_GATE_ALLOW_GUEST", "GRAIN_GATE_DIRECT_MOVE",
 		"GRAIN_GATE_HANDSHAKE_TIMEOUT", "GRAIN_GATE_LEASE_INTERVAL", "GRAIN_GATE_STATS_INTERVAL",
+		"GRAIN_ADMIN_ADDR", "GRAIN_ADMIN_AUTH_URL", "GRAIN_ADMIN_AUTH_CA_CERT",
+		"GRAIN_ADMIN_TLS_CERT", "GRAIN_ADMIN_TLS_KEY", "GRAIN_ADMIN_GM_TOKEN", "GRAIN_ADMIN_OPS_TOKEN",
+		"GRAIN_ADMIN_METRICS_TARGETS",
 	} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
@@ -32,6 +35,8 @@ func TestDatabaseConfig(t *testing.T) {
 	t.Setenv("GRAIN_AUTH_ADMIN_TOKEN", "env-admin-secret")
 	t.Setenv("GRAIN_AUTH_GATE_SOURCE", "static")
 	t.Setenv("GRAIN_GATE_KCP_KEY", "env-kcp-secret")
+	t.Setenv("GRAIN_ADMIN_GM_TOKEN", "env-gm-secret")
+	t.Setenv("GRAIN_ADMIN_OPS_TOKEN", "env-ops-secret")
 	path := t.TempDir() + "/secret.toml"
 	write := func(data string) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -77,6 +82,9 @@ internalToken="file-internal-secret"`)
 	}
 	if strings.Contains(gateCfg.String(), "secret") {
 		t.Fatal("gate secrets leaked in String()")
+	}
+	if Admin().GMToken != "env-gm-secret" || Admin().OpsToken != "env-ops-secret" || strings.Contains(Admin().String(), "secret") {
+		t.Fatalf("admin token redaction or env override failed: %+v", Admin().String())
 	}
 
 	// Verify base + dev defaults and base + release overrides without env overrides.
@@ -164,6 +172,7 @@ func TestAllConfigFilesAreSubsetOfBaseTomlAndContainNoSecrets(t *testing.T) {
 		"redis.addr", "redis.password",
 		"auth.tlscert", "auth.tlskey", "auth.admintoken", "auth.internaltoken",
 		"gate.tlscert", "gate.tlskey", "gate.kcpkey",
+		"admin.tlscert", "admin.tlskey", "admin.gmtoken", "admin.opstoken",
 	}
 	for _, k := range sensitive {
 		if _, ok := baseKeys[k]; !ok {

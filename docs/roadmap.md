@@ -74,6 +74,29 @@
 | D05 | 已完成 | B10 | 从签到榜扩展赛季排行，验证重复上报、赛季切换和奖励幂等 |
 | D06 | 待验证 | C05、C07 | 发布前演练监控告警、滚动升级、数据备份恢复与版本回退。记录兼容范围、实测恢复时间和未解决风险 |
 
+## P3.5 Demo 体验收口与管理/运维后台
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| G01 | 已完成 | A10、D02 | 补齐 Demo 开箱体验：创角自动新手欢迎邮件、`deploy/dev-deps/compose.yaml` 一键三件套、`tools/formal-baseline.sh` 正式多协议一键验收、`.github/workflows/ci.yml` 与 README 刷新 |
+| G02 | 已完成 | G01 | Godot 4 客户端补全左下角实时聊天框（`Enter`）、邮箱写信寄金币表单、背包/装备状态面板（`I`）与底部常驻快捷键提示条 |
+| G03 | 已完成 | A07、A09 | 扩展 Auth 管理查询与区服维护开关（维护中拒绝玩家签票），扩展 `Character` 模型支持角色软注销（`deleted`）与金币持久化并经 `make model` 重新生成 |
+| G04 | 已完成 | G03 | 实现游戏管理后台（GM Console，Web UI + API + 审计日志）：账号查询/锁定/解锁/踢下线、角色查询与注销、发放/回收道具与金币、定向/全服发送与管理邮件 |
+| G05 | 已完成 | G03 | 实现游戏运维后台（Ops Console，Web UI + API + 审计日志）：etcd 集群节点与多协议 Gate 总览、区服状态/维护公告、全服广播与优雅踢人、热点限入/游客开关动态调控与指标面板 |
+
+## P4 前沿无缝大世界演进规划
+
+详细架构设计见 [前沿无缝大世界演进规划](future-architecture.md)。
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| E01 | 待做 | C04 | 幽灵镜像（Ghost Entity）与滞回带无锁跨界，消除边界横跳与热路径分布式锁 |
+| E02 | 待做 | E01、C07 | 动态网格切分（Dynamic Server Meshing）与主城动态位面（Layering） |
+| E03 | 待做 | A14 | Gate 按活跃 Region 订阅裁剪、三级 LOD 频率、单连接带宽预算与位压缩快照 |
+| E04 | 待做 | B07、B08 | 服务端固定 Tick 500ms 延迟补偿、GAS 数据驱动技能/Tag 状态机与 Recast/Detour 3D NavMesh |
+| E05 | 待做 | D04 | Region 内部 SoA/ECS 紧凑内存布局、跨服经济 Outbox/Ledger 事务账本与不停服配表热更 |
+| E06 | 待做 | E03 | KCP 基于会话 ID 的 Wi-Fi/5G 无感连接迁移、OpenTelemetry 全链路追踪与反作弊行为风控 |
+
 ## 实施履历
 
 每次更新追加一行，同一编号可多次记录。证据可链接到对应手册的具体章节，不记录凭据。
@@ -118,4 +141,5 @@
 | 2026-12-22 | D05 已完成 | 新增 [SeasonRankService](../apps/game/internal/season_rank.go) 扩展赛季排行与奖励 | `go test -race -v ./apps/game/internal -run TestD05` 通过（重复上报去重、赛季冻结切换、8 并发领奖仅一次发奖） | Redis 历史赛季归档脚本按需补充 |
 | 2026-12-22 | D06 待验证 | 新增 [Prometheus 告警规则](../deploy/monitoring/alerts.yml)、更新 `prometheus.yml` 与 [发布前演练手册](operations.md#d06-发布前演练监控告警滚动升级与备份恢复) | 全仓库 `go build ./apps/...` 与 `go test -race ./...` 验证通过 | 真实集群滚动升级、备份恢复实测 RTO 与 Grafana 告警联调需待 C05/C07 真机环境执行 |
 | 2026-12-23 | 全链路接线与正式版邮件 已完成 | [正式版邮件系统与全链路服务接线](architecture.md#正式版邮件系统与全链路服务接线)、[formal-world.sh](../tools/formal-world.sh)，补齐 `mail/gameplay/services.proto`、`GameplayHub`、`CharacterCache`、Game/Gate 周期租约清理与复核、Housing/Social/Match/Trade 独立进程与 `DirectPush`、Godot 邮箱/战斗/任务/坐骑/建造面板 | `protoc`、`go build ./apps/...`、`GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...` 全包通过 | 外部 MongoDB 集成、宿主机 Godot 图形复测及 C04–C07/D06 多物理机演练待现场执行 |
-| 2026-12-23 | Gate 多协议接入、etcd 发现、按协议票据隔离与配置分层 已完成 | [Gate 多协议统一接入](architecture.md#gate-多协议统一接入websocket--tcptls--kcp)、[多协议配置与启动](operations.md#一键启动正式多协议完整集群wss--tcptls--kcp)、[Godot TCP+TLS 切换](client.md#pc-端-tcptls-与-web-端-wss-传输切换)、[AGENTS.md](../AGENTS.md#配置分层规范)，新增 `apps/shared/netframe`、Gate `ServeTCP`/`ServeKCP` 与 `gate_endpoints` etcd 注册及定时连接数日志（total/ws/tcp/kcp）、Auth `etcd`（默认随机分配）/`static`（SLB）双模式发现、`/v1/servers` 隐藏地址、`/v1/tickets` 单一协议下发与票据协议绑定、配置分层（全量字段清单收口至 `config/base.toml`，`dev`/`release` 覆盖非敏感项，`secret.example.toml` 仅留凭据与私有拓扑并加单测校验） | `go build ./apps/...`、`go vet`（核心包）、`bash -n tools/formal-world.sh`、`GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...` 全包通过（验证配置全量基线子集检查、零凭据泄漏、`/v1/servers` 零地址泄漏、单一协议下发、跨协议票据 403 拒收、etcd 多 Gate 随机分发与租约摘除、TCP→KCP→WSS 跨协议顶号及三协议连接数统计日志） | 真实外部 etcd 进程联调、Godot PC `--transport=tcp` 宿主机图形实测与公网弱网 KCP FEC 调优待现场验证 |
+| 2026-12-23 | Gate 多协议接入、etcd 发现、按协议票据隔离与配置分层 已完成 | [Gate 多协议统一接入](architecture.md#gate-多协议统一接入websocket--tcptls--kcp)、[多协议配置与启动](operations.md#一键启动正式多协议完整集群wss--tcptls--kcp)、[Godot TCP+TLS 切换](client.md#pc-端-tcptls-与-web-端-wss-传输切换)、[AGENTS.md](../AGENTS.md#配置分层规范)，新增 `apps/shared/netframe`、Gate `ServeTCP`/`ServeKCP` 与 `gate_endpoints` etcd 注册及定时连接数日志（total/ws/tcp/kcp）、Auth `etcd`（默认随机分配）/`static`（SLB）双模式发现、`/v1/servers` 隐藏地址、`/v1/tickets` 单一协议下发与票据协议绑定、配置分层（全量字段清单收口至 `config/base.toml`，`dev`/`release` 覆盖非敏感项，`secret.example.toml` 仅留凭据与私有拓扑并加单测校验） | `go build ./apps/...`、`go vet`（核心包）、`bash -n tools/formal-world.sh`、`GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...` 全包通过 | 真实外部 etcd 进程联调与公网弱网 KCP FEC 调优待现场验证 |
+| 2026-12-23 | G01–G05 实盘全链路验收通过，P4（E01–E06）已建档 | [前沿无缝大世界演进规划](future-architecture.md)、[GM/Ops 后台架构](architecture.md#gm-游戏管理后台与-ops-游戏运维后台appsadmin)、[operations.md](operations.md)、[client.md](client.md)、[README.md](../README.md)，落地 `web/admin`（Vue 3 + TypeScript + Vite + Element Plus，经 `go:embed` 嵌入 `apps/admin`）、Game `AdminKind` 与角色软注销、Auth 账号管理查询与区服维护模式、Gate/World `OpsRuntimeConfig` 热调、Godot 聊天/背包/写信 UI、`deploy/dev-deps/compose.yaml`、`tools/formal-baseline.sh` 与 GitHub CI；实盘修复真实 CA 校验下 `netframe.DialTCP` 缺少 `ServerName` 及 KCP 关闭 `io.ErrClosedPipe` 告警 | `npm run build`、`make model`、`protoc`、`go build ./apps/...`、`go vet`、`go test -race -count=1 ./apps/...` 全包通过；并接入本机真实 etcd + MongoDB + 本地 Redis 实盘跑通 9 进程集群：`formal-baseline.sh`（etcd 自动发现 + WSS/TCP+TLS/KCP 跨区往返 Epoch 2→3）、Vue 3 SPA 静态资源、10 项 GM 实盘接口、5 项 Ops 实盘接口、12 条审计记录与 Gate 分协议连接数定时日志 | 宿主机浏览器 UI 视觉目检、Godot 4 图形客户端交互复测及 C04–C07/D06 多物理机演练待现场执行 |

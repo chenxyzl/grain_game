@@ -119,6 +119,60 @@ func TestAuthScopedEndpointsAndTransportBoundTickets(t *testing.T) {
 	}
 }
 
+func TestAuthAdminLookupAndServerMaintenanceMode(t *testing.T) {
+	store := NewMemoryStore()
+	limiter := NewMemoryRateLimiter()
+	svc := NewService(store, limiter, ServiceOptions{
+		Argon2: fastArgon2(),
+		Servers: map[string]string{
+			"s1": "wss://10.0.0.1:8444/ws|tls://10.0.0.1:8445",
+		},
+	})
+	const adminSecret = "auth-admin-maint-secret"
+	srv := startTLSHandler(t, NewHTTPServer(svc, adminSecret, nil).Handler())
+	client := srv.Client()
+	adminHdr := map[string]string{"X-Admin-Token": adminSecret}
+
+	// Register & login
+	_, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/accounts", map[string]string{"username": "gm_target", "password": "StrongPass123!"}, nil)
+	_, loginRaw := doJSON(t, client, http.MethodPost, srv.URL+"/v1/login", map[string]string{"username": "gm_target", "password": "StrongPass123!"}, nil)
+	var loginOut LoginResult
+	_ = json.Unmarshal(loginRaw, &loginOut)
+	authHdr := map[string]string{"Authorization": "Bearer " + loginOut.SessionToken}
+
+	// Admin lookup by username & ID returns sanitized summary (no passwordHash)
+	resp, raw := doJSON(t, client, http.MethodGet, srv.URL+"/v1/admin/accounts?username=gm_target", nil, adminHdr)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"gm_target"`) || strings.Contains(string(raw), "argon2") {
+		t.Fatalf("unexpected admin lookup: %d %s", resp.StatusCode, raw)
+	}
+
+	// Switch s1 to maintenance -> /v1/servers shows maintenance + notice, /v1/tickets rejects with 503!
+	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/admin/servers/s1/state", map[string]string{
+		"status": "maintenance", "notice": "Scheduled upgrade",
+	}, adminHdr)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("set server maintenance failed: %d", resp.StatusCode)
+	}
+	resp, raw = doJSON(t, client, http.MethodGet, srv.URL+"/v1/servers", nil, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"maintenance"`) || !strings.Contains(string(raw), `"Scheduled upgrade"`) {
+		t.Fatalf("expected maintenance status in /v1/servers, got %d %s", resp.StatusCode, raw)
+	}
+	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/tickets", map[string]string{"serverId": "s1", "transport": "tcp"}, authHdr)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 during maintenance, got %d", resp.StatusCode)
+	}
+
+	// Restore s1 to online -> ticket issuance succeeds again!
+	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/admin/servers/s1/state", map[string]string{"status": "online"}, adminHdr)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("restore server online failed: %d", resp.StatusCode)
+	}
+	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/tickets", map[string]string{"serverId": "s1", "transport": "tcp"}, authHdr)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 after restoring online, got %d", resp.StatusCode)
+	}
+}
+
 func TestEtcdGateDirectoryRandomSelectionAndLiveUpdates(t *testing.T) {
 	dir := newMemoryEtcdGateDirectory("/grain_game/member_ext/gate_endpoints/")
 	g1, _ := json.Marshal(common.GateEndpointRecord{

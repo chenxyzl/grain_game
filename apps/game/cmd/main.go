@@ -28,6 +28,7 @@ func main() {
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
 			grain.WithKind(common.AccountKind, services.NewAccountActor, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.PlayerKind, services.NewPlayer, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.AdminKind, services.NewAdminActor),
 		}
 		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
 		if err != nil {

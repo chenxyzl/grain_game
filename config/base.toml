@@ -49,3 +49,14 @@ directMove = true
 handshakeTimeout = "5s"
 leaseInterval = "10s"
 statsInterval = "30s"
+
+# 游戏管理后台（GM）与游戏运维后台（Ops）配置（凭据与私钥保持空值占位）
+[admin]
+addr = "127.0.0.1:8450"
+authUrl = "https://127.0.0.1:8443"
+authCaCert = ""
+tlsCert = ""
+tlsKey = ""
+gmToken = ""
+opsToken = ""
+metricsTargets = ""

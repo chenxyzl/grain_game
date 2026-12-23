@@ -8,3 +8,6 @@ bin
 .env
 .env.*
 !.env.example
+
+# Vue admin frontend dependencies
+web/admin/node_modules/

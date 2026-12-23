@@ -112,6 +112,72 @@ func (inv *InventoryState) AddItem(item BagItem) error {
 	return nil
 }
 
+// RemoveItem revokes an item by exact itemUID or up to count units of templateID across bag and equipped slots.
+func (inv *InventoryState) RemoveItem(itemUID string, templateID uint64, count int32) (int32, error) {
+	inv.mu.Lock()
+	defer inv.mu.Unlock()
+	if itemUID != "" {
+		if it, ok := inv.bag[itemUID]; ok {
+			if count <= 0 || count >= it.Count {
+				removed := it.Count
+				delete(inv.bag, itemUID)
+				return removed, nil
+			}
+			it.Count -= count
+			return count, nil
+		}
+		for slot, eq := range inv.equipped {
+			if eq.UID == itemUID {
+				removed := eq.Count
+				delete(inv.equipped, slot)
+				return removed, nil
+			}
+		}
+		return 0, ErrItemNotFound
+	}
+	if templateID == 0 || count <= 0 {
+		return 0, errors.New("itemUid or positive templateId+count required")
+	}
+	var removed int32
+	var bagUIDs []string
+	for uid := range inv.bag {
+		bagUIDs = append(bagUIDs, uid)
+	}
+	sort.Strings(bagUIDs)
+	for _, uid := range bagUIDs {
+		if removed >= count {
+			break
+		}
+		it := inv.bag[uid]
+		if it.TemplateID != templateID {
+			continue
+		}
+		need := count - removed
+		if it.Count <= need {
+			removed += it.Count
+			delete(inv.bag, uid)
+		} else {
+			it.Count -= need
+			removed += need
+		}
+	}
+	if removed < count {
+		for slot, eq := range inv.equipped {
+			if removed >= count {
+				break
+			}
+			if eq.TemplateID == templateID {
+				removed += eq.Count
+				delete(inv.equipped, slot)
+			}
+		}
+	}
+	if removed == 0 {
+		return 0, ErrItemNotFound
+	}
+	return removed, nil
+}
+
 // Equip atomically moves an item from Bag to its EquipSlot, swapping any previously
 // equipped item back to Bag. Repeated equip of an already-equipped item returns ErrAlreadyEquipped
 // and never duplicates items.

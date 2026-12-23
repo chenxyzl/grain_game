@@ -183,3 +183,29 @@ message RegionBatch {
   RegionDelta delta = 5;
 }
 message LeaseWake {}
+
+// AdminCommand / AdminReply carry GM & Ops management commands over Grain RPC to Game.
+message AdminCommand {
+  string action = 1;
+  string operator = 2;
+  string request_id = 3;
+  bytes payload = 4;
+}
+
+message AdminReply {
+  int32 code = 1;
+  string msg = 2;
+  bytes payload = 3;
+}
+
+// OpsRuntimeConfig broadcasts live operational parameter updates to Gate and World nodes.
+message OpsRuntimeConfig {
+  string target = 1; // "gate" | "world" | "all"
+  bool has_allow_guest = 2;
+  bool allow_guest = 3;
+  bool has_cell_cap = 4;
+  int32 cell_cap = 5;
+  bool has_safe_cap = 6;
+  int32 safe_cap = 7;
+  string broadcast_notice = 8;
+}

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Build all apps
+        run: go build ./apps/...
+      - name: Vet core packages
+        run: go vet ./apps/auth/... ./apps/admin/... ./apps/gate/... ./apps/game/... ./apps/world/... ./apps/housing/... ./apps/social/... ./apps/match/... ./apps/trade/... ./apps/robot/... ./apps/shared/netframe/... ./apps/shared/authclient/... ./apps/shared/common/... ./apps/shared/combat/... ./apps/shared/world/... ./apps/shared/metrics/...
+      - name: Validate shell scripts
+        run: bash -n tools/formal-world.sh && bash -n tools/formal-baseline.sh && bash -n tools/small-world.sh && bash -n tools/baseline.sh
+      - name: Run race test suite
+        env:
+          GRAIN_TEST_REDIS_ADDR: 127.0.0.1:16379
+        run: go test -race -count=1 ./apps/...

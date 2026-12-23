@@ -12,6 +12,8 @@ signal auth_error(message: String)
 signal mails_loaded(data: Dictionary)
 signal mail_detail_loaded(detail: Dictionary)
 signal mail_badge_updated(unread: int, unclaimed: int)
+signal inventory_loaded(data: Dictionary)
+signal chat_received(line: String)
 signal gameplay_notice(message: String)
 
 var peer := WebSocketPeer.new()
@@ -419,6 +421,35 @@ func claim_default_plot():
 	if joined and formal_mode:
 		send(10050, Wire.claim_plot_req("plot_frontier_1"))
 
+func get_inventory():
+	if joined and formal_mode:
+		send(10030)
+
+func equip_item(item_uid: String):
+	if joined and formal_mode and not item_uid.is_empty():
+		send(10031, Wire.equip_item_req(item_uid))
+
+func unequip_item(slot: String):
+	if joined and formal_mode and not slot.is_empty():
+		send(10032, Wire.unequip_item_req(slot))
+
+func send_chat(raw_text: String):
+	if not joined or not formal_mode:
+		return
+	var txt := raw_text.strip_edges()
+	if txt.is_empty():
+		return
+	var channel := "world"
+	var to_id := 0
+	if txt.begins_with("/w "):
+		var parts := txt.split(" ", false, 2)
+		if parts.size() == 3 and int(parts[1]) > 0:
+			channel = "whisper"
+			to_id = int(parts[1])
+			txt = parts[2]
+	send(10062, Wire.send_chat_req(channel, to_id, txt))
+	chat_received.emit("[%s] You: %s" % [channel, txt])
+
 func step(delta: Vector2i):
 	if not online or inflight:
 		return
@@ -460,7 +491,11 @@ func receive(buf: PackedByteArray):
 		return
 	if rpc == 10063 and id == 0:
 		var chat := wire.decode(payload)
-		gameplay_notice.emit("[%s] %d: %s" % [Wire.decode_string(chat.get(1, PackedByteArray())), int(chat.get(2, 0)), Wire.decode_string(chat.get(5, PackedByteArray()))])
+		var from_id := int(chat.get(2, 0))
+		var sender_name := "SYSTEM" if from_id == 0 else ("#" + str(from_id))
+		var line := "[%s] %s: %s" % [Wire.decode_string(chat.get(1, PackedByteArray())), sender_name, Wire.decode_string(chat.get(5, PackedByteArray()))]
+		chat_received.emit(line)
+		gameplay_notice.emit(line)
 		return
 	if not sent.has(id) or sent[id][0] != rpc:
 		disconnect_gate(not formal_mode)
@@ -521,6 +556,16 @@ func receive(buf: PackedByteArray):
 			list_mails()
 		10026:
 			gameplay_notice.emit("Mail sent!")
+		10030:
+			inventory_loaded.emit(Wire.decode_inventory_reply(payload))
+		10031:
+			gameplay_notice.emit("Item equipped!")
+			get_inventory()
+		10032:
+			gameplay_notice.emit("Item unequipped!")
+			get_inventory()
+		10062:
+			pass
 		10035:
 			var c := wire.decode(payload)
 			gameplay_notice.emit("Slash dealt %d dmg (target HP %d)" % [int(c.get(3, 0)), int(c.get(5, 0))])

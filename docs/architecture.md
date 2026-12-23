@@ -226,3 +226,17 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - Gate 启动后将其实际启用的协议对外地址（`GateEndpointRecord`，可选 `GRAIN_GATE_PUBLIC_HOST` 覆盖公网主机）写入 Grain `SetNodeExtData("gate_endpoints", ...)`，绑定节点 etcd 租约随节点退出自动失效。
   - Auth 通过 [directory.go](../apps/auth/internal/directory.go) 支持两种来源（`auth.gateSource` / `GRAIN_AUTH_GATE_SOURCE`，默认 `etcd`）：`etcd` 模式监听 `/<app>/member_ext/gate_endpoints/` 动态发现存活 Gate 并**随机**选择；公网走 SLB / 固定入口域名时切换为 `static` 模式读取 `GRAIN_AUTH_SERVERS`。
   - `GET /v1/servers` 仅返回区服元数据（`serverId`、`status`、`transports`），**不暴露任何 Gate IP/端口/URL**；登录鉴权后 `POST /v1/tickets` 按客户端请求的 `transport`（`ws`/`tcp`/`kcp`）仅下发唯一匹配的 `transport` + `endpoint`（不可用时自动降级并明示），并将 `transport` 绑定至一次性票据，Gate 消费时强校验协议一致（不匹配返回 403 且票据作废）。
+
+## GM 游戏管理后台与 Ops 游戏运维后台（apps/admin）
+
+[apps/admin](../apps/admin/cmd/main.go) 是独立的管理与运维控制台进程（默认监听 `127.0.0.1:8450`，支持 TLS）。前端采用 **Vue 3 + TypeScript + Vite + Element Plus**（源码在 [web/admin](../web/admin)，构建产物通过 `go:embed all:ui/dist` 打包进 `bin/admin`，开发模式支持 `npm run dev` 热重载代理 `/api` 到 `:8450`），采用角色隔离双令牌鉴权（`X-GM-Token` / `X-Ops-Token`，所有写操作落结构化审计日志）：
+
+- **GM 游戏管理后台（`/api/gm/*`）**：
+  - **账号管控**：通过 Auth HTTPS 管理接口实现账号按用户名/ID 脱敏查询、**锁定/封禁**（定时或永久，并自动通过 Grain `SessionKick` 踢下线）、**解锁/解封**与**强制踢下线/撤销会话**。
+  - **角色管理与注销**：通过 Game `AdminKind`（[admin_actor.go](../apps/game/internal/admin_actor.go)）查询账号名下角色与角色详情（在线状态、坐标、金币、背包/装备、邮箱计数）；**角色注销**对 `Character` 执行软删除（`deleted=true`、`deletedAt`），将其从选角列表移除并即时触发 `SessionKick` + World `SceneLeave` 清理空间实体。
+  - **道具、金币与邮件**：支持发放道具（背包满自动转邮件附件）、按 UID 或模板 ID 回收道具、增减金币、定向发送 GM 邮件（含多道具/金币附件并实时推送 `NewMail 10003`）、发布全服广播邮件、查询与删除玩家异常邮件。
+- **Ops 游戏运维后台（`/api/ops/*`）**：
+  - **集群与端点总览**：实时展示 etcd 集群存活成员（`System.Members()`）、etcd 注册的多协议 Gate 端点（`gate_endpoints`）、区服状态与在线会话汇总。
+  - **区服维护开关与公告**：调用 Auth `POST /v1/admin/servers/{id}/state` 动态切换 `online` / `busy` / `maintenance` 与维护公告（维护期间拒绝普通玩家签发入服票据，返回 HTTP 503）。
+  - **全服广播、维护清人与热参数调控**：通过 `DirectPush (RecipientCharId=0)` 全服广播系统公告、通过 `SessionKick (AccountId=0)` 一键优雅清场、通过 `OpsRuntimeConfig` 免重启热调节 Gate `allowGuest` 与 World `cellCap`/`safeCap`，并提供 Prometheus 指标聚合与审计日志查询。
+- **后续前沿演进**：面向万级/十万级 CCU 的 Ghost 无锁跨界、Dynamic Server Meshing、Gate 按区订阅与 LOD 分级 AOI、延迟补偿与 SoA/ECS 等规划详见 [前沿无缝大世界演进规划](future-architecture.md)。

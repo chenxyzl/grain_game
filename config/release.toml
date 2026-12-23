@@ -11,3 +11,7 @@ host = "0.0.0.0"
 allowGuest = false
 directMove = true
 statsInterval = "30s"
+
+[admin]
+addr = "127.0.0.1:8450"
+authUrl = "https://127.0.0.1:8443"

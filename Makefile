@@ -27,7 +27,7 @@ BUILD_CMD=go build $(BUILD_FLAGS)
 #proto可执行文件位置
 export PATH := $(CURRENT_DIR)/tools/:$(PATH)
 
-all: auth gate game world housing social match trade
+all: auth gate game world housing social match trade admin
 
 version:
 	@echo CURRENT_DIR:$(CURRENT_DIR)
@@ -60,6 +60,12 @@ match: version
 
 trade: version
 	$(BUILD_CMD) -o ./bin/trade apps/trade/cmd/main.go
+
+admin-ui:
+	cd web/admin && npm install && npm run build
+
+admin: version
+	$(BUILD_CMD) -o ./bin/admin apps/admin/cmd/main.go
 
 clean:
 	cd bin && ./run.sh clean
@@ -96,4 +102,4 @@ IgnoreConfigRef := ""
 config:version
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/config/" -f=".conf.go" -i=$(IgnoreConfigRef)
 
-.PHONY: proto table model config
+.PHONY: proto table model config admin-ui

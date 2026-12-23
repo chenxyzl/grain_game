@@ -57,10 +57,27 @@ var blueprint_cache: Array[Dictionary] = []
 var mail_panel: ColorRect
 var mail_list: ItemList
 var mail_body_label: Label
+var mail_to_input: LineEdit
+var mail_title_input: LineEdit
+var mail_gold_input: LineEdit
+var mail_content_input: LineEdit
 var mail_visible := false
 var known_mails: Array = []
 var mail_unread := 0
 var mail_unclaimed := 0
+
+var bag_panel: ColorRect
+var bag_stats_label: Label
+var bag_list: ItemList
+var equip_list: ItemList
+var bag_visible := false
+var known_bag: Array = []
+var known_equipped: Array = []
+
+var chat_panel: ColorRect
+var chat_log_label: Label
+var chat_input: LineEdit
+var chat_lines: Array = []
 var last_notice := ""
 var mounted := false
 
@@ -192,13 +209,16 @@ func _ready():
 	layer.add_child(hud)
 	var controls := Label.new()
 	controls.text = "WASD Move / RMB Orbit / F AOI / F3 Debug / M Mail / B Build / Space Attack / Q Quest / G Mount / ESC Char"
-	controls.position = Vector2(20,676)
+	controls.position = Vector2(20,680)
+	controls.text = "WASD Move | M Mail | I Bag | Enter Chat | Space Slash | Q Quest | G Mount | B Plot | F AOI | F3 Debug | ESC Chars"
 	controls.add_theme_constant_override("outline_size",5)
 	layer.add_child(controls)
 	minimap.position = Vector2(1060,20)
 	layer.add_child(minimap)
 	_build_debug_overlay(layer)
 	_build_mail_ui(layer)
+	_build_bag_ui(layer)
+	_build_chat_ui(layer)
 	_build_auth_ui(layer)
 	net.moved.connect(on_move)
 	net.area.connect(on_area)
@@ -211,19 +231,21 @@ func _ready():
 	net.mails_loaded.connect(_on_mails_loaded)
 	net.mail_detail_loaded.connect(_on_mail_detail_loaded)
 	net.mail_badge_updated.connect(_on_mail_badge_updated)
+	net.inventory_loaded.connect(_on_inventory_loaded)
+	net.chat_received.connect(_on_chat_received)
 	net.gameplay_notice.connect(func(msg: String): last_notice = msg)
 	add_child(net)
 
 func _build_mail_ui(layer: CanvasLayer):
 	mail_panel = ColorRect.new()
 	mail_panel.color = Color(0.04, 0.07, 0.11, 0.93)
-	mail_panel.position = Vector2(440, 120)
-	mail_panel.size = Vector2(480, 440)
+	mail_panel.position = Vector2(440, 80)
+	mail_panel.size = Vector2(480, 560)
 	mail_panel.visible = false
 	layer.add_child(mail_panel)
 	var box_v := VBoxContainer.new()
-	box_v.position = Vector2(16, 14)
-	box_v.size = Vector2(448, 412)
+	box_v.position = Vector2(16, 12)
+	box_v.size = Vector2(448, 536)
 	mail_panel.add_child(box_v)
 	var hdr := Label.new()
 	hdr.text = "MAILBOX (M to close)"
@@ -266,6 +288,134 @@ func _build_mail_ui(layer: CanvasLayer):
 	b_clean.text = "Clean Read"
 	b_clean.pressed.connect(func(): net.delete_read_mails())
 	btns.add_child(b_clean)
+
+	var comp_title := Label.new()
+	comp_title.text = "Send Player Mail / Gold"
+	box_v.add_child(comp_title)
+	var comp_row1 := HBoxContainer.new()
+	box_v.add_child(comp_row1)
+	mail_to_input = LineEdit.new()
+	mail_to_input.placeholder_text = "To Char ID"
+	mail_to_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	comp_row1.add_child(mail_to_input)
+	mail_gold_input = LineEdit.new()
+	mail_gold_input.placeholder_text = "Gold"
+	mail_gold_input.text = "0"
+	mail_gold_input.custom_minimum_size = Vector2(90, 0)
+	comp_row1.add_child(mail_gold_input)
+	mail_title_input = LineEdit.new()
+	mail_title_input.placeholder_text = "Title"
+	box_v.add_child(mail_title_input)
+	var comp_row2 := HBoxContainer.new()
+	box_v.add_child(comp_row2)
+	mail_content_input = LineEdit.new()
+	mail_content_input.placeholder_text = "Message..."
+	mail_content_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	comp_row2.add_child(mail_content_input)
+	var b_send := Button.new()
+	b_send.text = "Send"
+	b_send.pressed.connect(func():
+		var to_id := int(mail_to_input.text)
+		if to_id > 0:
+			net.send_player_mail(to_id, mail_title_input.text, mail_content_input.text, int(mail_gold_input.text))
+			mail_content_input.text = ""
+	)
+	comp_row2.add_child(b_send)
+
+func _build_bag_ui(layer: CanvasLayer):
+	bag_panel = ColorRect.new()
+	bag_panel.color = Color(0.04, 0.07, 0.11, 0.93)
+	bag_panel.position = Vector2(20, 210)
+	bag_panel.size = Vector2(400, 390)
+	bag_panel.visible = false
+	layer.add_child(bag_panel)
+	var v := VBoxContainer.new()
+	v.position = Vector2(12, 10)
+	v.size = Vector2(376, 370)
+	bag_panel.add_child(v)
+	var hdr := Label.new()
+	hdr.text = "INVENTORY & EQUIPMENT [I]"
+	hdr.add_theme_font_size_override("font_size", 16)
+	v.add_child(hdr)
+	bag_stats_label = Label.new()
+	bag_stats_label.text = "HP: --  ATK: --  DEF: --  SPD: --"
+	v.add_child(bag_stats_label)
+	var eq_lbl := Label.new()
+	eq_lbl.text = "Equipped:"
+	v.add_child(eq_lbl)
+	equip_list = ItemList.new()
+	equip_list.custom_minimum_size = Vector2(360, 95)
+	v.add_child(equip_list)
+	var bg_lbl := Label.new()
+	bg_lbl.text = "Bag:"
+	v.add_child(bg_lbl)
+	bag_list = ItemList.new()
+	bag_list.custom_minimum_size = Vector2(360, 145)
+	v.add_child(bag_list)
+	var btns := HBoxContainer.new()
+	v.add_child(btns)
+	var b_eq := Button.new()
+	b_eq.text = "Equip Selected"
+	b_eq.pressed.connect(func():
+		var sel := bag_list.get_selected_items()
+		if not sel.is_empty():
+			net.equip_item(str(known_bag[sel[0]].get("uid", "")))
+	)
+	btns.add_child(b_eq)
+	var b_un := Button.new()
+	b_un.text = "Unequip Selected"
+	b_un.pressed.connect(func():
+		var sel := equip_list.get_selected_items()
+		if not sel.is_empty():
+			net.unequip_item(str(known_equipped[sel[0]].get("slot", "")))
+	)
+	btns.add_child(b_un)
+
+func _on_inventory_loaded(data: Dictionary):
+	known_bag = data.get("bag", [])
+	known_equipped = data.get("equipped", [])
+	bag_stats_label.text = "HP:%d  ATK:%d  DEF:%d  SPD:%dcm/s" % [
+		int(data.get("max_hp", 0)), int(data.get("attack", 0)),
+		int(data.get("defense", 0)), int(data.get("speed_cm", 0))
+	]
+	equip_list.clear()
+	for it in known_equipped:
+		equip_list.add_item("[%s] Tpl#%d (%s)" % [str(it.get("slot", "")), int(it.get("template_id", 0)), str(it.get("uid", ""))])
+	bag_list.clear()
+	for it in known_bag:
+		bag_list.add_item("Tpl#%d x%d (%s)" % [int(it.get("template_id", 0)), int(it.get("count", 1)), str(it.get("uid", ""))])
+
+func _build_chat_ui(layer: CanvasLayer):
+	chat_panel = ColorRect.new()
+	chat_panel.color = Color(0.02, 0.05, 0.08, 0.72)
+	chat_panel.position = Vector2(18, 520)
+	chat_panel.size = Vector2(410, 150)
+	layer.add_child(chat_panel)
+	var v := VBoxContainer.new()
+	v.position = Vector2(8, 6)
+	v.size = Vector2(394, 138)
+	chat_panel.add_child(v)
+	chat_log_label = Label.new()
+	chat_log_label.custom_minimum_size = Vector2(390, 96)
+	chat_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	chat_log_label.add_theme_font_size_override("font_size", 13)
+	chat_log_label.text = "[system] Press Enter to chat (/w <charId> <msg> for whisper)"
+	v.add_child(chat_log_label)
+	chat_input = LineEdit.new()
+	chat_input.placeholder_text = "Enter to chat..."
+	chat_input.text_submitted.connect(func(txt: String):
+		net.send_chat(txt)
+		chat_input.text = ""
+		chat_input.release_focus()
+	)
+	v.add_child(chat_input)
+
+func _on_chat_received(line: String):
+	chat_lines.append(line)
+	if chat_lines.size() > 5:
+		chat_lines.pop_front()
+	if chat_log_label != null:
+		chat_log_label.text = "\n".join(PackedStringArray(chat_lines))
 
 func _on_mails_loaded(data: Dictionary):
 	known_mails = data.get("headers", [])
@@ -536,6 +686,12 @@ func _unhandled_input(event):
 			zoom = maxf(4,zoom-1)
 		if event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = minf(36,zoom+1)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ENTER:
+		if net.joined and net.formal_mode and chat_input != null and not chat_input.has_focus():
+			chat_input.grab_focus()
+			return
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F:
 		rings.visible = not rings.visible
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F3:
@@ -547,6 +703,12 @@ func _unhandled_input(event):
 			mail_panel.visible = mail_visible
 			if mail_visible:
 				net.list_mails()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_I:
+		if net.joined and net.formal_mode:
+			bag_visible = not bag_visible
+			bag_panel.visible = bag_visible
+			if bag_visible:
+				net.get_inventory()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE:
 		net.cast_slash_npc(1)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_Q:
@@ -590,7 +752,8 @@ func _process(dt):
 		var at: Vector3 = others[k].target
 		minimap.contacts.append([Vector2(at.x,at.z),k.begins_with("NPC")])
 	minimap.queue_redraw()
-	var dir := Vector3(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),0,int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized().rotated(Vector3.UP,yaw)
+	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	var dir := Vector3.ZERO if typing else Vector3(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),0,int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized().rotated(Vector3.UP,yaw)
 	if peer_check:
 		if player_seen and Time.get_ticks_msec()>5000:
 			print("PEER OK")

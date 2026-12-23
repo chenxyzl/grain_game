@@ -249,6 +249,48 @@ func (m *OnlineSessionManager) State(accountID identity.AccountID) *AccountOnlin
 	return &cp
 }
 
+// ListActive returns a snapshot of all currently tracked online sessions.
+func (m *OnlineSessionManager) ListActive() []AccountOnlineState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]AccountOnlineState, 0, len(m.states))
+	for _, st := range m.states {
+		if st == nil {
+			continue
+		}
+		cp := *st
+		out = append(out, cp)
+	}
+	return out
+}
+
+// ForceEvict removes an account from online state (used by GM kick / character deletion).
+func (m *OnlineSessionManager) ForceEvict(accountID identity.AccountID) (AccountOnlineState, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.states[accountID]
+	if !ok || cur == nil {
+		return AccountOnlineState{}, false
+	}
+	cp := *cur
+	delete(m.states, accountID)
+	return cp, true
+}
+
+// ForceEvictAll removes all active online sessions (used by Ops maintenance kick-all).
+func (m *OnlineSessionManager) ForceEvictAll() []AccountOnlineState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]AccountOnlineState, 0, len(m.states))
+	for id, st := range m.states {
+		if st != nil {
+			out = append(out, *st)
+		}
+		delete(m.states, id)
+	}
+	return out
+}
+
 // StartSweeper launches a background goroutine that periodically releases expired
 // reconnect grace windows and expired session leases until ctx is canceled.
 func (m *OnlineSessionManager) StartSweeper(ctx context.Context, interval time.Duration, spawner WorldSpawner) func() {

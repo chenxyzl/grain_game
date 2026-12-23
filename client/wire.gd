@@ -150,6 +150,55 @@ static func decode_mail_detail_reply(payload: PackedByteArray) -> Dictionary:
 		"content": decode_string(f.get(2, PackedByteArray())),
 	}
 
+static func equip_item_req(item_uid: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if not item_uid.is_empty():
+		bytes_field(buf, 1, item_uid.to_utf8_buffer())
+	return buf
+
+static func unequip_item_req(slot: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if not slot.is_empty():
+		bytes_field(buf, 1, slot.to_utf8_buffer())
+	return buf
+
+static func send_chat_req(channel: String, to_id: int, text: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if not channel.is_empty():
+		bytes_field(buf, 1, channel.to_utf8_buffer())
+	if to_id > 0:
+		field(buf, 2, to_id)
+	if not text.is_empty():
+		bytes_field(buf, 3, text.to_utf8_buffer())
+	return buf
+
+static func decode_bag_item(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"uid": decode_string(f.get(1, PackedByteArray())),
+		"template_id": f.get(2, 0),
+		"count": f.get(3, 0),
+		"slot": decode_string(f.get(4, PackedByteArray())),
+	}
+
+static func decode_inventory_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var bag := []
+	for raw in f.get(1, []):
+		bag.append(decode_bag_item(raw))
+	var equipped := []
+	for raw in f.get(2, []):
+		equipped.append(decode_bag_item(raw))
+	return {
+		"bag": bag,
+		"equipped": equipped,
+		"max_hp": f.get(3, 0),
+		"attack": f.get(4, 0),
+		"defense": f.get(5, 0),
+		"speed_cm": f.get(6, 0),
+		"weapon_model": f.get(7, 0),
+	}
+
 static func move(delta: Vector2i, input_seq := 0) -> PackedByteArray:
 	var buf := PackedByteArray()
 	field(buf, 1, (delta.x << 1) ^ (delta.x >> 31))
