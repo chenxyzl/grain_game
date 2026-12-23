@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 
 	pbi "grain_game/proto/gen/inner"
@@ -30,17 +29,14 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 	syncer := NewAttrSyncer(7001, base)
 
 	// Simulated Avatar + AOI bystander observation
-	var bystanderMu sync.Mutex
 	var bystanderObserved ret.Move_Nearby
 	pushToAvatar := func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-		bystanderMu.Lock()
 		bystanderObserved = ret.Move_Nearby{
 			Id:          snap.Uid,
 			SpeedCm:     snap.SpeedCm,
 			Revision:    snap.Revision,
 			WeaponModel: snap.WeaponModel,
 		}
-		bystanderMu.Unlock()
 		return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: 1000}, nil
 	}
 
@@ -55,18 +51,11 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 	if _, err := EquipAndSync(ctx, inv, base, "b1", syncer, pushToAvatar); err != nil {
 		t.Fatal(err)
 	}
-	// 2. Repeated / concurrent equip of the same item MUST NOT duplicate items!
-	var wg sync.WaitGroup
+	// 2. Repeated equip requests (serialized in PlayerActor mailbox) MUST NOT duplicate items!
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, _ = inv.Equip("w1")
-		}()
-	}
-	wg.Wait()
-	if _, err := inv.Equip("w1"); !errors.Is(err, ErrAlreadyEquipped) {
-		t.Fatalf("expected ErrAlreadyEquipped, got %v", err)
+		if _, err := inv.Equip("w1"); !errors.Is(err, ErrAlreadyEquipped) {
+			t.Fatalf("expected ErrAlreadyEquipped, got %v", err)
+		}
 	}
 	if inv.TotalUniqueItems() != 4 {
 		t.Fatalf("item duplication detected: total=%d", inv.TotalUniqueItems())

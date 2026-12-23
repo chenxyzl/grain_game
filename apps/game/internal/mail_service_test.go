@@ -21,7 +21,8 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	var pushMu sync.Mutex
 	var pushes []*ret.NewMailNotify
 
-	svc := NewMailService(NewMemoryMailStore(), MailServiceOptions{
+	store := NewMemoryMailStore()
+	svc := NewMailService(store, MailServiceOptions{
 		MailboxCapacity: 3,
 		DefaultTTL:      24 * time.Hour,
 		PlayerRateMax:   2,
@@ -91,22 +92,42 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		t.Fatalf("expected ErrMailUnclaimedAttachments, got %v", err)
 	}
 
-	// 4. 16-goroutine concurrent ClaimMail -> EXACTLY ONE succeeds, zero gold/gem/item duplication!
-	var claimOK atomic.Int32
+	// 4a. Storage-layer concurrency: 16 goroutines racing on atomic ClaimAttachments -> EXACTLY ONE succeeds!
+	raceMail, err := svc.SendSystemMail(ctx, &MailRecord{
+		ToUID: uidA, Title: "Store Atomic Check", Content: "Race test", Gold: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var storeClaimOK atomic.Int32
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := svc.ClaimMail(ctx, uidA, m1.ID, invA, walletA); err == nil {
-				claimOK.Add(1)
+			if _, err := store.ClaimAttachments(ctx, uidA, raceMail.ID, now); err == nil {
+				storeClaimOK.Add(1)
 			}
 		}()
 	}
 	wg.Wait()
-	if claimOK.Load() != 1 || walletA.Balance(CurrencyGold) != 300 || walletA.Balance(CurrencyGems) != 50 || invA.TotalUniqueItems() != 1 {
-		t.Fatalf("concurrent claim violated once-only invariant: ok=%d gold=%d gems=%d items=%d",
-			claimOK.Load(), walletA.Balance(CurrencyGold), walletA.Balance(CurrencyGems), invA.TotalUniqueItems())
+	if storeClaimOK.Load() != 1 {
+		t.Fatalf("store-level atomic ClaimAttachments failed: ok=%d", storeClaimOK.Load())
+	}
+	_ = svc.DeleteMail(ctx, uidA, raceMail.ID)
+
+	// 4b. PlayerActor serialized retries on ClaimMail -> EXACTLY ONE credits gold/gems/items!
+	claimOK := 0
+	for range 8 {
+		if _, err := svc.ClaimMail(ctx, uidA, m1.ID, invA, walletA); err == nil {
+			claimOK++
+		} else if !errors.Is(err, ErrMailAlreadyClaimed) {
+			t.Fatalf("unexpected ClaimMail error: %v", err)
+		}
+	}
+	if claimOK != 1 || walletA.Balance(CurrencyGold) != 300 || walletA.Balance(CurrencyGems) != 50 || invA.TotalUniqueItems() != 1 {
+		t.Fatalf("claim violated once-only invariant: ok=%d gold=%d gems=%d items=%d",
+			claimOK, walletA.Balance(CurrencyGold), walletA.Balance(CurrencyGems), invA.TotalUniqueItems())
 	}
 
 	// 5. Global broadcast mail lazy pull + targeting filter + no duplicate on re-list

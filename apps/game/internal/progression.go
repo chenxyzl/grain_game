@@ -3,18 +3,17 @@ package internal
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	pbi "grain_game/proto/gen/inner"
 )
 
 var (
-	ErrInsufficientFunds    = errors.New("insufficient currency balance")
-	ErrInvalidAmount        = errors.New("amount must be positive")
-	ErrMountNotOwned        = errors.New("mount not owned")
-	ErrAchievementNotFound  = errors.New("achievement not defined")
-	ErrAchievementUnlocked  = errors.New("achievement already unlocked")
+	ErrInsufficientFunds   = errors.New("insufficient currency balance")
+	ErrInvalidAmount       = errors.New("amount must be positive")
+	ErrMountNotOwned       = errors.New("mount not owned")
+	ErrAchievementNotFound = errors.New("achievement not defined")
+	ErrAchievementUnlocked = errors.New("achievement already unlocked")
 )
 
 type CurrencyType string
@@ -25,8 +24,8 @@ const (
 )
 
 // Wallet maintains multi-currency balances with idempotent transaction deduplication.
+// It is private to a single PlayerActor and therefore lock-free.
 type Wallet struct {
-	mu       sync.Mutex
 	balances map[CurrencyType]int64
 	seenTx   map[string]bool
 }
@@ -39,8 +38,6 @@ func NewWallet() *Wallet {
 }
 
 func (w *Wallet) Balance(c CurrencyType) int64 {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	return w.balances[c]
 }
 
@@ -49,8 +46,6 @@ func (w *Wallet) Credit(txID string, c CurrencyType, amount int64) (int64, error
 	if amount <= 0 {
 		return 0, ErrInvalidAmount
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if txID != "" && w.seenTx[txID] {
 		return w.balances[c], nil
 	}
@@ -61,13 +56,11 @@ func (w *Wallet) Credit(txID string, c CurrencyType, amount int64) (int64, error
 	return w.balances[c], nil
 }
 
-// Debit subtracts amount once per txID, rejecting overdrafts atomically.
+// Debit subtracts amount once per txID, rejecting overdrafts.
 func (w *Wallet) Debit(txID string, c CurrencyType, amount int64) (int64, error) {
 	if amount <= 0 {
 		return 0, ErrInvalidAmount
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if txID != "" && w.seenTx[txID] {
 		return w.balances[c], nil
 	}
@@ -81,10 +74,8 @@ func (w *Wallet) Debit(txID string, c CurrencyType, amount int64) (int64, error)
 	return w.balances[c], nil
 }
 
-// ExportState returns a thread-safe copy of balances and seen transaction IDs for persistence.
+// ExportState returns a copy of balances and seen transaction IDs for persistence.
 func (w *Wallet) ExportState() (gold int64, gems int64, seenTx map[string]bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	seen := make(map[string]bool, len(w.seenTx))
 	for k, v := range w.seenTx {
 		if v {
@@ -96,8 +87,6 @@ func (w *Wallet) ExportState() (gold int64, gems int64, seenTx map[string]bool) 
 
 // RestoreState replaces balances and seen transaction IDs from a persisted character model.
 func (w *Wallet) RestoreState(gold, gems int64, seenTx map[string]bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	w.balances = map[CurrencyType]int64{
 		CurrencyGold: gold,
 		CurrencyGems: gems,
@@ -117,8 +106,8 @@ type MountDef struct {
 }
 
 // MountManager manages unlocked mounts and active mounted speed bonus synchronization.
+// It is private to a single PlayerActor and therefore lock-free.
 type MountManager struct {
-	mu      sync.Mutex
 	defs    map[uint32]MountDef
 	owned   map[uint32]bool
 	mounted uint32
@@ -129,8 +118,6 @@ func NewMountManager(defs map[uint32]MountDef) *MountManager {
 }
 
 func (m *MountManager) Unlock(mountID uint32) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if _, ok := m.defs[mountID]; !ok {
 		return ErrMountNotOwned
 	}
@@ -139,14 +126,11 @@ func (m *MountManager) Unlock(mountID uint32) error {
 }
 
 func (m *MountManager) MountAndSync(ctx context.Context, mountID uint32, base AttrProfile, syncer *AttrSyncer, push func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) (*pbi.AttrSyncReply, error) {
-	m.mu.Lock()
 	if !m.owned[mountID] {
-		m.mu.Unlock()
 		return nil, ErrMountNotOwned
 	}
 	def := m.defs[mountID]
 	m.mounted = mountID
-	m.mu.Unlock()
 
 	p := base
 	p.SpeedCm += def.SpeedBonusCm
@@ -156,9 +140,7 @@ func (m *MountManager) MountAndSync(ctx context.Context, mountID uint32, base At
 }
 
 func (m *MountManager) DismountAndSync(ctx context.Context, base AttrProfile, syncer *AttrSyncer, push func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) (*pbi.AttrSyncReply, error) {
-	m.mu.Lock()
 	m.mounted = 0
-	m.mu.Unlock()
 
 	p := base
 	p.MountID = 0
@@ -167,15 +149,11 @@ func (m *MountManager) DismountAndSync(ctx context.Context, base AttrProfile, sy
 }
 
 func (m *MountManager) ActiveMount() uint32 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	return m.mounted
 }
 
 // ExportState returns unlocked mount IDs and the currently active mount ID.
 func (m *MountManager) ExportState() (owned map[uint32]bool, active uint32) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make(map[uint32]bool, len(m.owned))
 	for id, ok := range m.owned {
 		if ok {
@@ -187,8 +165,6 @@ func (m *MountManager) ExportState() (owned map[uint32]bool, active uint32) {
 
 // RestoreState restores unlocked mounts and the currently active mount from persistence.
 func (m *MountManager) RestoreState(owned map[uint32]bool, active uint32) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.owned = make(map[uint32]bool, len(owned))
 	for id, ok := range owned {
 		if ok {
@@ -209,8 +185,8 @@ type AchievementDef struct {
 }
 
 // AchievementTracker guarantees each achievement unlocks and grants rewards at most once.
+// It is private to a single PlayerActor and therefore lock-free.
 type AchievementTracker struct {
-	mu       sync.Mutex
 	defs     map[string]AchievementDef
 	unlocked map[string]time.Time
 }
@@ -220,18 +196,14 @@ func NewAchievementTracker(defs map[string]AchievementDef) *AchievementTracker {
 }
 
 func (a *AchievementTracker) Unlock(id string, wallet *Wallet, now time.Time) (bool, error) {
-	a.mu.Lock()
 	def, ok := a.defs[id]
 	if !ok {
-		a.mu.Unlock()
 		return false, ErrAchievementNotFound
 	}
 	if _, already := a.unlocked[id]; already {
-		a.mu.Unlock()
 		return false, ErrAchievementUnlocked
 	}
 	a.unlocked[id] = now
-	a.mu.Unlock()
 
 	if def.RewardGold > 0 && wallet != nil {
 		_, _ = wallet.Credit("ach:"+id, CurrencyGold, def.RewardGold)
@@ -241,8 +213,6 @@ func (a *AchievementTracker) Unlock(id string, wallet *Wallet, now time.Time) (b
 
 // ExportState returns unlocked achievement IDs mapped to their unlock Unix timestamp.
 func (a *AchievementTracker) ExportState() map[string]int64 {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	out := make(map[string]int64, len(a.unlocked))
 	for id, ts := range a.unlocked {
 		out[id] = ts.UTC().Unix()
@@ -252,8 +222,6 @@ func (a *AchievementTracker) ExportState() map[string]int64 {
 
 // RestoreState restores unlocked achievements from persistence.
 func (a *AchievementTracker) RestoreState(unlocked map[string]int64) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.unlocked = make(map[string]time.Time, len(unlocked))
 	for id, ts := range unlocked {
 		a.unlocked[id] = time.Unix(ts, 0).UTC()

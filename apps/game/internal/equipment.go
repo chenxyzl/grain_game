@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"sync"
 	"time"
 
 	pbi "grain_game/proto/gen/inner"
@@ -22,24 +21,24 @@ const (
 )
 
 var (
-	ErrItemNotFound     = errors.New("item not found in bag")
+	ErrItemNotFound      = errors.New("item not found in bag")
 	ErrItemNotEquippable = errors.New("item is not equippable")
-	ErrAlreadyEquipped  = errors.New("item already equipped")
-	ErrSlotEmpty        = errors.New("equipment slot is empty")
-	ErrBagFull          = errors.New("bag capacity exceeded")
+	ErrAlreadyEquipped   = errors.New("item already equipped")
+	ErrSlotEmpty         = errors.New("equipment slot is empty")
+	ErrBagFull           = errors.New("bag capacity exceeded")
 )
 
 // ItemTemplate defines immutable item properties and equipment stat bonuses.
 type ItemTemplate struct {
-	TemplateID    uint64
-	Name          string
-	Slot          EquipSlot
-	MaxStack      int32
-	BonusMaxHP    int32
-	BonusAttack   int32
-	BonusDefense  int32
-	BonusSpeedCm  uint32
-	WeaponModel   uint32
+	TemplateID   uint64
+	Name         string
+	Slot         EquipSlot
+	MaxStack     int32
+	BonusMaxHP   int32
+	BonusAttack  int32
+	BonusDefense int32
+	BonusSpeedCm uint32
+	WeaponModel  uint32
 }
 
 // BagItem is a concrete owned item instance in either bag or an equipment slot.
@@ -51,13 +50,13 @@ type BagItem struct {
 
 // InventorySnapshot is the JSON-serializable persistence payload for relog verification.
 type InventorySnapshot struct {
-	Bag      []BagItem            `json:"bag"`
+	Bag      []BagItem             `json:"bag"`
 	Equipped map[EquipSlot]BagItem `json:"equipped"`
 }
 
 // InventoryState owns a character's bag and equipped items with strict item conservation.
+// It is private to a single PlayerActor and therefore lock-free.
 type InventoryState struct {
-	mu        sync.Mutex
 	capacity  int
 	templates map[uint64]ItemTemplate
 	bag       map[string]*BagItem
@@ -78,8 +77,6 @@ func NewInventoryState(capacity int, templates map[uint64]ItemTemplate) *Invento
 
 // AddItem inserts an item into the bag (stacking stackable items or rejecting duplicate UIDs).
 func (inv *InventoryState) AddItem(item BagItem) error {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	if item.UID == "" || item.Count <= 0 {
 		return errors.New("invalid item")
 	}
@@ -87,7 +84,6 @@ func (inv *InventoryState) AddItem(item BagItem) error {
 	if !ok {
 		return errors.New("unknown item template")
 	}
-	// Prevent duplicate UID across both bag and equipped slots.
 	if _, exists := inv.bag[item.UID]; exists {
 		return errors.New("duplicate item UID")
 	}
@@ -114,8 +110,6 @@ func (inv *InventoryState) AddItem(item BagItem) error {
 
 // RemoveItem revokes an item by exact itemUID or up to count units of templateID across bag and equipped slots.
 func (inv *InventoryState) RemoveItem(itemUID string, templateID uint64, count int32) (int32, error) {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	if itemUID != "" {
 		if it, ok := inv.bag[itemUID]; ok {
 			if count <= 0 || count >= it.Count {
@@ -178,12 +172,9 @@ func (inv *InventoryState) RemoveItem(itemUID string, templateID uint64, count i
 	return removed, nil
 }
 
-// Equip atomically moves an item from Bag to its EquipSlot, swapping any previously
-// equipped item back to Bag. Repeated equip of an already-equipped item returns ErrAlreadyEquipped
-// and never duplicates items.
+// Equip moves an item from Bag to its EquipSlot, swapping any previously equipped item back to Bag.
+// Repeated equip of an already-equipped item returns ErrAlreadyEquipped and never duplicates items.
 func (inv *InventoryState) Equip(itemUID string) (EquipSlot, error) {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	for slot, eq := range inv.equipped {
 		if eq.UID == itemUID {
 			return slot, ErrAlreadyEquipped
@@ -206,10 +197,8 @@ func (inv *InventoryState) Equip(itemUID string) (EquipSlot, error) {
 	return tpl.Slot, nil
 }
 
-// Unequip atomically moves an equipped item back to the bag.
+// Unequip moves an equipped item back to the bag.
 func (inv *InventoryState) Unequip(slot EquipSlot) error {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	eq, ok := inv.equipped[slot]
 	if !ok {
 		return ErrSlotEmpty
@@ -224,8 +213,6 @@ func (inv *InventoryState) Unequip(slot EquipSlot) error {
 
 // ComputeProfile deterministically derives character stats and weapon appearance from base + equipment.
 func (inv *InventoryState) ComputeProfile(base AttrProfile) AttrProfile {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	out := base
 	for _, eq := range inv.equipped {
 		tpl := inv.templates[eq.TemplateID]
@@ -240,24 +227,18 @@ func (inv *InventoryState) ComputeProfile(base AttrProfile) AttrProfile {
 	return out
 }
 
-// TotalUniqueItems returns the total count of unique item instances across bag + equipped (for conservation tests).
+// TotalUniqueItems returns the total count of unique item instances across bag + equipped.
 func (inv *InventoryState) TotalUniqueItems() int {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	return len(inv.bag) + len(inv.equipped)
 }
 
 // HasFreeSlots reports whether the bag has room for at least need additional non-stackable slots.
 func (inv *InventoryState) HasFreeSlots(need int) bool {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	return len(inv.bag)+need <= inv.capacity
 }
 
 // ListBagAndEquipped returns snapshots of bag items and equipped items for RPC replies.
 func (inv *InventoryState) ListBagAndEquipped() (bag []BagItem, equipped map[EquipSlot]BagItem) {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	bag = make([]BagItem, 0, len(inv.bag))
 	for _, it := range inv.bag {
 		bag = append(bag, *it)
@@ -272,8 +253,6 @@ func (inv *InventoryState) ListBagAndEquipped() (bag []BagItem, equipped map[Equ
 
 // MarshalSnapshot serializes bag & equipped state for persistence.
 func (inv *InventoryState) MarshalSnapshot() ([]byte, error) {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	snap := InventorySnapshot{
 		Bag:      make([]BagItem, 0, len(inv.bag)),
 		Equipped: make(map[EquipSlot]BagItem, len(inv.equipped)),
@@ -294,8 +273,6 @@ func (inv *InventoryState) UnmarshalSnapshot(raw []byte) error {
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return err
 	}
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	inv.bag = make(map[string]*BagItem, len(snap.Bag))
 	inv.equipped = make(map[EquipSlot]*BagItem, len(snap.Equipped))
 	for _, it := range snap.Bag {
@@ -311,8 +288,6 @@ func (inv *InventoryState) UnmarshalSnapshot(raw []byte) error {
 
 // RestoreFromItems replaces bag and equipped items directly from persisted model records.
 func (inv *InventoryState) RestoreFromItems(bag []BagItem, equipped map[EquipSlot]BagItem) {
-	inv.mu.Lock()
-	defer inv.mu.Unlock()
 	inv.bag = make(map[string]*BagItem, len(bag))
 	inv.equipped = make(map[EquipSlot]*BagItem, len(equipped))
 	for _, it := range bag {

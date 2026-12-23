@@ -380,12 +380,13 @@ func (o MailServiceOptions) withDefaults() MailServiceOptions {
 
 // MailService implements production-grade personal & global mail, atomic attachment claiming,
 // bag-capacity protection, safe deletion, mailbox cap eviction, rate limiting, and push notifications.
+// Per-character attachment claiming runs serially inside the owning PlayerActor and is backed by
+// atomic store-level ClaimAttachments, so no per-user in-memory claim mutex is needed.
 type MailService struct {
-	store     MailStore
-	opts      MailServiceOptions
-	rateMu    sync.Mutex
-	rateHits  map[uint64][]time.Time
-	claimLock sync.Map // uid -> *sync.Mutex (serializes per-user bag-check + claim)
+	store    MailStore
+	opts     MailServiceOptions
+	rateMu   sync.Mutex
+	rateHits map[uint64][]time.Time
 }
 
 func NewMailService(store MailStore, opts MailServiceOptions) *MailService {
@@ -397,11 +398,6 @@ func NewMailService(store MailStore, opts MailServiceOptions) *MailService {
 		opts:     opts.withDefaults(),
 		rateHits: make(map[uint64][]time.Time),
 	}
-}
-
-func (s *MailService) userClaimMu(uid uint64) *sync.Mutex {
-	v, _ := s.claimLock.LoadOrStore(uid, &sync.Mutex{})
-	return v.(*sync.Mutex)
 }
 
 func (s *MailService) checkPlayerRate(fromUID uint64, now time.Time) error {
@@ -695,12 +691,8 @@ func (s *MailService) ReadMail(ctx context.Context, uid, mailID uint64) (*ret.Ma
 	return toMailDetail(m), nil
 }
 
-// ClaimMail atomically verifies bag capacity, claims attachments once, and credits inventory + wallet.
+// ClaimMail verifies bag capacity, atomically marks attachments claimed in store, and credits inventory + wallet.
 func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, inv *InventoryState, wallet *Wallet) (*ret.ClaimMail_Reply, error) {
-	mu := s.userClaimMu(uid)
-	mu.Lock()
-	defer mu.Unlock()
-
 	now := s.opts.Now()
 	preview, err := s.store.GetMail(ctx, uid, mailID)
 	if err != nil {

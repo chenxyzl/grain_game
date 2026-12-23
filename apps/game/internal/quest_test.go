@@ -2,8 +2,6 @@ package internal
 
 import (
 	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
 )
 
@@ -48,22 +46,18 @@ func TestQuestKillDropRewardSaveAndIdempotentClaim(t *testing.T) {
 		t.Fatalf("kill 2 should complete quest: d2=%v c2=%v", dropped2, comp2)
 	}
 
-	// 4. Concurrent/retry ClaimReward -> EXACTLY ONE succeeds, gold granted ONCE!
-	var gold atomic.Int64
-	var claimedCount atomic.Int32
-	var wg sync.WaitGroup
+	// 4. Repeated ClaimReward retries (serialized in PlayerActor) -> EXACTLY ONE succeeds, gold granted ONCE!
+	var gold int64
+	claimedCount := 0
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := ql.ClaimReward("q_frontier_hunt", inv, func(g int64) { gold.Add(g) }); err == nil {
-				claimedCount.Add(1)
-			}
-		}()
+		if err := ql.ClaimReward("q_frontier_hunt", inv, func(g int64) { gold += g }); err == nil {
+			claimedCount++
+		} else if !errors.Is(err, ErrQuestAlreadyClaimed) {
+			t.Fatalf("unexpected claim error: %v", err)
+		}
 	}
-	wg.Wait()
-	if claimedCount.Load() != 1 || gold.Load() != 500 {
-		t.Fatalf("claim idempotency violated: claimed=%d gold=%d", claimedCount.Load(), gold.Load())
+	if claimedCount != 1 || gold != 500 {
+		t.Fatalf("claim idempotency violated: claimed=%d gold=%d", claimedCount, gold)
 	}
 
 	// 5. Persist & reload (reconnect) -> cannot re-claim reward or re-credit old kills!
@@ -83,10 +77,10 @@ func TestQuestKillDropRewardSaveAndIdempotentClaim(t *testing.T) {
 	if err := reloadedInv.UnmarshalSnapshot(rawInv); err != nil {
 		t.Fatal(err)
 	}
-	if err := reloadedQ.ClaimReward("q_frontier_hunt", reloadedInv, func(g int64) { gold.Add(g) }); !errors.Is(err, ErrQuestAlreadyClaimed) {
+	if err := reloadedQ.ClaimReward("q_frontier_hunt", reloadedInv, func(g int64) { gold += g }); !errors.Is(err, ErrQuestAlreadyClaimed) {
 		t.Fatalf("expected ErrQuestAlreadyClaimed after reconnect, got %v", err)
 	}
-	if gold.Load() != 500 {
-		t.Fatalf("gold duplicated after reconnect: %d", gold.Load())
+	if gold != 500 {
+		t.Fatalf("gold duplicated after reconnect: %d", gold)
 	}
 }

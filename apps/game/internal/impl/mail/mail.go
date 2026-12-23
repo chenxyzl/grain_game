@@ -1,8 +1,6 @@
 package mail
 
 import (
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"grain_game/apps/game/internal/iface"
@@ -12,22 +10,20 @@ import (
 
 var _ iface.IMails = (*Mails)(nil)
 
+// Mails is a PlayerActor module (private to one actor, therefore lock-free).
 type Mails struct {
 	iface.BasePlayerModule
-	mu     sync.RWMutex
-	nextID atomic.Uint64
+	nextID uint64
 	mails  map[uint64]*ret.GetMails_Mail
 }
 
 func (m *Mails) OnInit() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.mails == nil {
 		m.mails = make(map[uint64]*ret.GetMails_Mail)
 	}
 }
 
-func (m *Mails) ensureInitLocked() {
+func (m *Mails) ensureInit() {
 	if m.mails == nil {
 		m.mails = make(map[uint64]*ret.GetMails_Mail)
 	}
@@ -37,10 +33,9 @@ func (m *Mails) SendMail(template *pbi.MailTemplate) {
 	if template == nil {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ensureInitLocked()
-	id := m.nextID.Add(1)
+	m.ensureInit()
+	m.nextID++
+	id := m.nextID
 	rewards := make([]*ret.Item, 0, len(template.Rewards))
 	for _, r := range template.Rewards {
 		rewards = append(rewards, &ret.Item{Tid: r.Tid, Num: r.Num})
@@ -59,9 +54,7 @@ func (m *Mails) SendMail(template *pbi.MailTemplate) {
 }
 
 func (m *Mails) ReadMail(mailId uint64) ret.Code {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ensureInitLocked()
+	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime {
 		return ret.Code_isNil
@@ -71,9 +64,7 @@ func (m *Mails) ReadMail(mailId uint64) ret.Code {
 }
 
 func (m *Mails) DeleteMail(mailId uint64) ret.Code {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ensureInitLocked()
+	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime {
 		return ret.Code_isNil
@@ -86,9 +77,7 @@ func (m *Mails) DeleteMail(mailId uint64) ret.Code {
 }
 
 func (m *Mails) GetMailReward(mailId uint64) ret.Code {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.ensureInitLocked()
+	m.ensureInit()
 	mail, ok := m.mails[mailId]
 	if !ok || mail.DeletedTime || len(mail.Rewards) == 0 || mail.GetTime {
 		return ret.Code_isFalse
@@ -99,8 +88,6 @@ func (m *Mails) GetMailReward(mailId uint64) ret.Code {
 }
 
 func (m *Mails) GetMails(mailIds []uint64) []*ret.GetMails_Mail {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	if m.mails == nil {
 		return nil
 	}

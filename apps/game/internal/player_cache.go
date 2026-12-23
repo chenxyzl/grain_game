@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/chenxyzl/gsgen/gsmodel"
@@ -23,11 +22,8 @@ const (
 )
 
 // CharacterCache provides the single-writer in-memory persistence cache owned exclusively
-// by one PlayerActor. All character state mutations (location, inventory, equipment, wallet,
-// quests, mounts, achievements, soft-delete) mutate the same gsgen Character model and flow
-// through one Save(ctx, mode) entry point.
+// by one PlayerActor (lock-free, accessed serially inside the owning actor).
 type CharacterCache struct {
-	mu       sync.Mutex
 	owner    identity.AccountID
 	charID   identity.CharacterID
 	store    CharacterStore
@@ -44,8 +40,6 @@ func NewCharacterCache(store CharacterStore, owner identity.AccountID, charID id
 }
 
 func (c *CharacterCache) Load(ctx context.Context) (*model.Character, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.char != nil {
 		if c.char.GetDeleted() {
 			return nil, mongo.ErrNoDocuments
@@ -83,8 +77,6 @@ func (c *CharacterCache) Load(ctx context.Context) (*model.Character, error) {
 // LoadAllowDeleted loads the authoritative Character model even if soft-deleted
 // (used by GM inspection and idempotent soft-delete routed to PlayerActor).
 func (c *CharacterCache) LoadAllowDeleted(ctx context.Context) (*model.Character, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.char != nil {
 		return c.char, nil
 	}
@@ -104,15 +96,11 @@ func (c *CharacterCache) LoadAllowDeleted(ctx context.Context) (*model.Character
 
 // Character returns the currently cached gsgen model (nil if not yet loaded).
 func (c *CharacterCache) Character() *model.Character {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.char
 }
 
 // MarkLocationDirty updates cached spatial coordinates on the gsgen model only when changed.
 func (c *CharacterCache) MarkLocationDirty(mapID, sceneID string, x, y int32) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.char == nil {
 		return
 	}
@@ -139,8 +127,6 @@ func (c *CharacterCache) MarkLocationDirty(mapID, sceneID string, x, y int32) {
 // MarkDeleted marks the cached character soft-deleted in memory so FlushNow persists it
 // through the same single-writer dirty save path.
 func (c *CharacterCache) MarkDeleted(now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.char == nil || c.char.GetDeleted() {
 		return false
 	}
@@ -153,17 +139,12 @@ func (c *CharacterCache) MarkDeleted(now time.Time) bool {
 // For a brand-new character (starterInit == false), it captures the initial starter kit
 // into the gsgen model so it will be persisted cleanly without re-granting on restart.
 func (c *CharacterCache) HydrateRuntime(rt *CharacterRuntime) bool {
-	if rt == nil {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.char == nil || c.hydrated {
+	if rt == nil || c.char == nil || c.hydrated {
 		return false
 	}
 	c.hydrated = true
 	if !c.char.GetStarterInit() {
-		c.syncRuntimeLocked(rt)
+		c.syncRuntime(rt)
 		c.char.SetStarterInit(true)
 		return true
 	}
@@ -263,18 +244,13 @@ func (c *CharacterCache) HydrateRuntime(rt *CharacterRuntime) bool {
 // SyncFromRuntime diffs rt against the cached gsgen Character model so only truly changed
 // fields or sub-entries are marked dirty for minimal incremental MongoDB updates.
 func (c *CharacterCache) SyncFromRuntime(rt *CharacterRuntime) {
-	if rt == nil {
+	if rt == nil || c.char == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.char == nil {
-		return
-	}
-	c.syncRuntimeLocked(rt)
+	c.syncRuntime(rt)
 }
 
-func (c *CharacterCache) syncRuntimeLocked(rt *CharacterRuntime) {
+func (c *CharacterCache) syncRuntime(rt *CharacterRuntime) {
 	// 1. Wallet
 	gold, gems, seenTx := rt.Wallet.ExportState()
 	if c.char.GetGold() != gold {
@@ -322,8 +298,6 @@ func (c *CharacterCache) syncRuntimeLocked(rt *CharacterRuntime) {
 //     skips DB I/O if no fields are dirty.
 // On transient error, dirty flags remain set on c.char so the next attempt retries safely.
 func (c *CharacterCache) Save(ctx context.Context, mode SaveMode) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.char == nil || c.store == nil {
 		return nil
 	}
@@ -339,8 +313,6 @@ func (c *CharacterCache) Save(ctx context.Context, mode SaveMode) error {
 }
 
 func (c *CharacterCache) IsDirty() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.char != nil && c.char.IsDirty()
 }
 

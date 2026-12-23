@@ -126,10 +126,13 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		if h.gameplay == nil {
 			return c, nil, false, nil
 		}
-		rt := h.gameplay.ConfigureCharacter(id, c.GetName(), c.GetFaction())
-		activeRT = rt
-		firstInit := cache.HydrateRuntime(rt)
-		return c, rt, firstInit, nil
+		if activeRT == nil {
+			activeRT = h.gameplay.NewCharacterRuntime(id, c.GetName(), c.GetFaction())
+		} else {
+			h.gameplay.ConfigureRuntime(activeRT, c.GetName(), c.GetFaction())
+		}
+		firstInit := cache.HydrateRuntime(activeRT)
+		return c, activeRT, firstInit, nil
 	}
 	saveCache := func(fCtx context.Context, mode SaveMode) error {
 		if activeRT != nil {

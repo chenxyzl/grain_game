@@ -100,7 +100,7 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt1 := hub1.ConfigureCharacter(charID, ch1.GetName(), ch1.GetFaction())
+	rt1 := hub1.NewCharacterRuntime(charID, ch1.GetName(), ch1.GetFaction())
 	if !cache1.HydrateRuntime(rt1) {
 		t.Fatal("expected first hydration to capture starter kit")
 	}
@@ -176,7 +176,7 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt2 := hub2.ConfigureCharacter(charID, ch2.GetName(), ch2.GetFaction())
+	rt2 := hub2.NewCharacterRuntime(charID, ch2.GetName(), ch2.GetFaction())
 	if cache2.HydrateRuntime(rt2) {
 		t.Fatal("expected restart hydration to restore existing state, not re-initialize starter kit")
 	}

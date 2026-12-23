@@ -63,13 +63,16 @@ func (s *Services) NewPlayer() grain.Actor {
 		if s.gameplay == nil {
 			return c, nil, false, nil
 		}
-		rt := s.gameplay.ConfigureCharacter(charID, c.GetName(), c.GetFaction())
-		activeRT = rt
-		firstInit := cache.HydrateRuntime(rt)
-		if !firstInit {
-			s.gameplay.RefreshRuntimeStats(rt)
+		if activeRT == nil {
+			activeRT = s.gameplay.NewCharacterRuntime(charID, c.GetName(), c.GetFaction())
+		} else {
+			s.gameplay.ConfigureRuntime(activeRT, c.GetName(), c.GetFaction())
 		}
-		return c, rt, firstInit, nil
+		firstInit := cache.HydrateRuntime(activeRT)
+		if !firstInit {
+			s.gameplay.RefreshRuntimeStats(activeRT)
+		}
+		return c, activeRT, firstInit, nil
 	}
 	saveCache := func(ctx context.Context, mode SaveMode) error {
 		if cache == nil {
@@ -189,7 +192,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			if _, rt, _, err := ensureLoaded(reqCtx, 0, charID, false); err == nil && rt != nil {
 				return s.gameplay.RefreshRuntimeStats(rt), nil
 			}
-			return s.gameplay.Runtime(charID, "").Syncer.Snapshot(), nil
+			return getSyncer(pull.Uid).Snapshot(), nil
 		}
 		return getSyncer(pull.Uid).Snapshot(), nil
 	})
@@ -256,7 +259,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			goldBefore = rt.Wallet.Balance(CurrencyGold)
 			gemsBefore = rt.Wallet.Balance(CurrencyGems)
 		}
-		rep := s.dispatchFormal(reqCtx, c, env.Req, pushAttr)
+		rep := s.dispatchFormal(reqCtx, c, rt, env.Req, pushAttr)
 		if rep != nil && rep.Code == 0 && rt != nil {
 			cache.SyncFromRuntime(rt)
 			goldAfter := rt.Wallet.Balance(CurrencyGold)
@@ -483,7 +486,7 @@ func (s *Services) dispatchFormal(ctx context.Context, c interface {
 	GetName() string
 	GetServerId() string
 	GetFaction() uint32
-}, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+}, rt *CharacterRuntime, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetUserInfo:
@@ -524,10 +527,9 @@ func (s *Services) dispatchFormal(ctx context.Context, c interface {
 		reply.Data = raw
 		return reply
 	default:
-		if s.gameplay != nil {
-			charID := identity.CharacterID(c.GetId())
-			s.gameplay.ConfigureCharacter(charID, c.GetName(), c.GetFaction())
-			return s.gameplay.HandleRPC(ctx, charID, c.GetName(), c.GetServerId(), r, pushAttr)
+		if s.gameplay != nil && rt != nil {
+			s.gameplay.ConfigureRuntime(rt, c.GetName(), c.GetFaction())
+			return s.gameplay.HandleRPC(ctx, rt, c.GetServerId(), r, pushAttr)
 		}
 		reply.Code = 404
 		return reply

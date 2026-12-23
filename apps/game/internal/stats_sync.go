@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -41,8 +40,8 @@ func DefaultAttrProfile() AttrProfile {
 
 // AttrSyncer maintains monotonically versioned attribute snapshots for a character
 // and handles versioned retries and full-snapshot pulls after Avatar rebuilds.
+// It is private to a single PlayerActor and therefore lock-free.
 type AttrSyncer struct {
-	mu       sync.RWMutex
 	uid      uint64
 	revision uint64
 	profile  AttrProfile
@@ -59,21 +58,13 @@ func NewAttrSyncer(uid uint64, base AttrProfile) *AttrSyncer {
 
 // Update replaces the authoritative profile, increments revision, and returns the new full snapshot.
 func (s *AttrSyncer) Update(next AttrProfile) *pbi.AttrSnapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.revision++
 	s.profile = next
-	return s.snapshotLocked()
+	return s.Snapshot()
 }
 
 // Snapshot returns a copy of the latest full attribute snapshot (used for Avatar rebuild pull).
 func (s *AttrSyncer) Snapshot() *pbi.AttrSnapshot {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.snapshotLocked()
-}
-
-func (s *AttrSyncer) snapshotLocked() *pbi.AttrSnapshot {
 	return &pbi.AttrSnapshot{
 		Uid:           s.uid,
 		Revision:      s.revision,
@@ -117,13 +108,10 @@ func (s *AttrSyncer) SyncWithRetry(ctx context.Context, maxAttempts int, backoff
 			lastErr = errors.New("empty attr sync reply")
 			continue
 		}
-		s.mu.Lock()
 		if rep.Revision > s.synced {
 			s.synced = rep.Revision
 		}
-		curRev := s.revision
-		s.mu.Unlock()
-		if rep.Revision >= curRev {
+		if rep.Revision >= s.revision {
 			return rep, nil
 		}
 		lastErr = errors.New("avatar revision behind player revision")
@@ -132,7 +120,5 @@ func (s *AttrSyncer) SyncWithRetry(ctx context.Context, maxAttempts int, backoff
 }
 
 func (s *AttrSyncer) SyncedRevision() uint64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	return s.synced
 }

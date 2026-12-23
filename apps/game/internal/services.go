@@ -130,9 +130,15 @@ func (s *Services) AttachSystem(sys *grain.System) {
 					ref.Tell(&pbi.NPCSync{Uid: npcID, Hp: hp, MaxHp: maxHP, Dead: dead})
 				}
 			},
-			func(charID identity.CharacterID, snap *pbi.AttrSnapshot) {
-				if ref, err := sys.ClusterRef(common.AvatarKind, FormalActorName(charID)); err == nil {
-					ref.Tell(snap)
+			func(ctx context.Context, charID identity.CharacterID) {
+				pRef, pErr := sys.ClusterRef(common.PlayerKind, FormalActorName(charID))
+				if pErr != nil {
+					return
+				}
+				if snap, sErr := grain.Ask[*pbi.AttrSnapshot](ctx, pRef, &pbi.AttrPullRequest{Uid: uint64(charID)}); sErr == nil && snap != nil {
+					if aRef, aErr := sys.ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
+						aRef.Tell(snap)
+					}
 				}
 			},
 		)

@@ -3,8 +3,6 @@ package internal
 import (
 	"context"
 	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,21 +18,21 @@ func TestD01WalletMountsAndAchievements(t *testing.T) {
 	if bal, err := w.Credit("tx-1", CurrencyGold, 1000); err != nil || bal != 1000 {
 		t.Fatalf("duplicate credit broke balance: %d %v", bal, err)
 	}
-	// Concurrent debits of 200 each from 1000 -> EXACTLY 5 succeed, balance stays 0 (never negative!)
-	var okDebits atomic.Int32
-	var wg sync.WaitGroup
+	// Serialized debits of 200 each from 1000 (as processed by PlayerActor) -> EXACTLY 5 succeed, balance never goes negative!
+	okDebits := 0
 	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			if _, err := w.Debit("debit-"+string(rune('a'+i)), CurrencyGold, 200); err == nil {
-				okDebits.Add(1)
-			}
-		}(i)
+		if _, err := w.Debit("debit-"+string(rune('a'+i)), CurrencyGold, 200); err == nil {
+			okDebits++
+		} else if !errors.Is(err, ErrInsufficientFunds) {
+			t.Fatalf("unexpected debit error: %v", err)
+		}
 	}
-	wg.Wait()
-	if okDebits.Load() != 5 || w.Balance(CurrencyGold) != 0 {
-		t.Fatalf("wallet consistency violated: okDebits=%d balance=%d", okDebits.Load(), w.Balance(CurrencyGold))
+	if okDebits != 5 || w.Balance(CurrencyGold) != 0 {
+		t.Fatalf("wallet consistency violated: okDebits=%d balance=%d", okDebits, w.Balance(CurrencyGold))
+	}
+	// Replaying an already-applied debit txID is idempotent and does not error or double-debit
+	if bal, err := w.Debit("debit-a", CurrencyGold, 200); err != nil || bal != 0 {
+		t.Fatalf("duplicate debit replay failed: bal=%d err=%v", bal, err)
 	}
 
 	// Mount speed bonus syncs to Avatar, dismount restores base speed
@@ -57,21 +55,18 @@ func TestD01WalletMountsAndAchievements(t *testing.T) {
 		t.Fatalf("dismount speed sync failed: speed=%d err=%v", avatarSpeed, err)
 	}
 
-	// Achievement unlocks EXACTLY ONCE under concurrency and credits reward gold once
+	// Achievement unlocks EXACTLY ONCE across repeated unlock attempts and credits reward gold once
 	ach := NewAchievementTracker(map[string]AchievementDef{"first_cross": {ID: "first_cross", Title: "Border Walker", RewardGold: 250}})
-	var unlocked atomic.Int32
+	unlocked := 0
 	now := time.Now().UTC()
 	for range 12 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if ok, err := ach.Unlock("first_cross", w, now); err == nil && ok {
-				unlocked.Add(1)
-			}
-		}()
+		if ok, err := ach.Unlock("first_cross", w, now); err == nil && ok {
+			unlocked++
+		} else if !errors.Is(err, ErrAchievementUnlocked) {
+			t.Fatalf("unexpected achievement unlock error: %v", err)
+		}
 	}
-	wg.Wait()
-	if unlocked.Load() != 1 || w.Balance(CurrencyGold) != 250 {
-		t.Fatalf("achievement unlock violated once-only invariant: unlocked=%d gold=%d", unlocked.Load(), w.Balance(CurrencyGold))
+	if unlocked != 1 || w.Balance(CurrencyGold) != 250 {
+		t.Fatalf("achievement unlock violated once-only invariant: unlocked=%d gold=%d", unlocked, w.Balance(CurrencyGold))
 	}
 }

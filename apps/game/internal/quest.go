@@ -3,7 +3,6 @@ package internal
 import (
 	"encoding/json"
 	"errors"
-	"sync"
 )
 
 var (
@@ -37,8 +36,8 @@ type QuestLogSnapshot struct {
 }
 
 // QuestLog tracks quest acceptance, idempotent kill/drop credit, reward claims, and persistence.
+// It is private to a single PlayerActor and therefore lock-free.
 type QuestLog struct {
-	mu        sync.Mutex
 	defs      map[string]QuestDef
 	progress  map[string]*QuestProgress
 	seenKills map[string]bool
@@ -53,8 +52,6 @@ func NewQuestLog(defs map[string]QuestDef) *QuestLog {
 }
 
 func (q *QuestLog) Accept(questID string) (*QuestProgress, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	if _, ok := q.defs[questID]; !ok {
 		return nil, ErrQuestNotFound
 	}
@@ -70,8 +67,6 @@ func (q *QuestLog) Accept(questID string) (*QuestProgress, error) {
 
 // RecordKill applies a kill event idempotently by killEventID, awarding loot drops and quest progress once.
 func (q *QuestLog) RecordKill(killEventID string, npcTemplate uint32, dropTemplate uint64, inv *InventoryState) (dropped bool, completedQuests []string) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	if killEventID == "" || q.seenKills[killEventID] {
 		return false, nil
 	}
@@ -100,10 +95,8 @@ func (q *QuestLog) RecordKill(killEventID string, npcTemplate uint32, dropTempla
 	return dropped, completedQuests
 }
 
-// ClaimReward atomically marks a completed quest claimed and grants gold + item reward exactly once.
+// ClaimReward marks a completed quest claimed and grants gold + item reward exactly once.
 func (q *QuestLog) ClaimReward(questID string, inv *InventoryState, grantGold func(int64)) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	def, ok := q.defs[questID]
 	if !ok {
 		return ErrQuestNotFound
@@ -135,8 +128,6 @@ func (q *QuestLog) ClaimReward(questID string, inv *InventoryState, grantGold fu
 }
 
 func (q *QuestLog) MarshalSnapshot() ([]byte, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	snap := QuestLogSnapshot{
 		Quests:    make(map[string]QuestProgress, len(q.progress)),
 		SeenKills: make([]string, 0, len(q.seenKills)),
@@ -155,8 +146,6 @@ func (q *QuestLog) UnmarshalSnapshot(raw []byte) error {
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return err
 	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	q.progress = make(map[string]*QuestProgress, len(snap.Quests))
 	for id, p := range snap.Quests {
 		cp := p
@@ -169,10 +158,8 @@ func (q *QuestLog) UnmarshalSnapshot(raw []byte) error {
 	return nil
 }
 
-// ExportState returns a thread-safe snapshot of quest progress and seen kill event IDs.
+// ExportState returns a snapshot of quest progress and seen kill event IDs.
 func (q *QuestLog) ExportState() (map[string]QuestProgress, map[string]bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	prog := make(map[string]QuestProgress, len(q.progress))
 	for id, p := range q.progress {
 		if p != nil {
@@ -190,8 +177,6 @@ func (q *QuestLog) ExportState() (map[string]QuestProgress, map[string]bool) {
 
 // RestoreState restores quest progress and seen kill event IDs from persistence.
 func (q *QuestLog) RestoreState(progress map[string]QuestProgress, seenKills map[string]bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	q.progress = make(map[string]*QuestProgress, len(progress))
 	for id, p := range progress {
 		cp := p

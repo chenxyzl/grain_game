@@ -54,7 +54,8 @@ func DefaultAchievementDefs() map[string]AchievementDef {
 	}
 }
 
-// CharacterRuntime bundles per-character gameplay state owned by Game.
+// CharacterRuntime bundles per-character gameplay state owned exclusively by one PlayerActor
+// (lock-free, never shared across actors).
 type CharacterRuntime struct {
 	CharID       identity.CharacterID
 	Name         string
@@ -68,23 +69,23 @@ type CharacterRuntime struct {
 	CurSceneID   string
 }
 
-// GameplayHub coordinates Mail, Inventory/Equipment, Combat, Quests, Progression,
-// SeasonRank, and InstanceManager RPCs for formal characters.
+// GameplayHub provides shared game definitions and process-level services (Mail, Combat,
+// SeasonRank, InstanceManager) without holding per-character mutable state.
+// Each PlayerActor owns its own private CharacterRuntime.
 type GameplayHub struct {
-	mu              sync.Mutex
-	runtimes        map[identity.CharacterID]*CharacterRuntime
-	mail            *MailService
-	combat          *combat.Engine
-	seasons         *SeasonRankService
-	instances       *world.InstanceManager
-	templates       map[uint64]ItemTemplate
-	quests          map[string]QuestDef
-	npcRespawnDelay time.Duration
-	respawnTimers   map[uint64]*time.Timer
-	closed          bool
-	syncNPC         func(npcID uint64, hp, maxHP int32, dead bool)
-	syncPlayerAttr  func(charID identity.CharacterID, snap *pbi.AttrSnapshot)
-	teleportPlayer  func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
+	mu                  sync.Mutex
+	mail                *MailService
+	combat              *combat.Engine
+	seasons             *SeasonRankService
+	instances           *world.InstanceManager
+	templates           map[uint64]ItemTemplate
+	quests              map[string]QuestDef
+	npcRespawnDelay     time.Duration
+	respawnTimers       map[uint64]*time.Timer
+	closed              bool
+	syncNPC             func(npcID uint64, hp, maxHP int32, dead bool)
+	notifyPlayerDamaged func(ctx context.Context, charID identity.CharacterID)
+	teleportPlayer      func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
 }
 
 const defaultNPCRespawnDelay = 3 * time.Second
@@ -113,7 +114,6 @@ func NewGameplayHub(mail *MailService) *GameplayHub {
 	_, _ = instMgr.CreateInstance("w1", "main", "overworld")
 
 	return &GameplayHub{
-		runtimes:        make(map[identity.CharacterID]*CharacterRuntime),
 		mail:            mail,
 		combat:          eng,
 		seasons:         NewSeasonRankService(nil, nil),
@@ -125,11 +125,12 @@ func NewGameplayHub(mail *MailService) *GameplayHub {
 	}
 }
 
-// SetWorldSyncers attaches async push callbacks so NPC HP/death/respawn and PvP player HP updates propagate to World immediately.
-func (h *GameplayHub) SetWorldSyncers(syncNPC func(npcID uint64, hp, maxHP int32, dead bool), syncPlayer func(charID identity.CharacterID, snap *pbi.AttrSnapshot)) {
+// SetWorldSyncers attaches push callbacks so NPC HP/death/respawn updates propagate to World
+// and PvP target damage notifies the victim's own PlayerActor (preserving single-writer isolation).
+func (h *GameplayHub) SetWorldSyncers(syncNPC func(npcID uint64, hp, maxHP int32, dead bool), notifyPlayerDamaged func(ctx context.Context, charID identity.CharacterID)) {
 	h.mu.Lock()
 	h.syncNPC = syncNPC
-	h.syncPlayerAttr = syncPlayer
+	h.notifyPlayerDamaged = notifyPlayerDamaged
 	h.mu.Unlock()
 }
 
@@ -208,14 +209,11 @@ func (h *GameplayHub) scheduleNPCRespawn(targetID world.ID) {
 	h.mu.Unlock()
 }
 
-func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *CharacterRuntime {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if rt, ok := h.runtimes[charID]; ok {
-		if name != "" {
-			rt.Name = name
-		}
-		return rt
+// NewCharacterRuntime constructs a private, lock-free CharacterRuntime owned exclusively
+// by the caller's PlayerActor.
+func (h *GameplayHub) NewCharacterRuntime(charID identity.CharacterID, name string, faction uint32) *CharacterRuntime {
+	if faction == 0 {
+		faction = combat.FactionDawn
 	}
 	inv := NewInventoryState(40, h.templates)
 	_ = inv.AddItem(BagItem{UID: fmt.Sprintf("starter_sword_%d", charID), TemplateID: 101, Count: 1})
@@ -227,10 +225,12 @@ func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *Charact
 	mounts := NewMountManager(DefaultMountDefs())
 	_ = mounts.Unlock(1)
 
-	syncer := NewAttrSyncer(uint64(charID), DefaultAttrProfile())
+	base := DefaultAttrProfile()
+	base.Faction = faction
+	syncer := NewAttrSyncer(uint64(charID), base)
 	snap := syncer.Snapshot()
 	h.combat.UpsertUnit(world.ID{Number: uint64(charID)}, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
-	h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, combat.FactionDawn)
+	h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, faction)
 	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 1)
 	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 2)
 	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 3)
@@ -238,7 +238,7 @@ func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *Charact
 	rt := &CharacterRuntime{
 		CharID:       charID,
 		Name:         name,
-		Faction:      combat.FactionDawn,
+		Faction:      faction,
 		Inventory:    inv,
 		Wallet:       w,
 		Mounts:       mounts,
@@ -247,7 +247,6 @@ func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *Charact
 		Syncer:       syncer,
 		CurSceneID:   "overworld",
 	}
-	h.runtimes[charID] = rt
 	// Send welcome system mail idempotently on first character load
 	_, _ = h.mail.SendSystemMail(context.Background(), &MailRecord{
 		ToUID:          uint64(charID),
@@ -295,22 +294,22 @@ func (h *GameplayHub) RefreshRuntimeStats(rt *CharacterRuntime) *pbi.AttrSnapsho
 	return rt.Syncer.Update(prof)
 }
 
-// ConfigureCharacter updates runtime metadata (name & faction) and syncs combat/attr profiles only when changed.
-func (h *GameplayHub) ConfigureCharacter(charID identity.CharacterID, name string, faction uint32) *CharacterRuntime {
-	rt := h.Runtime(charID, name)
+// ConfigureRuntime updates private runtime metadata (name & faction) and syncs combat/attr profiles when changed.
+func (h *GameplayHub) ConfigureRuntime(rt *CharacterRuntime, name string, faction uint32) {
+	if rt == nil {
+		return
+	}
+	if name != "" {
+		rt.Name = name
+	}
 	if faction == 0 {
 		faction = combat.FactionDawn
 	}
-	h.mu.Lock()
-	changed := rt.Faction != faction
-	rt.Faction = faction
-	h.mu.Unlock()
-	if changed || rt.Syncer.Snapshot().Faction != faction {
-		h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, faction)
-		prof := h.buildProfile(rt, true)
-		rt.Syncer.Update(prof)
+	if rt.Faction != faction || rt.Syncer.Snapshot().Faction != faction {
+		rt.Faction = faction
+		h.combat.SetUnitFaction(world.ID{Number: uint64(rt.CharID)}, faction)
+		rt.Syncer.Update(h.buildProfile(rt, true))
 	}
-	return rt
 }
 
 // SyncMovement keeps combat coordinates and safe-zone state aligned with authoritative World replies.
@@ -344,9 +343,13 @@ func isMailRPC(id int32) bool {
 	}
 }
 
-// HandleRPC dispatches Mail, Inventory/Equipment, Combat, Quest, Progression, SeasonRank, and Instance RPCs.
-func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID, name, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
-	rt := h.Runtime(charID, name)
+// HandleRPC dispatches Mail, Inventory/Equipment, Combat, Quest, Progression, SeasonRank,
+// and Instance RPCs against the owning PlayerActor's private CharacterRuntime.
+func (h *GameplayHub) HandleRPC(ctx context.Context, rt *CharacterRuntime, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+	if rt == nil {
+		return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 500, Msg: "missing character runtime"}
+	}
+	charID := rt.CharID
 	if isMailRPC(r.RpcId) {
 		return h.mail.HandleMailRPC(ctx, uint64(charID), rt.Name, serverID, rt.Inventory, rt.Wallet, r)
 	}
@@ -466,18 +469,14 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 				rt.Syncer.Update(h.buildProfile(rt, true))
 				_, _ = rt.Syncer.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
 			}
-			// Sync PvP target HP on Game runtime & push to target's World Avatar so spectators & victim see damage immediately.
+			// Notify PvP victim's owning PlayerActor to refresh and push its own HP snapshot to World.
 			if !res.TargetID.NPC && res.Damage > 0 {
 				tCharID := identity.CharacterID(res.TargetID.Number)
 				h.mu.Lock()
-				tRT := h.runtimes[tCharID]
-				syncP := h.syncPlayerAttr
+				notify := h.notifyPlayerDamaged
 				h.mu.Unlock()
-				if tRT != nil {
-					tSnap := tRT.Syncer.Update(h.buildProfile(tRT, true))
-					if syncP != nil {
-						syncP(tCharID, tSnap)
-					}
+				if notify != nil {
+					notify(ctx, tCharID)
 				}
 			}
 			out = &ret.CastSkill_Reply{
@@ -517,7 +516,6 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		rt.Quests.mu.Lock()
 		for _, id := range keys {
 			def := h.quests[id]
 			p := rt.Quests.progress[id]
@@ -530,7 +528,6 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 			}
 			rep.Quests = append(rep.Quests, qv)
 		}
-		rt.Quests.mu.Unlock()
 		out = rep
 
 	case ret.Rpc_AcceptQuest:
@@ -565,12 +562,10 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 		}
 
 	case ret.Rpc_GetProgression:
-		rt.Achievements.mu.Lock()
 		unlocked := make([]string, 0, len(rt.Achievements.unlocked))
 		for id := range rt.Achievements.unlocked {
 			unlocked = append(unlocked, id)
 		}
-		rt.Achievements.mu.Unlock()
 		sort.Strings(unlocked)
 		out = &ret.GetProgression_Reply{
 			Gold:                 rt.Wallet.Balance(CurrencyGold),
