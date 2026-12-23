@@ -70,7 +70,7 @@ func (c *areaCache) accept(batch *pbi.RegionBatch, now time.Time) {
 			continue
 		}
 		if old := c.bodies[id]; old != nil {
-			if old.Updated > b.Updated || old.Updated == b.Updated && old.Epoch > b.Epoch {
+			if old.Epoch > b.Epoch || (old.Epoch == b.Epoch && old.Updated > b.Updated) {
 				continue
 			}
 			c.grid.Remove(world.Entity{ID: id, Position: position(old)})

@@ -19,7 +19,7 @@ func (a *regionActor) scheduleFeed() {
 	if a.feed.pending || len(a.bodies) == 0 && (a.feed.cursor == nil || a.feed.cursor.Version == a.log.version) {
 		return
 	}
-	_, err := a.ScheduleOnce(4*framePeriod, &pbi.AreaFlush{})
+	_, err := a.ScheduleOnce(2*framePeriod, &pbi.AreaFlush{})
 	a.feed.pending = err == nil
 	if err != nil {
 		a.Logger().Warn("area timer", "err", err)

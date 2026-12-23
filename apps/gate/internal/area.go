@@ -66,7 +66,7 @@ func (s *socket) send(r *ret.ReplyPack) error {
 }
 func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 	var view areaView
-	tick := time.NewTicker(230 * time.Millisecond)
+	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {

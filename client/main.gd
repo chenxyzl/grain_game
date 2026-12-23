@@ -78,8 +78,14 @@ var chat_panel: ColorRect
 var chat_log_label: Label
 var chat_input: LineEdit
 var chat_lines: Array = []
+var sys_menu_panel: ColorRect
+var sys_menu_visible := false
 var last_notice := ""
 var mounted := false
+
+const REMOTE_INTERP_DELAY_MS := 140
+const REMOTE_DESPAWN_GRACE_MS := 400
+const REMOTE_SNAP_DISTANCE := 8.0
 
 func mesh(parent: Node3D, shape: PrimitiveMesh, pos: Vector3, color: Color) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
@@ -210,7 +216,7 @@ func _ready():
 	var controls := Label.new()
 	controls.text = "WASD Move / RMB Orbit / F AOI / F3 Debug / M Mail / B Build / Space Attack / Q Quest / G Mount / ESC Char"
 	controls.position = Vector2(20,680)
-	controls.text = "WASD Move | M Mail | I Bag | Enter Chat | Space Slash | Q Quest | G Mount | B Plot | F AOI | F3 Debug | ESC Chars"
+	controls.text = "WASD Move | M Mail | I Bag | Enter Chat | Space Slash | Q Quest | G Mount | B Plot | F AOI | F3 Debug | ESC Close/Menu"
 	controls.add_theme_constant_override("outline_size",5)
 	layer.add_child(controls)
 	minimap.position = Vector2(1060,20)
@@ -219,6 +225,7 @@ func _ready():
 	_build_mail_ui(layer)
 	_build_bag_ui(layer)
 	_build_chat_ui(layer)
+	_build_sys_menu_ui(layer)
 	_build_auth_ui(layer)
 	net.moved.connect(on_move)
 	net.area.connect(on_area)
@@ -247,10 +254,18 @@ func _build_mail_ui(layer: CanvasLayer):
 	box_v.position = Vector2(16, 12)
 	box_v.size = Vector2(448, 536)
 	mail_panel.add_child(box_v)
+	var mail_hdr_row := HBoxContainer.new()
+	box_v.add_child(mail_hdr_row)
 	var hdr := Label.new()
-	hdr.text = "MAILBOX (M to close)"
+	hdr.text = "MAILBOX [M]"
+	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_theme_font_size_override("font_size", 18)
-	box_v.add_child(hdr)
+	mail_hdr_row.add_child(hdr)
+	var b_mail_close := Button.new()
+	b_mail_close.text = "X"
+	b_mail_close.custom_minimum_size = Vector2(30, 0)
+	b_mail_close.pressed.connect(_close_mail)
+	mail_hdr_row.add_child(b_mail_close)
 	mail_list = ItemList.new()
 	mail_list.custom_minimum_size = Vector2(440, 180)
 	mail_list.item_selected.connect(func(idx: int):
@@ -333,10 +348,18 @@ func _build_bag_ui(layer: CanvasLayer):
 	v.position = Vector2(12, 10)
 	v.size = Vector2(376, 370)
 	bag_panel.add_child(v)
+	var bag_hdr_row := HBoxContainer.new()
+	v.add_child(bag_hdr_row)
 	var hdr := Label.new()
 	hdr.text = "INVENTORY & EQUIPMENT [I]"
+	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_theme_font_size_override("font_size", 16)
-	v.add_child(hdr)
+	bag_hdr_row.add_child(hdr)
+	var b_bag_close := Button.new()
+	b_bag_close.text = "X"
+	b_bag_close.custom_minimum_size = Vector2(30, 0)
+	b_bag_close.pressed.connect(_close_bag)
+	bag_hdr_row.add_child(b_bag_close)
 	bag_stats_label = Label.new()
 	bag_stats_label.text = "HP: --  ATK: --  DEF: --  SPD: --"
 	v.add_child(bag_stats_label)
@@ -449,6 +472,80 @@ func _build_debug_overlay(layer: CanvasLayer):
 	debug_label.add_theme_font_size_override("font_size", 14)
 	debug_label.modulate = Color("d8f3dc")
 	debug_panel.add_child(debug_label)
+	var b_dbg_close := Button.new()
+	b_dbg_close.text = "X"
+	b_dbg_close.position = Vector2(404, 6)
+	b_dbg_close.size = Vector2(30, 26)
+	b_dbg_close.pressed.connect(_close_debug)
+	debug_panel.add_child(b_dbg_close)
+
+func _build_sys_menu_ui(layer: CanvasLayer):
+	sys_menu_panel = ColorRect.new()
+	sys_menu_panel.color = Color(0.03, 0.06, 0.10, 0.94)
+	sys_menu_panel.position = Vector2(490, 240)
+	sys_menu_panel.size = Vector2(300, 190)
+	sys_menu_panel.visible = false
+	layer.add_child(sys_menu_panel)
+	var v := VBoxContainer.new()
+	v.position = Vector2(18, 14)
+	v.size = Vector2(264, 162)
+	sys_menu_panel.add_child(v)
+	var hdr_row := HBoxContainer.new()
+	v.add_child(hdr_row)
+	var title := Label.new()
+	title.text = "MENU [ESC]"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 18)
+	hdr_row.add_child(title)
+	var b_close := Button.new()
+	b_close.text = "X"
+	b_close.custom_minimum_size = Vector2(30, 0)
+	b_close.pressed.connect(_close_sys_menu)
+	hdr_row.add_child(b_close)
+	var b_resume := Button.new()
+	b_resume.text = "Resume Game"
+	b_resume.pressed.connect(_close_sys_menu)
+	v.add_child(b_resume)
+	var b_chars := Button.new()
+	b_chars.text = "Return to Character Select"
+	b_chars.pressed.connect(func():
+		_close_all_panels()
+		if net.formal_mode and net.joined:
+			net.leave_world()
+	)
+	v.add_child(b_chars)
+
+func _close_mail():
+	mail_visible = false
+	if mail_panel != null:
+		mail_panel.visible = false
+
+func _close_bag():
+	bag_visible = false
+	if bag_panel != null:
+		bag_panel.visible = false
+
+func _close_debug():
+	debug_visible = false
+	if debug_panel != null:
+		debug_panel.visible = false
+
+func _close_sys_menu():
+	sys_menu_visible = false
+	if sys_menu_panel != null:
+		sys_menu_panel.visible = false
+
+func _close_build_mode():
+	build_mode = false
+	if ghost_mesh != null:
+		ghost_mesh.visible = false
+
+func _close_all_panels():
+	_close_mail()
+	_close_bag()
+	_close_debug()
+	_close_sys_menu()
+	_close_build_mode()
 
 func _build_auth_ui(layer: CanvasLayer):
 	auth_overlay = ColorRect.new()
@@ -647,11 +744,13 @@ func on_move(data: Dictionary):
 	gates[nd] = true
 
 func clear_others():
+	_close_all_panels()
 	for entry in others.values():
-		entry.body.queue_free()
+		(entry["body"] as Node3D).queue_free()
 	others.clear()
 
 func on_area(change: Dictionary):
+	var now_ms := Time.get_ticks_msec()
 	if change.get(2,0):
 		clear_others()
 	for op in [5,3,4]:
@@ -660,9 +759,9 @@ func on_area(change: Dictionary):
 			var npc: bool = row.get(2,0)==1
 			var key := ("NPC " if npc else "P ") + str(row.get(1,0))
 			if op==5:
+				# Grace window prevents flicker/teleport during cross-region handoff.
 				if others.has(key):
-					others[key].body.queue_free()
-					others.erase(key)
+					others[key]["leaving_at"] = now_ms
 				continue
 			var tx := Wire.signed(row.get(3,0))/100.0
 			var tz := Wire.signed(row.get(4,0))/100.0
@@ -670,12 +769,65 @@ func on_area(change: Dictionary):
 			if not others.has(key):
 				var body := figure(Color("ce6a36") if npc else Color("54419d"),key if npc else "P"+key.right(3))
 				body.position = target
-				others[key] = {"body":body,"target":target}
+				others[key] = {
+					"body": body,
+					"target": target,
+					"snapshots": [{"t": now_ms, "pos": target}],
+					"vel": Vector3.ZERO,
+					"leaving_at": 0,
+				}
+			else:
+				var entry: Dictionary = others[key]
+				entry["leaving_at"] = 0
+				entry["target"] = target
+				var snaps: Array = entry["snapshots"]
+				if not snaps.is_empty():
+					var prev: Dictionary = snaps[snaps.size() - 1]
+					var dt_ms: int = now_ms - int(prev["t"])
+					if dt_ms <= 0:
+						prev["pos"] = target
+					else:
+						# If entity was idle for >250ms before moving again, anchor the idle snapshot
+						# one server tick (100ms) prior so the first step glides smoothly instead of jumping.
+						if dt_ms > 250:
+							prev["t"] = now_ms - 100
+							dt_ms = 100
+						var prev_pos: Vector3 = prev["pos"]
+						var inst_vel: Vector3 = (target - prev_pos) / (float(dt_ms) / 1000.0)
+						entry["vel"] = (entry["vel"] as Vector3).lerp(inst_vel, 0.5)
+						snaps.append({"t": now_ms, "pos": target})
+						if snaps.size() > 10:
+							snaps.pop_front()
+				else:
+					snaps.append({"t": now_ms, "pos": target})
 			if not npc:
 				player_seen = true
 			if npc and op==4:
 				seen_npc = true
-			others[key].target = target
+
+func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is LineEdit:
+			focused.release_focus()
+			get_viewport().set_input_as_handled()
+			return
+		if sys_menu_visible:
+			_close_sys_menu()
+			get_viewport().set_input_as_handled()
+			return
+		if mail_visible or bag_visible or debug_visible or build_mode:
+			_close_mail()
+			_close_bag()
+			_close_debug()
+			_close_build_mode()
+			get_viewport().set_input_as_handled()
+			return
+		if net.formal_mode and net.joined:
+			sys_menu_visible = true
+			sys_menu_panel.visible = true
+			get_viewport().set_input_as_handled()
+			return
 
 func _unhandled_input(event):
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -737,9 +889,50 @@ func _unhandled_input(event):
 			blueprint_cache.clear()
 			for s in placed_structures:
 				blueprint_cache.append({"pos": s.position - hero.position})
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ESCAPE:
-		if net.formal_mode and net.joined:
-			net.leave_world()
+
+func _update_remote_entities(dt: float):
+	var now_ms := Time.get_ticks_msec()
+	var render_t := now_ms - REMOTE_INTERP_DELAY_MS
+	var expired_keys := []
+	for key in others:
+		var entry: Dictionary = others[key]
+		var leaving_at: int = int(entry.get("leaving_at", 0))
+		if leaving_at > 0 and now_ms - leaving_at >= REMOTE_DESPAWN_GRACE_MS:
+			expired_keys.append(key)
+			continue
+		var body: Node3D = entry["body"]
+		var snaps: Array = entry["snapshots"]
+		while snaps.size() > 2 and int(snaps[1]["t"]) <= render_t:
+			snaps.pop_front()
+		var desired: Vector3 = entry["target"]
+		if snaps.size() >= 2:
+			var s0: Dictionary = snaps[0]
+			var s1: Dictionary = snaps[1]
+			var t0: int = int(s0["t"])
+			var t1: int = int(s1["t"])
+			var p0: Vector3 = s0["pos"]
+			var p1: Vector3 = s1["pos"]
+			if render_t <= t0:
+				desired = p0
+			elif render_t <= t1 and t1 > t0:
+				var alpha: float = clampf(float(render_t - t0) / float(t1 - t0), 0.0, 1.0)
+				desired = p0.lerp(p1, alpha)
+			else:
+				desired = p1
+		elif snaps.size() == 1:
+			desired = snaps[0]["pos"]
+		var prev_pos := body.position
+		if prev_pos.distance_to(desired) > REMOTE_SNAP_DISTANCE:
+			body.position = desired
+		else:
+			body.position = prev_pos.lerp(desired, 1.0 - exp(-dt * 24.0))
+		var move_xz := Vector2(body.position.x - prev_pos.x, body.position.z - prev_pos.z)
+		if move_xz.length() > 0.005:
+			var want_yaw := atan2(-move_xz.x, -move_xz.y)
+			body.rotation.y = lerp_angle(body.rotation.y, want_yaw, 1.0 - exp(-dt * 14.0))
+	for k in expired_keys:
+		(others[k]["body"] as Node3D).queue_free()
+		others.erase(k)
 
 func _process(dt):
 	if preview and Engine.get_process_frames()==120:
@@ -776,8 +969,7 @@ func _process(dt):
 		net.step(step_delta)
 		hero.rotation.y = atan2(-dir.x,-dir.z)
 	hero.position = hero.position.lerp(goal,1-exp(-dt*22))
-	for entry in others.values():
-		entry.body.position = entry.body.position.lerp(entry.target,1-exp(-dt*12))
+	_update_remote_entities(dt)
 	camera.position = hero.position + Vector3(0,sin(pitch),cos(pitch)).rotated(Vector3.UP,yaw)*zoom
 	camera.look_at(hero.position+Vector3.UP)
 	var zone := "TOWN" if state.get(12,0) else "FIELD"
