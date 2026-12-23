@@ -250,6 +250,20 @@ func (p *session) forwardDirectMove(charActorName string, req *ret.ReqPack) *ret
 		out, err := p.AskContext[*ret.Move_Reply](attempt, p.avatar, moveMsg)
 		stop()
 		if err == nil && out != nil {
+			// Asynchronously sync authoritative movement & NonCombat safe-zone flag to Game/PlayerActor
+			// so combat distance, safe-zone PvP guard, NPC positions, and location persistence stay live.
+			if p.player == nil {
+				if ref, rErr := p.System().ClusterRef(common.PlayerKind, charActorName); rErr == nil {
+					p.player = ref
+				}
+			}
+			if p.player != nil {
+				p.player.Tell(&pbi.MoveSync{
+					AccountId:   int64(p.auth.AccountID),
+					CharacterId: int64(p.auth.CharacterID),
+					Move:        out,
+				})
+			}
 			raw, mErr := proto.Marshal(out)
 			if mErr != nil {
 				reply.Code = 500

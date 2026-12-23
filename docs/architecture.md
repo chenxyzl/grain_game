@@ -240,3 +240,9 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - **区服维护开关与公告**：调用 Auth `POST /v1/admin/servers/{id}/state` 动态切换 `online` / `busy` / `maintenance` 与维护公告（维护期间拒绝普通玩家签发入服票据，返回 HTTP 503）。
   - **全服广播、维护清人与热参数调控**：通过 `DirectPush (RecipientCharId=0)` 全服广播系统公告、通过 `SessionKick (AccountId=0)` 一键优雅清场、通过 `OpsRuntimeConfig` 免重启热调节 Gate `allowGuest` 与 World `cellCap`/`safeCap`，并提供 Prometheus 指标聚合与审计日志查询。
 - **后续前沿演进**：面向万级/十万级 CCU 的 Ghost 无锁跨界、Dynamic Server Meshing、Gate 按区订阅与 LOD 分级 AOI、延迟补偿与 SoA/ECS 等规划详见 [前沿无缝大世界演进规划](future-architecture.md)。
+
+## P3.6 可玩 3D MMO 体验闭环（H01 至 H05）
+
+- **阵营持久化与 PvP/反击规则**：`Character` gsgen 模型新增 `faction` 字段（`1 = Dawn` 守望联盟、`2 = Ember` 灰烬部落，缺省 `1`；NPC 固定 `3 = Hostile`）；`CreateCharacter` 与 `CharacterSummary` 透传阵营。[combat.Engine](../apps/shared/combat/combat.go) 在 `CastSkill` 校验同阵营禁友伤（`ErrFriendlyTarget`）、安全区禁玩家 PvP（`ErrSafeZoneNoPvP`）与实距判定；野外敌对巡逻 NPC 存活受击后立即反击，扣减施法者血量并在归零时触发死亡与 `Respawn` 复活流程。
+- **战斗与移动实时同步**：[GameplayHub](../apps/game/internal/gameplay_dispatch.go) 默认为角色解锁三项技能（`1` 斩击、`2` 战吼、`3` 治疗）并注册巡逻 NPC `1..8`；`PlayerActor` 每次 `Move` 将权威坐标、`NonCombat` 安全区标记及视野内巡逻 NPC 实时位置同步至战斗引擎，并将角色当前移速、武器、坐骑、阵营与血量随 `SceneMove`/`AttrSnapshot` 写入 World。NPC 每次受击掉血实时通过 `NPCSync` 推给 World NPC Actor 广播至全视野玩家；NPC 血量归零后立即通知 World 执行 `leave` 从场景消失，进入 **3 秒等待复活** 状态（期间拒绝攻击且暂停巡逻），到期自动满血重新刷新入场。
+- **外观、阵营与血量全链路 AOI 传播**：`AttrSnapshot -> AvatarStats -> SceneMove -> SpatialBody -> RegionBatch -> Gate areaCache -> Move.Nearby` 透传 `weapon_model`、`faction`、`hp`、`max_hp`、`mount_id`；装备穿脱、上下坐骑或血量变化时，`World` 行为 Actor 若处于静止在世状态会立刻触发零位移刷新，使周边客户端无需等待目标移动即可实时更新 3D 武器、战马、阵营色与血条。

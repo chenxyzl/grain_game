@@ -18,4 +18,5 @@ type Character struct {
 	deleted            bool   `bson:"deleted,omitempty"`
 	deletedAt          int64  `bson:"deletedAt,omitempty"`
 	gold               int64  `bson:"gold,omitempty"`
+	faction            uint32 `bson:"faction,omitempty"`
 }

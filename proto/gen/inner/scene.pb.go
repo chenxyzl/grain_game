@@ -91,6 +91,12 @@ type SceneMove struct {
 	HasSpawn      bool                   `protobuf:"varint,7,opt,name=has_spawn,json=hasSpawn,proto3" json:"has_spawn,omitempty"`
 	SpawnX        int32                  `protobuf:"zigzag32,8,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
 	SpawnY        int32                  `protobuf:"zigzag32,9,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
+	WeaponModel   uint32                 `protobuf:"varint,10,opt,name=weapon_model,json=weaponModel,proto3" json:"weapon_model,omitempty"`
+	Faction       uint32                 `protobuf:"varint,11,opt,name=faction,proto3" json:"faction,omitempty"`
+	Hp            int32                  `protobuf:"varint,12,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,13,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	MountId       uint32                 `protobuf:"varint,14,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
+	Teleport      bool                   `protobuf:"varint,15,opt,name=teleport,proto3" json:"teleport,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +192,48 @@ func (x *SceneMove) GetSpawnY() int32 {
 		return x.SpawnY
 	}
 	return 0
+}
+
+func (x *SceneMove) GetWeaponModel() uint32 {
+	if x != nil {
+		return x.WeaponModel
+	}
+	return 0
+}
+
+func (x *SceneMove) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *SceneMove) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *SceneMove) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *SceneMove) GetMountId() uint32 {
+	if x != nil {
+		return x.MountId
+	}
+	return 0
+}
+
+func (x *SceneMove) GetTeleport() bool {
+	if x != nil {
+		return x.Teleport
+	}
+	return false
 }
 
 type SceneLeave struct {
@@ -934,6 +982,10 @@ type SpatialBody struct {
 	Credit        float64                `protobuf:"fixed64,8,opt,name=credit,proto3" json:"credit,omitempty"`
 	Updated       int64                  `protobuf:"varint,9,opt,name=updated,proto3" json:"updated,omitempty"`
 	WeaponModel   uint32                 `protobuf:"varint,10,opt,name=weapon_model,json=weaponModel,proto3" json:"weapon_model,omitempty"`
+	Faction       uint32                 `protobuf:"varint,11,opt,name=faction,proto3" json:"faction,omitempty"`
+	Hp            int32                  `protobuf:"varint,12,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,13,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	MountId       uint32                 `protobuf:"varint,14,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1038,6 +1090,34 @@ func (x *SpatialBody) GetWeaponModel() uint32 {
 	return 0
 }
 
+func (x *SpatialBody) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *SpatialBody) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *SpatialBody) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *SpatialBody) GetMountId() uint32 {
+	if x != nil {
+		return x.MountId
+	}
+	return 0
+}
+
 type AttrSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
@@ -1049,6 +1129,10 @@ type AttrSnapshot struct {
 	AttackSpeedMs uint32                 `protobuf:"varint,7,opt,name=attack_speed_ms,json=attackSpeedMs,proto3" json:"attack_speed_ms,omitempty"`
 	RadiusCm      uint32                 `protobuf:"varint,8,opt,name=radius_cm,json=radiusCm,proto3" json:"radius_cm,omitempty"`
 	WeaponModel   uint32                 `protobuf:"varint,9,opt,name=weapon_model,json=weaponModel,proto3" json:"weapon_model,omitempty"`
+	Faction       uint32                 `protobuf:"varint,10,opt,name=faction,proto3" json:"faction,omitempty"`
+	MountId       uint32                 `protobuf:"varint,11,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
+	CurrentHp     int32                  `protobuf:"varint,12,opt,name=current_hp,json=currentHp,proto3" json:"current_hp,omitempty"`
+	HasCurrentHp  bool                   `protobuf:"varint,13,opt,name=has_current_hp,json=hasCurrentHp,proto3" json:"has_current_hp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1144,6 +1228,34 @@ func (x *AttrSnapshot) GetWeaponModel() uint32 {
 		return x.WeaponModel
 	}
 	return 0
+}
+
+func (x *AttrSnapshot) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *AttrSnapshot) GetMountId() uint32 {
+	if x != nil {
+		return x.MountId
+	}
+	return 0
+}
+
+func (x *AttrSnapshot) GetCurrentHp() int32 {
+	if x != nil {
+		return x.CurrentHp
+	}
+	return 0
+}
+
+func (x *AttrSnapshot) GetHasCurrentHp() bool {
+	if x != nil {
+		return x.HasCurrentHp
+	}
+	return false
 }
 
 type AttrSyncReply struct {
@@ -1810,6 +1922,134 @@ func (x *Patrol) GetTick() bool {
 	return false
 }
 
+type NPCSync struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Hp            int32                  `protobuf:"varint,2,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,3,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Dead          bool                   `protobuf:"varint,4,opt,name=dead,proto3" json:"dead,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NPCSync) Reset() {
+	*x = NPCSync{}
+	mi := &file_inner_scene_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NPCSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NPCSync) ProtoMessage() {}
+
+func (x *NPCSync) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NPCSync.ProtoReflect.Descriptor instead.
+func (*NPCSync) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *NPCSync) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *NPCSync) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *NPCSync) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *NPCSync) GetDead() bool {
+	if x != nil {
+		return x.Dead
+	}
+	return false
+}
+
+type MoveSync struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	Move          *ret.Move_Reply        `protobuf:"bytes,3,opt,name=move,proto3" json:"move,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveSync) Reset() {
+	*x = MoveSync{}
+	mi := &file_inner_scene_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveSync) ProtoMessage() {}
+
+func (x *MoveSync) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveSync.ProtoReflect.Descriptor instead.
+func (*MoveSync) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *MoveSync) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *MoveSync) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *MoveSync) GetMove() *ret.Move_Reply {
+	if x != nil {
+		return x.Move
+	}
+	return nil
+}
+
 type AreaFlush struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1818,7 +2058,7 @@ type AreaFlush struct {
 
 func (x *AreaFlush) Reset() {
 	*x = AreaFlush{}
-	mi := &file_inner_scene_proto_msgTypes[24]
+	mi := &file_inner_scene_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +2070,7 @@ func (x *AreaFlush) String() string {
 func (*AreaFlush) ProtoMessage() {}
 
 func (x *AreaFlush) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[24]
+	mi := &file_inner_scene_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +2083,7 @@ func (x *AreaFlush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AreaFlush.ProtoReflect.Descriptor instead.
 func (*AreaFlush) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{24}
+	return file_inner_scene_proto_rawDescGZIP(), []int{26}
 }
 
 type RegionBatch struct {
@@ -1859,7 +2099,7 @@ type RegionBatch struct {
 
 func (x *RegionBatch) Reset() {
 	*x = RegionBatch{}
-	mi := &file_inner_scene_proto_msgTypes[25]
+	mi := &file_inner_scene_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +2111,7 @@ func (x *RegionBatch) String() string {
 func (*RegionBatch) ProtoMessage() {}
 
 func (x *RegionBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[25]
+	mi := &file_inner_scene_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +2124,7 @@ func (x *RegionBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionBatch.ProtoReflect.Descriptor instead.
 func (*RegionBatch) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{25}
+	return file_inner_scene_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RegionBatch) GetX() int32 {
@@ -1930,7 +2170,7 @@ type LeaseWake struct {
 
 func (x *LeaseWake) Reset() {
 	*x = LeaseWake{}
-	mi := &file_inner_scene_proto_msgTypes[26]
+	mi := &file_inner_scene_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1942,7 +2182,7 @@ func (x *LeaseWake) String() string {
 func (*LeaseWake) ProtoMessage() {}
 
 func (x *LeaseWake) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[26]
+	mi := &file_inner_scene_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1955,7 +2195,7 @@ func (x *LeaseWake) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseWake.ProtoReflect.Descriptor instead.
 func (*LeaseWake) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{26}
+	return file_inner_scene_proto_rawDescGZIP(), []int{28}
 }
 
 // AdminCommand / AdminReply carry GM & Ops management commands over Grain RPC to Game.
@@ -1971,7 +2211,7 @@ type AdminCommand struct {
 
 func (x *AdminCommand) Reset() {
 	*x = AdminCommand{}
-	mi := &file_inner_scene_proto_msgTypes[27]
+	mi := &file_inner_scene_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1983,7 +2223,7 @@ func (x *AdminCommand) String() string {
 func (*AdminCommand) ProtoMessage() {}
 
 func (x *AdminCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[27]
+	mi := &file_inner_scene_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1996,7 +2236,7 @@ func (x *AdminCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminCommand.ProtoReflect.Descriptor instead.
 func (*AdminCommand) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{27}
+	return file_inner_scene_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *AdminCommand) GetAction() string {
@@ -2038,7 +2278,7 @@ type AdminReply struct {
 
 func (x *AdminReply) Reset() {
 	*x = AdminReply{}
-	mi := &file_inner_scene_proto_msgTypes[28]
+	mi := &file_inner_scene_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2050,7 +2290,7 @@ func (x *AdminReply) String() string {
 func (*AdminReply) ProtoMessage() {}
 
 func (x *AdminReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[28]
+	mi := &file_inner_scene_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2063,7 +2303,7 @@ func (x *AdminReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminReply.ProtoReflect.Descriptor instead.
 func (*AdminReply) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{28}
+	return file_inner_scene_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AdminReply) GetCode() int32 {
@@ -2104,7 +2344,7 @@ type OpsRuntimeConfig struct {
 
 func (x *OpsRuntimeConfig) Reset() {
 	*x = OpsRuntimeConfig{}
-	mi := &file_inner_scene_proto_msgTypes[29]
+	mi := &file_inner_scene_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2116,7 +2356,7 @@ func (x *OpsRuntimeConfig) String() string {
 func (*OpsRuntimeConfig) ProtoMessage() {}
 
 func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[29]
+	mi := &file_inner_scene_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2129,7 +2369,7 @@ func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpsRuntimeConfig.ProtoReflect.Descriptor instead.
 func (*OpsRuntimeConfig) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{29}
+	return file_inner_scene_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *OpsRuntimeConfig) GetTarget() string {
@@ -2192,7 +2432,7 @@ var File_inner_scene_proto protoreflect.FileDescriptor
 
 const file_inner_scene_proto_rawDesc = "" +
 	"\n" +
-	"\x11inner/scene.proto\x12\x05inner\x1a\x0eret/1rpc.proto\x1a\x0eret/move.proto\"\xf9\x01\n" +
+	"\x11inner/scene.proto\x12\x05inner\x1a\x0eret/1rpc.proto\x1a\x0eret/move.proto\"\x94\x03\n" +
 	"\tSceneMove\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12'\n" +
 	"\x05input\x18\x02 \x01(\v2\x11.ret.Move.RequestR\x05input\x12\x1a\n" +
@@ -2202,7 +2442,14 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\bconn_gen\x18\x06 \x01(\x03R\aconnGen\x12\x1b\n" +
 	"\thas_spawn\x18\a \x01(\bR\bhasSpawn\x12\x17\n" +
 	"\aspawn_x\x18\b \x01(\x11R\x06spawnX\x12\x17\n" +
-	"\aspawn_y\x18\t \x01(\x11R\x06spawnY\"K\n" +
+	"\aspawn_y\x18\t \x01(\x11R\x06spawnY\x12!\n" +
+	"\fweapon_model\x18\n" +
+	" \x01(\rR\vweaponModel\x12\x18\n" +
+	"\afaction\x18\v \x01(\rR\afaction\x12\x0e\n" +
+	"\x02hp\x18\f \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\r \x01(\x05R\x05maxHp\x12\x19\n" +
+	"\bmount_id\x18\x0e \x01(\rR\amountId\x12\x1a\n" +
+	"\bteleport\x18\x0f \x01(\bR\bteleport\"K\n" +
 	"\n" +
 	"SceneLeave\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
@@ -2273,7 +2520,7 @@ const file_inner_scene_proto_rawDesc = "" +
 	"DirectPush\x12*\n" +
 	"\x11recipient_char_id\x18\x01 \x01(\x03R\x0frecipientCharId\x12\x15\n" +
 	"\x06rpc_id\x18\x02 \x01(\x05R\x05rpcId\x12\x12\n" +
-	"\x04data\x18\x03 \x01(\fR\x04data\"\xea\x01\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\xc6\x02\n" +
 	"\vSpatialBody\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
@@ -2285,7 +2532,11 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\x06credit\x18\b \x01(\x01R\x06credit\x12\x18\n" +
 	"\aupdated\x18\t \x01(\x03R\aupdated\x12!\n" +
 	"\fweapon_model\x18\n" +
-	" \x01(\rR\vweaponModel\"\x88\x02\n" +
+	" \x01(\rR\vweaponModel\x12\x18\n" +
+	"\afaction\x18\v \x01(\rR\afaction\x12\x0e\n" +
+	"\x02hp\x18\f \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\r \x01(\x05R\x05maxHp\x12\x19\n" +
+	"\bmount_id\x18\x0e \x01(\rR\amountId\"\x82\x03\n" +
 	"\fAttrSnapshot\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x15\n" +
@@ -2295,7 +2546,13 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\bspeed_cm\x18\x06 \x01(\rR\aspeedCm\x12&\n" +
 	"\x0fattack_speed_ms\x18\a \x01(\rR\rattackSpeedMs\x12\x1b\n" +
 	"\tradius_cm\x18\b \x01(\rR\bradiusCm\x12!\n" +
-	"\fweapon_model\x18\t \x01(\rR\vweaponModel\"\x85\x01\n" +
+	"\fweapon_model\x18\t \x01(\rR\vweaponModel\x12\x18\n" +
+	"\afaction\x18\n" +
+	" \x01(\rR\afaction\x12\x19\n" +
+	"\bmount_id\x18\v \x01(\rR\amountId\x12\x1d\n" +
+	"\n" +
+	"current_hp\x18\f \x01(\x05R\tcurrentHp\x12$\n" +
+	"\x0ehas_current_hp\x18\r \x01(\bR\fhasCurrentHp\"\x85\x01\n" +
 	"\rAttrSyncReply\x12\x18\n" +
 	"\aapplied\x18\x01 \x01(\bR\aapplied\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x1d\n" +
@@ -2357,7 +2614,17 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\x01y\x18\x03 \x01(\x11R\x01y\".\n" +
 	"\x06Patrol\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x12\n" +
-	"\x04tick\x18\x02 \x01(\bR\x04tick\"\v\n" +
+	"\x04tick\x18\x02 \x01(\bR\x04tick\"V\n" +
+	"\aNPCSync\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x0e\n" +
+	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
+	"\x04dead\x18\x04 \x01(\bR\x04dead\"q\n" +
+	"\bMoveSync\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12#\n" +
+	"\x04move\x18\x03 \x01(\v2\x0f.ret.Move.ReplyR\x04move\"\v\n" +
 	"\tAreaFlush\"\x90\x01\n" +
 	"\vRegionBatch\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
@@ -2403,7 +2670,7 @@ func file_inner_scene_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_scene_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_inner_scene_proto_goTypes = []any{
 	(RegionOp_Phase)(0),       // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),         // 1: inner.SceneMove
@@ -2430,23 +2697,25 @@ var file_inner_scene_proto_goTypes = []any{
 	(*FrameTick)(nil),         // 22: inner.FrameTick
 	(*AreaQuery)(nil),         // 23: inner.AreaQuery
 	(*Patrol)(nil),            // 24: inner.Patrol
-	(*AreaFlush)(nil),         // 25: inner.AreaFlush
-	(*RegionBatch)(nil),       // 26: inner.RegionBatch
-	(*LeaseWake)(nil),         // 27: inner.LeaseWake
-	(*AdminCommand)(nil),      // 28: inner.AdminCommand
-	(*AdminReply)(nil),        // 29: inner.AdminReply
-	(*OpsRuntimeConfig)(nil),  // 30: inner.OpsRuntimeConfig
-	(*ret.Move_Request)(nil),  // 31: ret.Move.Request
-	(*ret.ReqPack)(nil),       // 32: ret.ReqPack
-	(*ret.ReplyPack)(nil),     // 33: ret.ReplyPack
-	(*ret.Move_Reply)(nil),    // 34: ret.Move.Reply
+	(*NPCSync)(nil),           // 25: inner.NPCSync
+	(*MoveSync)(nil),          // 26: inner.MoveSync
+	(*AreaFlush)(nil),         // 27: inner.AreaFlush
+	(*RegionBatch)(nil),       // 28: inner.RegionBatch
+	(*LeaseWake)(nil),         // 29: inner.LeaseWake
+	(*AdminCommand)(nil),      // 30: inner.AdminCommand
+	(*AdminReply)(nil),        // 31: inner.AdminReply
+	(*OpsRuntimeConfig)(nil),  // 32: inner.OpsRuntimeConfig
+	(*ret.Move_Request)(nil),  // 33: ret.Move.Request
+	(*ret.ReqPack)(nil),       // 34: ret.ReqPack
+	(*ret.ReplyPack)(nil),     // 35: ret.ReplyPack
+	(*ret.Move_Reply)(nil),    // 36: ret.Move.Reply
 }
 var file_inner_scene_proto_depIdxs = []int32{
-	31, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	32, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
-	33, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
-	32, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
-	32, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
+	33, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	34, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
+	35, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
+	34, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
+	34, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
 	0,  // 5: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	13, // 6: inner.RegionOp.body:type_name -> inner.SpatialBody
 	17, // 7: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -2454,17 +2723,18 @@ var file_inner_scene_proto_depIdxs = []int32{
 	20, // 9: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	13, // 10: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	17, // 11: inner.RegionView.closed:type_name -> inner.SpatialZone
-	34, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
+	36, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
 	21, // 13: inner.RegionView.delta:type_name -> inner.RegionDelta
 	20, // 14: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	13, // 15: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	13, // 16: inner.RegionDelta.removed:type_name -> inner.SpatialBody
-	21, // 17: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	36, // 17: inner.MoveSync.move:type_name -> ret.Move.Reply
+	21, // 18: inner.RegionBatch.delta:type_name -> inner.RegionDelta
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_inner_scene_proto_init() }
@@ -2478,7 +2748,7 @@ func file_inner_scene_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_scene_proto_rawDesc), len(file_inner_scene_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

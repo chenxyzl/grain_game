@@ -72,6 +72,11 @@ message CastSkill {
         int32 target_hp = 5;
         bool target_dead = 6;
         bool buff_applied = 7;
+        int32 target_max_hp = 8;
+        int32 caster_hp = 9;
+        int32 caster_max_hp = 10;
+        int32 counter_damage = 11;
+        bool caster_dead = 12;
     }
 }
 

@@ -14,7 +14,7 @@
 		{
 			"label": "Godot 4.8 Client (PC TCP+TLS)",
 			"type": "shell",
-			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\" -- --auth=https://127.0.0.1:8443 --transport=tcp --insecure-tls",
+			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\"",
 			"presentation": {
 				"reveal": "always",
 				"panel": "new"
@@ -24,7 +24,7 @@
 		{
 			"label": "Godot 4.8 Client (WSS)",
 			"type": "shell",
-			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\" -- --auth=https://127.0.0.1:8443 --transport=ws --insecure-tls",
+			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\" -- --transport=ws",
 			"presentation": {
 				"reveal": "always",
 				"panel": "new"

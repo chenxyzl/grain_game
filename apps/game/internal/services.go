@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -13,6 +14,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/mongo_helper"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"rank"
@@ -58,9 +60,9 @@ func OpenServices() (*Services, error) {
 	s.pool = &redis.Pool{MaxIdle: 3, MaxActive: 10, IdleTimeout: time.Minute, Dial: func() (redis.Conn, error) {
 		return redis.Dial("tcp", addr, redis.DialUsername(ru), redis.DialPassword(rp), redis.DialConnectTimeout(time.Second), redis.DialReadTimeout(time.Second), redis.DialWriteTimeout(time.Second))
 	}}
-	if client.Ping(ctx, nil) != nil {
+	if err := client.Ping(ctx, nil); err != nil {
 		s.Close()
-		return nil, errors.New("MongoDB ping failed")
+		return nil, mongo_helper.FormatPingError(err)
 	}
 	if err := ensureCharacterIndexes(ctx, charCol); err != nil {
 		s.Close()
@@ -103,19 +105,67 @@ func newBoard(pool *redis.Pool, app string) (*rank.Service, error) {
 }
 
 func (s *Services) Close() {
+	if s.gameplay != nil {
+		s.gameplay.Close()
+	}
 	_ = s.pool.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = s.client.Disconnect(ctx)
 }
 
-// AttachSystem binds the Grain system so Mail/Gameplay services can publish DirectPush notifications.
+// AttachSystem binds the Grain system so Mail/Gameplay services can publish DirectPush notifications
+// and push real-time NPC HP/death/respawn & PvP target HP updates to World.
 func (s *Services) AttachSystem(sys *grain.System) {
 	if sys == nil {
 		return
 	}
 	s.publish = func(msg proto.Message) {
 		sys.PublishGlobal(msg)
+	}
+	if s.gameplay != nil {
+		s.gameplay.SetWorldSyncers(
+			func(npcID uint64, hp, maxHP int32, dead bool) {
+				if ref, err := sys.ClusterRef(common.NPCKind, strconv.FormatUint(npcID, 10)); err == nil {
+					ref.Tell(&pbi.NPCSync{Uid: npcID, Hp: hp, MaxHp: maxHP, Dead: dead})
+				}
+			},
+			func(charID identity.CharacterID, snap *pbi.AttrSnapshot) {
+				if ref, err := sys.ClusterRef(common.AvatarKind, FormalActorName(charID)); err == nil {
+					ref.Tell(snap)
+				}
+			},
+		)
+		s.gameplay.SetPlayerTeleporter(func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error) {
+			ref, err := sys.ClusterRef(common.AvatarKind, FormalActorName(charID))
+			if err != nil {
+				return nil, err
+			}
+			msg := &pbi.SceneMove{
+				Uid:      uint64(charID),
+				Input:    &ret.Move_Request{},
+				Revision: 1,
+				SpeedCm:  600,
+				HasSpawn: true,
+				SpawnX:   x,
+				SpawnY:   y,
+				Teleport: true,
+			}
+			if snap != nil {
+				if snap.Revision > 0 {
+					msg.Revision = snap.Revision
+				}
+				if snap.SpeedCm > 0 {
+					msg.SpeedCm = snap.SpeedCm
+				}
+				msg.WeaponModel = snap.WeaponModel
+				msg.Faction = snap.Faction
+				msg.Hp = snap.CurrentHp
+				msg.MaxHp = snap.MaxHp
+				msg.MountId = snap.MountId
+			}
+			return grain.Ask[*ret.Move_Reply](ctx, ref, msg)
+		})
 	}
 }
 

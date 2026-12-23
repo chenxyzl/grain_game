@@ -24,11 +24,12 @@ func FormalActorName(id identity.CharacterID) string {
 	return "c:" + strconv.FormatInt(int64(id), 10)
 }
 
-// SpawnTarget specifies the validated initial spawn position for EnterWorld.
+// SpawnTarget specifies the validated initial spawn position and metadata for EnterWorld.
 type SpawnTarget struct {
 	HasSpawn bool
 	X        int32
 	Y        int32
+	Faction  uint32
 }
 
 // WorldSpawner abstracts World Avatar entry and exit for character selection and cleanup.
@@ -66,10 +67,15 @@ func NewAccountServiceWithOnline(store CharacterStore, spawner WorldSpawner, onl
 }
 
 func toSummary(c *model.Character) *ret.CharacterSummary {
+	faction := c.GetFaction()
+	if faction == 0 {
+		faction = 1
+	}
 	return &ret.CharacterSummary{
 		CharacterId:   c.GetId(),
 		Name:          c.GetName(),
 		SchemaVersion: int32(c.GetSchema()),
+		Faction:       faction,
 	}
 }
 
@@ -130,12 +136,15 @@ func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountR
 			reply.Code = 400
 			return out
 		}
-		c, err := a.store.Create(ctx, owner, rpc.ServerId, body.Name, body.RequestId)
+		c, err := a.store.CreateWithFaction(ctx, owner, rpc.ServerId, body.Name, body.RequestId, body.Faction)
 		if err != nil {
 			switch {
 			case errors.Is(err, errInvalidCharName):
 				reply.Code = 400
 				reply.Msg = "character name must be 2-24 visible characters"
+			case errors.Is(err, errInvalidFaction):
+				reply.Code = 400
+				reply.Msg = "faction must be 1 (Dawn) or 2 (Ember)"
 			case errors.Is(err, errRequestIDConflict):
 				reply.Code = 409
 				reply.Msg = "request_id conflict"
@@ -199,7 +208,11 @@ func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountR
 			_ = a.spawner.LeaveWorld(ctx, evictChar, rpc.ConnGen)
 		}
 		_, _, safeX, safeY, _ := SafeSpawnPoint(c.GetMapId(), c.GetSceneId(), c.GetPosX(), c.GetPosY(), DefaultBoundCm)
-		spawn, err := a.spawner.EnterWorld(ctx, charID, formalBaseSpeedCm, rpc.ConnGen, SpawnTarget{HasSpawn: true, X: safeX, Y: safeY})
+		charFaction := c.GetFaction()
+		if charFaction == 0 {
+			charFaction = 1
+		}
+		spawn, err := a.spawner.EnterWorld(ctx, charID, formalBaseSpeedCm, rpc.ConnGen, SpawnTarget{HasSpawn: true, X: safeX, Y: safeY, Faction: charFaction})
 		if err != nil {
 			if !reusedAvatar {
 				_ = a.spawner.LeaveWorld(ctx, charID, rpc.ConnGen)
@@ -319,11 +332,23 @@ func (a *accountActor) Receive(ctx grain.Context) {
 			case ret.Rpc_CreateCharacter:
 				var out ret.CreateCharacter_Reply
 				if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Character != nil {
-					a.services.gameplay.Runtime(identity.CharacterID(out.Character.CharacterId), out.Character.Name)
+					a.services.gameplay.ConfigureCharacter(identity.CharacterID(out.Character.CharacterId), out.Character.Name, out.Character.Faction)
 				}
 			case ret.Rpc_SelectCharacter:
 				if rep.BoundCharacterId > 0 {
-					a.services.gameplay.Runtime(identity.CharacterID(rep.BoundCharacterId), "")
+					var out ret.SelectCharacter_Reply
+					if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Character != nil {
+						charID := identity.CharacterID(rep.BoundCharacterId)
+						rt := a.services.gameplay.ConfigureCharacter(charID, out.Character.Name, out.Character.Faction)
+						if out.Spawn != nil {
+							a.services.gameplay.SyncMovement(charID, out.Spawn)
+						}
+						if ref, refErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); refErr == nil {
+							_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, ref, rt.Syncer.Snapshot())
+						}
+					} else {
+						a.services.gameplay.Runtime(identity.CharacterID(rep.BoundCharacterId), "")
+					}
 				}
 			}
 		}
@@ -364,6 +389,7 @@ func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.Char
 		HasSpawn: spawn.HasSpawn,
 		SpawnX:   spawn.X,
 		SpawnY:   spawn.Y,
+		Faction:  spawn.Faction,
 	})
 }
 

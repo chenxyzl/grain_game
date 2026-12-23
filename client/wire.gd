@@ -47,10 +47,12 @@ static func auth_handshake(ticket: String) -> PackedByteArray:
 	str_field(buf, 1, ticket)
 	return buf
 
-static func create_character(char_name: String, request_id: String) -> PackedByteArray:
+static func create_character(char_name: String, request_id: String, faction := 1) -> PackedByteArray:
 	var buf := PackedByteArray()
 	str_field(buf, 1, char_name)
 	str_field(buf, 2, request_id)
+	if faction > 0:
+		field(buf, 3, faction)
 	return buf
 
 static func select_character(char_id: int) -> PackedByteArray:
@@ -212,11 +214,60 @@ static func decode_string(raw) -> String:
 static func decode_character_summary(raw: PackedByteArray) -> Dictionary:
 	var w := new()
 	var f := w.decode(raw)
+	var fac: int = int(f.get(4, 1))
+	if fac == 0:
+		fac = 1
 	return {
 		"id": f.get(1, 0),
 		"name": decode_string(f.get(2, PackedByteArray())),
 		"schema": f.get(3, 0),
+		"faction": fac,
 	}
+
+static func decode_cast_skill_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"target_id": int(f.get(1, 0)),
+		"target_npc": int(f.get(2, 0)) == 1,
+		"damage": int(f.get(3, 0)),
+		"healed": int(f.get(4, 0)),
+		"target_hp": int(f.get(5, 0)),
+		"target_dead": int(f.get(6, 0)) == 1,
+		"buff_applied": int(f.get(7, 0)) == 1,
+		"target_max_hp": int(f.get(8, 0)),
+		"caster_hp": int(f.get(9, 0)),
+		"caster_max_hp": int(f.get(10, 0)),
+		"counter_damage": int(f.get(11, 0)),
+		"caster_dead": int(f.get(12, 0)) == 1,
+	}
+
+static func decode_respawn_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"hp": int(f.get(1, 1000)),
+		"max_hp": int(f.get(2, 1000)),
+		"x": signed(int(f.get(3, 0))),
+		"y": signed(int(f.get(4, 0))),
+	}
+
+static func decode_quest_view(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"quest_id": decode_string(f.get(1, PackedByteArray())),
+		"title": decode_string(f.get(2, PackedByteArray())),
+		"accepted": int(f.get(3, 0)) == 1,
+		"kills": int(f.get(4, 0)),
+		"required_kills": int(f.get(5, 0)),
+		"completed": int(f.get(6, 0)) == 1,
+		"claimed": int(f.get(7, 0)) == 1,
+	}
+
+static func decode_quests_reply(payload: PackedByteArray) -> Array:
+	var f := new().decode(payload, true)
+	var out := []
+	for item in f.get(1, []):
+		out.append(decode_quest_view(item))
+	return out
 
 static func decode_character_list(payload: PackedByteArray) -> Array:
 	var w := new()

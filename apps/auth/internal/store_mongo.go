@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/mongo_helper"
 )
 
 // MongoStore persists Auth accounts and sessions in MongoDB.
@@ -335,7 +336,7 @@ func OpenStores() (*MongoStore, *RedisRateLimiter, *RedisTicketStore, error) {
 	}
 	if err := client.Ping(ctx, nil); err != nil {
 		_ = client.Disconnect(context.Background())
-		return nil, nil, nil, errors.New("MongoDB ping failed")
+		return nil, nil, nil, mongo_helper.FormatPingError(err)
 	}
 	app := config.Get().GetApp()
 	store, err := NewMongoStore(ctx, client, app)

@@ -1,10 +1,13 @@
 # Godot 4 + GDScript 客户端
 
-客户端现支持正式账号流程与开发游客模式。正式模式下先通过 HTTPS 登录 Auth、拉取服务器列表并申请一次性入服票据，再通过 WSS 首帧提交 `AuthHandshake (10009)`，随后列出/创建/选择角色并进入世界；开发模式不传 `--auth=` 时沿用原游客快速联调路径。详见[登录与授权流程](server-design.md#登录与授权流程)。
+客户端默认直接进入**正式账号登录界面**，所有默认连接配置集中在 [client/config.gd](../client/config.gd)（包含 `DEFAULT_AUTH_URL`、`AUTH_SERVERS` 预设下拉列表、`DEFAULT_TRANSPORT` 与 `DEFAULT_INSECURE_TLS`）；登录界面自动渲染 `AUTH_SERVERS` 下拉列表，并支持手动输入自定义登录服地址、切换 `TCP+TLS / WSS` 与证书校验开关。若需走开发游客模式，可传入 `--guest` 或 `--url=ws://...`。详见[登录与授权流程](server-design.md#登录与授权流程)。
 
 ### 正式登录参数与界面
 
-启动时传入 `--formal` 或 `--auth=https://127.0.0.1:8443` 会显示登录/选服/选角覆盖层，所有 HTTP 与协议错误（如凭据错误、限流、封禁、创角冲突或服务不可用）均在红色提示栏展示，密码框开启 `secret = true` 且不会写入 URL。按 `ESC` 可发送 `LeaveWorld (10013)` 返回选角界面。自动联调可附加 `--user=... --pass=... --server=... --char=... --insecure-tls`（仅限本地自签证书）。
+直接运行客户端（无需额外启动参数）即可弹出登录/选服/选角覆盖层：
+- **登录服下拉选择 & 手动输入**：内置 `https://127.0.0.1:8443`、`https://localhost:8443` 与「自定义地址」，也可在下方输入框直接输入任意 `https://...` 地址。
+- **协议与证书选项**：可在界面切换 `TCP+TLS (PC推荐)` / `WSS (WebSocket)` 以及「允许自签证书」（公网正式证书取消勾选或传 `--strict-tls`）。
+- 所有 HTTP 与协议错误均在红色提示栏展示，密码框开启 `secret = true` 且不会写入 URL。自动联调可附加 `--auth=... --user=... --pass=... --server=... --char=...`。
 
 ### PC 端 TCP+TLS 与 Web 端 WSS 传输切换
 
@@ -34,13 +37,13 @@ bash tools/small-world.sh
 /mnt/d/apps/Godot/godot.exe --editor --path "$(wslpath -w "$PWD/client")"
 ```
 
-直接启动游戏窗口可去掉 --editor。正式多协议集群（`bash tools/formal-world.sh`）下，可在 Windows PowerShell 以 PC 端 TCP+TLS 登录（日志排查可换用 `godot_console.exe`，WSL 发行版名称按实际替换）：
+直接启动游戏窗口可去掉 --editor。正式多协议集群（`bash tools/formal-world.sh`）下，现在在 Windows PowerShell 中直接启动即可默认以 `https://127.0.0.1:8443` + `TCP+TLS` 进入登录界面（无需手动拼参数；日志排查可换用 `godot_console.exe`，WSL 发行版名称按实际替换）：
 
 ```powershell
-& 'D:\apps\Godot\godot.exe' --path '\\wsl.localhost\Ubuntu\home\shifang\wpace\gopoj\grain_game\client' -- --auth=https://127.0.0.1:8443 --transport=tcp --insecure-tls
+& 'D:\apps\Godot\godot.exe' --path '\\wsl.localhost\Ubuntu\home\shifang\wpace\gopoj\grain_game\client'
 ```
 
-VS Code 用户也可直接运行 [tasks.json](../.vscode/tasks.json) 中的 `Godot 4.8 Client (PC TCP+TLS)` 任务。在 Windows PowerShell 中也可直接运行下面的命令，路径按实际仓库位置修改。
+如需通过命令行覆盖登录服或强制严格 TLS 校验，仍可附加 `-- --auth=https://your-auth-host:8443 --transport=tcp --strict-tls`。VS Code 用户也可直接运行 [tasks.json](../.vscode/tasks.json) 中的 `Godot 4.8 Client (PC TCP+TLS)` 任务。若使用小世界游客模式，仍可传入 `--url=`：
 
 ```powershell
 & 'D:\apps\Godot\godot.exe' --path '\\wsl.localhost\Ubuntu\home\shifang\wpace\gopoj\grain_game\client' -- --url=ws://127.0.0.1:8080/ws
@@ -50,21 +53,23 @@ VS Code 用户也可直接运行 [tasks.json](../.vscode/tasks.json) 中的 `God
 
 | 操作 | 预期 |
 |---|---|
-| WASD | 沿相机水平方向移动，蓝色人物为自己 |
+| 创角阵营选择 | 角色创建栏可选择 **守望联盟 Dawn（蓝）** 或 **灰烬部落 Ember（红）**，入服后披风、脚下光圈与头顶名牌按阵营染色；安全区广场（`TOWN`）禁止玩家 PvP，离开广场进入野外（`FIELD`）可对敌对阵营玩家施放攻击 |
+| WASD | 沿相机水平方向在 3D 起伏地形上移动（骑乘或穿戴游侠战靴同步提升真实步幅速度） |
 | 按住右键拖动、滚轮 | 环绕相机、缩放 |
-| F | 开关 10 米 AOI 圈，脚下小圈为 40 cm 半径 |
-| F3 | 开关调试层，显示地块归属、东/西区、节点、实体构成、非战斗/战斗区容量与 80% 恢复阈值、热点/限入原因和最近 6 条迁移事件 |
+| 左键点击 / Tab | 选中 3D 视野内的巡逻 NPC 或远端玩家（`Tab` 优先按距离循环切换敌对目标），目标脚下出现金色旋转锁定光圈，屏幕顶部正中弹出目标阵营/距离/血条框 |
+| 1 / 2 / 3 / 4（或点击底部技能栏） | 非建造模式下：`1`/空格施放 **斩击**（扇形剑气 3D 特效 + 目标飘红字伤害 + 敌对 NPC 反击橙字；**骑乘状态下禁止攻击**并提示下马）、`2` 施放 **战吼**（金色扩散光环 + 攻击增益）、`3` 施放 **治疗**（绿色治疗光环 + 回血绿字）、`4` 阵亡后**传送回安全区满血复活**（阵亡时屏幕中央弹出复活横幅） |
+| I | 开关居中无遮挡的背包与角色装备格面板（带 `X` 关闭按钮），展示 **武器槽 / 护甲槽 / 战靴槽**（点击槽位直接卸下）与背包物品（**双击直接穿戴**，或点击「穿戴选中装备 / 一键全穿 / 全部卸下」）；穿戴 **铁剑** / **边境大剑** 时主角与远端玩家 3D 模型实时手持银剑或发光金大剑 |
+| G（或点击技能栏坐骑） | 上下 **边境战马（Frontier Steed）**，主角与远端玩家实时呈现 3D 战马模型并提升移速 |
+| Q / 右侧任务追踪栏 | 小地图下方常驻任务追踪面板，点击按钮或按 `Q` 接取 **Clear Frontier Patrol**，击杀 2 名巡逻 NPC 后自动更新计数并掉落狼皮，点击一键领奖获得 500 金币与 **边境大剑** |
 | M | 开关正式版邮箱面板（带右上角 `X` 关闭按钮，支持未读/附件红点、读取详情、单封领取、一键全领、安全删除、清理已读及**写信/寄金币表单**） |
-| I | 开关背包与装备面板（带右上角 `X` 关闭按钮，显示属性、已装备槽位与背包物品，支持点击穿戴/卸下） |
 | Enter | 聚焦左下角实时聊天框发送世界聊天（`/w <角色ID> <消息>` 支持私聊，实时接收玩家与系统广播推送） |
+| B | 开关建造预览并认领默认地块（建造模式下 `1`/`2`/`3` 放置、撤销、保存蓝图） |
+| F / F3 | `F` 开关 10 米 AOI 圈；`F3` 开关调试层（地块、东/西区、节点、容量、限入原因与最近 6 条迁移） |
 | ESC | 分层关闭：先取消输入框焦点 → 关闭已打开的邮箱/背包/F3 调试/建造模式 → 无打开面板时弹出系统菜单（继续游戏 / 返回选角） |
-| Space / Q / G / B | 攻击目标 NPC（Slash）、接取任务、上下坐骑、开关建造预览并认领默认地块（底部常驻快捷键提示条） |
-| 从出生点朝西移动 | 跨金色边界，Region X 变成 -1，Node 切换，Epoch 增长 |
-| 跨南北边界 | Region Y 变化，同一侧可继续由相同节点执行 |
-| 再开一个窗口 | 附近出现紫色角色，头顶仅显示 ID 末三位，橙色为 NPC |
+| 从出生点朝西移动 | 跨金色东/西区道路边界，Region X 变成 -1，Node 切换，Epoch 增长 |
 | 走到地图外沿 | 橙色边界外的移动被拒绝，HUD 显示 BLOCKED |
 
-右上角地图北朝上，中心方框标记默认非战斗区。当前场景的地面、树木和牌坊是客户端程序化装饰，没有服务端静态碰撞。地图和网格以默认小世界为设计基准，自定义安全区以服务端 TOWN 标志为准。HUD 显示服务器位置、区域、节点、迁移版本、附近实体数、推送序号、接收包数、心跳 RTT 和 FPS。
+右上角地图北朝上，中心方框标记默认非战斗区（`±32m`）。客户端通过 `SurfaceTool` 按服务端同款 `TerrainHeightCm` 公式实时生成 3D 起伏地形网格（中央 12 米石板广场 + 金色东西分界路 + 丘陵山坡 + 4 座与 `DefaultStaticMap()` 对齐的牌坊 + 广场灯笼 + 贴地松树），并在 `±32m` 安全区边界架设**半透明呼吸光幕与四角符文柱**，进出光幕时屏幕弹出渐隐提示横幅。HUD 显示服务器位置、阵营、区域、节点、迁移版本、附近实体数、推送序号、接收包数、血量/生死状态、心跳 RTT 和 FPS。
 
 ## 实现与协议
 

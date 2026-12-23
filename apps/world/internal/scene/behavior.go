@@ -5,6 +5,7 @@ import (
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/common"
 	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,9 @@ type behavior struct {
 	speed      uint32
 	connGen    int64
 	stats      AvatarStats
+	npcHP      int32
+	npcMaxHP   int32
+	npcDead    bool
 }
 
 func parseActorID(name string) (uint64, error) {
@@ -35,13 +39,57 @@ func parseActorID(name string) (uint64, error) {
 }
 
 func NewAvatar() grain.Actor { return &behavior{} }
-func NewNPC() grain.Actor    { return &behavior{npc: true} }
+func NewNPC() grain.Actor    { return &behavior{npc: true, npcHP: 240, npcMaxHP: 240} }
 func (*behavior) Started()   {}
 func (*behavior) PreStop()   {}
 func (b *behavior) Receive(ctx grain.Context) {
 	id, err := parseActorID(b.Self().Name())
 	if p, yes := ctx.Message().(*pbi.Patrol); yes && err == nil && p.Uid == id {
 		b.patrol(p)
+		return
+	}
+	if ns, yes := ctx.Message().(*pbi.NPCSync); yes && b.npc && err == nil && ns.Uid == id {
+		if ns.MaxHp > 0 {
+			b.npcMaxHP = ns.MaxHp
+		} else if b.npcMaxHP <= 0 {
+			b.npcMaxHP = 240
+		}
+		b.npcHP = ns.Hp
+		if b.npcHP < 0 {
+			b.npcHP = 0
+		}
+		if b.npcHP > b.npcMaxHP {
+			b.npcHP = b.npcMaxHP
+		}
+		b.npcDead = ns.Dead
+		if b.busy {
+			return
+		}
+		b.busy = true
+		defer func() { b.busy = false }()
+		if b.npcDead {
+			if !b.last.IsZero() {
+				_ = b.leave(id)
+			}
+			return
+		}
+		// Alive: push HP update (or respawn back into scene after death) so every player sees it immediately.
+		move := &pbi.SceneMove{
+			Uid:      id,
+			Npc:      true,
+			Input:    &ret.Move_Request{},
+			Revision: 1,
+			SpeedCm:  240,
+			Faction:  3,
+			Hp:       b.npcHP,
+			MaxHp:    b.npcMaxHP,
+		}
+		if b.last.IsZero() {
+			move.HasSpawn = true
+			move.SpawnX = int32(150 * id)
+			move.SpawnY = 0
+		}
+		_, _ = b.route(move)
 		return
 	}
 	if lv, yes := ctx.Message().(*pbi.SceneLeave); yes {
@@ -75,6 +123,24 @@ func (b *behavior) Receive(ctx grain.Context) {
 		if rep.Applied {
 			b.revision = b.stats.Revision()
 			b.speed = b.stats.SpeedCm()
+			// If already placed in a region and idle, immediately push a 0-delta move so nearby players see gear/mount/HP changes.
+			if !b.last.IsZero() && !b.busy {
+				b.busy = true
+				_, _ = b.route(&pbi.SceneMove{
+					Uid:         id,
+					Npc:         b.npc,
+					Revision:    b.revision,
+					SpeedCm:     b.speed,
+					Input:       &ret.Move_Request{},
+					ConnGen:     b.connGen,
+					WeaponModel: b.stats.WeaponModel(),
+					Faction:     b.stats.Faction(),
+					Hp:          b.stats.CurrentHP(),
+					MaxHp:       b.stats.MaxHP(),
+					MountId:     b.stats.MountID(),
+				})
+				b.busy = false
+			}
 		}
 		ctx.Reply(rep)
 		return
@@ -112,16 +178,38 @@ func (b *behavior) Receive(ctx grain.Context) {
 	}
 	b.busy = true
 	defer func() { b.busy = false }()
+	if r.Teleport && !b.last.IsZero() {
+		_ = b.leave(id)
+	}
+	weaponModel := r.WeaponModel
+	faction := r.Faction
+	hp := r.Hp
+	maxHP := r.MaxHp
+	mountID := r.MountId
+	if b.stats.Revision() > 0 {
+		weaponModel = b.stats.WeaponModel()
+		if b.stats.Faction() > 0 {
+			faction = b.stats.Faction()
+		}
+		hp = b.stats.CurrentHP()
+		maxHP = b.stats.MaxHP()
+		mountID = b.stats.MountID()
+	}
 	out, err := b.route(&pbi.SceneMove{
-		Uid:      id,
-		Npc:      b.npc,
-		Revision: b.revision,
-		SpeedCm:  b.speed,
-		Input:    r.Input,
-		ConnGen:  b.connGen,
-		HasSpawn: r.HasSpawn,
-		SpawnX:   r.SpawnX,
-		SpawnY:   r.SpawnY,
+		Uid:         id,
+		Npc:         b.npc,
+		Revision:    b.revision,
+		SpeedCm:     b.speed,
+		Input:       r.Input,
+		ConnGen:     b.connGen,
+		HasSpawn:    r.HasSpawn,
+		SpawnX:      r.SpawnX,
+		SpawnY:      r.SpawnY,
+		WeaponModel: weaponModel,
+		Faction:     faction,
+		Hp:          hp,
+		MaxHp:       maxHP,
+		MountId:     mountID,
 	})
 	if err != nil {
 		ctx.ReplyError(err)

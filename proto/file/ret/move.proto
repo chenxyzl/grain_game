@@ -5,7 +5,7 @@ option go_package = "grain_game/proto/gen/ret";
 // XY ground plane, centimetres. Zero delta joins or refreshes the scene.
 message Move {
   message Request { sint32 dx = 1; sint32 dy = 2; uint64 input_seq = 3; }
-  message Nearby { uint64 id = 1; bool npc = 2; sint32 x = 3; sint32 y = 4; uint32 speed_cm = 5; uint64 revision = 6; uint32 weapon_model = 7; }
+  message Nearby { uint64 id = 1; bool npc = 2; sint32 x = 3; sint32 y = 4; uint32 speed_cm = 5; uint64 revision = 6; uint32 weapon_model = 7; uint32 faction = 8; int32 hp = 9; int32 max_hp = 10; uint32 mount_id = 11; }
   message Reply {
     sint32 x = 1;
     sint32 y = 2;

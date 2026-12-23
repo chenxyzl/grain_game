@@ -31,12 +31,44 @@ func (s *Services) NewPlayer() grain.Actor {
 		defer cancel()
 		_ = cache.FlushIfDue(ctx, time.Now().UTC(), force)
 	}
+	p.Handle(func(_ grain.Context, sync *pbi.MoveSync) {
+		if sync == nil || sync.Move == nil || sync.CharacterId <= 0 {
+			return
+		}
+		charID := identity.CharacterID(sync.CharacterId)
+		if p.Self().Name() != FormalActorName(charID) {
+			return
+		}
+		if s.gameplay != nil {
+			s.gameplay.SyncMovement(charID, sync.Move)
+		}
+		if !sync.Move.Blocked && !sync.Move.EntryDenied {
+			if cache == nil && sync.AccountId > 0 {
+				cache = NewCharacterCache(s.charStore, identity.AccountID(sync.AccountId), charID, 5*time.Second)
+			}
+			if cache != nil {
+				reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				if c, err := cache.Load(reqCtx); err == nil {
+					cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), sync.Move.X, sync.Move.Y)
+				}
+			}
+		}
+	})
 	p.HandleAsk(func(_ grain.Context, pull *pbi.AttrPullRequest) (*pbi.AttrSnapshot, error) {
 		if pull == nil || pull.Uid == 0 {
 			return nil, nil
 		}
 		if s.gameplay != nil {
-			return s.gameplay.Runtime(identity.CharacterID(pull.Uid), "").Syncer.Snapshot(), nil
+			charID := identity.CharacterID(pull.Uid)
+			if s.charStore != nil {
+				reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				if ch, err := s.charStore.FindByID(reqCtx, charID); err == nil && ch != nil {
+					return s.gameplay.ConfigureCharacter(charID, ch.GetName(), ch.GetFaction()).Syncer.Snapshot(), nil
+				}
+			}
+			return s.gameplay.Runtime(charID, "").Syncer.Snapshot(), nil
 		}
 		return getSyncer(pull.Uid).Snapshot(), nil
 	})
@@ -76,11 +108,21 @@ func (s *Services) NewPlayer() grain.Actor {
 			}
 		}
 		if env.Req.RpcId == int32(ret.Rpc_Move) {
-			rep := p.moveWithGen(uint64(charID), env.ConnGen, env.Req)
+			var snap *pbi.AttrSnapshot
+			if s.gameplay != nil {
+				rt := s.gameplay.ConfigureCharacter(charID, c.GetName(), c.GetFaction())
+				snap = rt.Syncer.Snapshot()
+			}
+			rep := p.moveWithSnapshot(uint64(charID), env.ConnGen, snap, env.Req)
 			if rep.Code == 0 && len(rep.Data) > 0 {
 				var mv ret.Move_Reply
-				if proto.Unmarshal(rep.Data, &mv) == nil && !mv.Blocked && !mv.EntryDenied {
-					cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), mv.X, mv.Y)
+				if proto.Unmarshal(rep.Data, &mv) == nil {
+					if s.gameplay != nil {
+						s.gameplay.SyncMovement(charID, &mv)
+					}
+					if !mv.Blocked && !mv.EntryDenied {
+						cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), mv.X, mv.Y)
+					}
 				}
 			}
 			return rep, nil
@@ -101,6 +143,7 @@ func (s *Services) dispatchFormal(ctx context.Context, c interface {
 	GetId() int64
 	GetName() string
 	GetServerId() string
+	GetFaction() uint32
 }, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	switch ret.Rpc_Id(r.RpcId) {
@@ -143,7 +186,9 @@ func (s *Services) dispatchFormal(ctx context.Context, c interface {
 		return reply
 	default:
 		if s.gameplay != nil {
-			return s.gameplay.HandleRPC(ctx, identity.CharacterID(c.GetId()), c.GetName(), c.GetServerId(), r, pushAttr)
+			charID := identity.CharacterID(c.GetId())
+			s.gameplay.ConfigureCharacter(charID, c.GetName(), c.GetFaction())
+			return s.gameplay.HandleRPC(ctx, charID, c.GetName(), c.GetServerId(), r, pushAttr)
 		}
 		reply.Code = 404
 		return reply
@@ -202,6 +247,10 @@ func (p *Player) move(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
 }
 
 func (p *Player) moveWithGen(uid uint64, connGen int64, r *ret.ReqPack) *ret.ReplyPack {
+	return p.moveWithSnapshot(uid, connGen, nil, r)
+}
+
+func (p *Player) moveWithSnapshot(uid uint64, connGen int64, snap *pbi.AttrSnapshot, r *ret.ReqPack) *ret.ReplyPack {
 	result := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	input := new(ret.Move_Request)
 	if proto.Unmarshal(r.Data, input) != nil {
@@ -213,7 +262,21 @@ func (p *Player) moveWithGen(uid uint64, connGen int64, r *ret.ReqPack) *ret.Rep
 		result.Code = 503
 		return result
 	}
-	out, err := p.Ask[*ret.Move_Reply](ref, &pbi.SceneMove{Uid: uid, Input: input, Revision: 1, SpeedCm: 600, ConnGen: connGen})
+	msg := &pbi.SceneMove{Uid: uid, Input: input, Revision: 1, SpeedCm: 600, ConnGen: connGen}
+	if snap != nil {
+		if snap.Revision > 0 {
+			msg.Revision = snap.Revision
+		}
+		if snap.SpeedCm > 0 {
+			msg.SpeedCm = snap.SpeedCm
+		}
+		msg.WeaponModel = snap.WeaponModel
+		msg.Faction = snap.Faction
+		msg.Hp = snap.CurrentHp
+		msg.MaxHp = snap.MaxHp
+		msg.MountId = snap.MountId
+	}
+	out, err := p.Ask[*ret.Move_Reply](ref, msg)
 	if err != nil {
 		result.Code = 503
 		return result

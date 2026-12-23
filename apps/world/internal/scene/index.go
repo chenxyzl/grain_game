@@ -31,6 +31,11 @@ func (s *Scene) put(b *pbi.SpatialBody) {
 	p.revision = b.Revision
 	p.credit = b.Credit
 	p.last = time.Unix(0, b.Updated)
+	p.weaponModel = b.WeaponModel
+	p.faction = b.Faction
+	p.hp = b.Hp
+	p.maxHP = b.MaxHp
+	p.mountID = b.MountId
 }
 func (a *regionActor) spatial(now time.Time) *Scene {
 	if a.index == nil {

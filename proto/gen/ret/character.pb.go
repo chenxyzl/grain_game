@@ -26,6 +26,7 @@ type CharacterSummary struct {
 	CharacterId   int64                  `protobuf:"varint,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	SchemaVersion int32                  `protobuf:"varint,3,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
+	Faction       uint32                 `protobuf:"varint,4,opt,name=faction,proto3" json:"faction,omitempty"` // 1=Dawn(守望联盟), 2=Ember(灰烬部落)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -77,6 +78,13 @@ func (x *CharacterSummary) GetName() string {
 func (x *CharacterSummary) GetSchemaVersion() int32 {
 	if x != nil {
 		return x.SchemaVersion
+	}
+	return 0
+}
+
+func (x *CharacterSummary) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
 	}
 	return 0
 }
@@ -309,6 +317,7 @@ type CreateCharacter_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // 幂等键，重复提交返回同一角色
+	Faction       uint32                 `protobuf:"varint,3,opt,name=faction,proto3" json:"faction,omitempty"`                     // 1=Dawn(默认), 2=Ember
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -355,6 +364,13 @@ func (x *CreateCharacter_Request) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
+}
+
+func (x *CreateCharacter_Request) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
 }
 
 type CreateCharacter_Reply struct {
@@ -573,22 +589,24 @@ var File_ret_character_proto protoreflect.FileDescriptor
 
 const file_ret_character_proto_rawDesc = "" +
 	"\n" +
-	"\x13ret/character.proto\x12\x03ret\x1a\x0eret/move.proto\"p\n" +
+	"\x13ret/character.proto\x12\x03ret\x1a\x0eret/move.proto\"\x8a\x01\n" +
 	"\x10CharacterSummary\x12!\n" +
 	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
-	"\x0eschema_version\x18\x03 \x01(\x05R\rschemaVersion\"[\n" +
+	"\x0eschema_version\x18\x03 \x01(\x05R\rschemaVersion\x12\x18\n" +
+	"\afaction\x18\x04 \x01(\rR\afaction\"[\n" +
 	"\x0eListCharacters\x1a\t\n" +
 	"\aRequest\x1a>\n" +
 	"\x05Reply\x125\n" +
 	"\n" +
 	"characters\x18\x01 \x03(\v2\x15.ret.CharacterSummaryR\n" +
-	"characters\"\x8d\x01\n" +
-	"\x0fCreateCharacter\x1a<\n" +
+	"characters\"\xa7\x01\n" +
+	"\x0fCreateCharacter\x1aV\n" +
 	"\aRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\x1a<\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x18\n" +
+	"\afaction\x18\x03 \x01(\rR\afaction\x1a<\n" +
 	"\x05Reply\x123\n" +
 	"\tcharacter\x18\x01 \x01(\v2\x15.ret.CharacterSummaryR\tcharacter\"\xa4\x01\n" +
 	"\x0fSelectCharacter\x1a,\n" +

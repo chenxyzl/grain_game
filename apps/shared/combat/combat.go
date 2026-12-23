@@ -10,12 +10,20 @@ import (
 	"grain_game/apps/shared/world"
 )
 
+const (
+	FactionDawn    uint32 = 1 // 守望联盟 (Blue)
+	FactionEmber   uint32 = 2 // 灰烬部落 (Red)
+	FactionHostile uint32 = 3 // 敌对野外单位 (Orange-Red)
+)
+
 var (
 	ErrUnitNotFound    = errors.New("combat unit not found")
 	ErrSkillNotFound   = errors.New("skill not defined")
 	ErrSkillNotLearned = errors.New("skill not learned")
 	ErrCasterDead      = errors.New("caster is dead")
 	ErrInvalidTarget   = errors.New("invalid or dead target")
+	ErrFriendlyTarget  = errors.New("cannot attack friendly faction")
+	ErrSafeZoneNoPvP   = errors.New("pvp disabled in safe zone")
 	ErrOutOfRange      = errors.New("target out of skill range")
 	ErrOnCooldown      = errors.New("skill is on cooldown")
 	ErrDuplicateCast   = errors.New("duplicate cast request")
@@ -48,26 +56,33 @@ type ActiveBuff struct {
 }
 
 type Unit struct {
-	ID        world.ID
-	Pos       world.Point
-	Stats     UnitStats
-	Learned   map[uint32]bool
-	Target    *world.ID
-	Cooldowns map[uint32]time.Time
-	Buffs     []ActiveBuff
-	SeenCasts map[string]bool
-	Dead      bool
+	ID         world.ID
+	Pos        world.Point
+	Stats      UnitStats
+	Faction    uint32
+	InSafeZone bool
+	Learned    map[uint32]bool
+	Target     *world.ID
+	Cooldowns  map[uint32]time.Time
+	Buffs      []ActiveBuff
+	SeenCasts  map[string]bool
+	Dead       bool
 }
 
 type CastResult struct {
-	CasterID    world.ID
-	TargetID    world.ID
-	SkillID     uint32
-	Damage      int32
-	Healed      int32
-	TargetHP    int32
-	TargetDead  bool
-	BuffApplied bool
+	CasterID      world.ID
+	TargetID      world.ID
+	SkillID       uint32
+	Damage        int32
+	Healed        int32
+	TargetHP      int32
+	TargetMaxHP   int32
+	TargetDead    bool
+	BuffApplied   bool
+	CasterHP      int32
+	CasterMaxHP   int32
+	CounterDamage int32
+	CasterDead    bool
 }
 
 type Engine struct {
@@ -94,9 +109,14 @@ func (c *Engine) UpsertUnit(id world.ID, pos world.Point, maxHP, attack, defense
 	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
+		faction := FactionDawn
+		if id.NPC {
+			faction = FactionHostile
+		}
 		u = &Unit{
 			ID:        id,
 			Stats:     UnitStats{MaxHP: maxHP, CurrentHP: maxHP, Attack: attack, Defense: defense},
+			Faction:   faction,
 			Learned:   make(map[uint32]bool),
 			Cooldowns: make(map[uint32]time.Time),
 			SeenCasts: make(map[string]bool),
@@ -112,6 +132,49 @@ func (c *Engine) UpsertUnit(id world.ID, pos world.Point, maxHP, attack, defense
 	}
 	u.Pos = pos
 	return u
+}
+
+func (c *Engine) UpdateUnitStats(id world.ID, maxHP, attack, defense int32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		return
+	}
+	u.Stats.MaxHP = maxHP
+	u.Stats.Attack = attack
+	u.Stats.Defense = defense
+	if u.Stats.CurrentHP > maxHP {
+		u.Stats.CurrentHP = maxHP
+	}
+}
+
+func (c *Engine) SetUnitFaction(id world.ID, faction uint32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		return
+	}
+	if faction == 0 {
+		if id.NPC {
+			faction = FactionHostile
+		} else {
+			faction = FactionDawn
+		}
+	}
+	u.Faction = faction
+}
+
+func (c *Engine) UpdateUnitPosition(id world.ID, pos world.Point, inSafeZone bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		return
+	}
+	u.Pos = pos
+	u.InSafeZone = inSafeZone
 }
 
 func (c *Engine) LearnSkill(id world.ID, skillID uint32) error {
@@ -177,6 +240,15 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 		if target == nil || target.Dead {
 			return nil, ErrInvalidTarget
 		}
+		if caster.ID == target.ID {
+			return nil, ErrFriendlyTarget
+		}
+		if caster.Faction != 0 && target.Faction != 0 && caster.Faction == target.Faction {
+			return nil, ErrFriendlyTarget
+		}
+		if !caster.ID.NPC && !target.ID.NPC && (caster.InSafeZone || target.InSafeZone) {
+			return nil, ErrSafeZoneNoPvP
+		}
 		if math.Hypot(float64(target.Pos.X-caster.Pos.X), float64(target.Pos.Y-caster.Pos.Y)) > float64(def.RangeCm) {
 			return nil, ErrOutOfRange
 		}
@@ -215,8 +287,22 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 			res.TargetDead = true
 		}
 		res.Damage = dmg
+		// Living hostile NPC immediately retaliates so players experience real combat pressure & heal/respawn flow.
+		if !target.Dead && target.ID.NPC && target.Faction == FactionHostile && !caster.ID.NPC {
+			counter := max(int32(5), target.Stats.Attack-caster.Stats.Defense/2)
+			caster.Stats.CurrentHP -= counter
+			if caster.Stats.CurrentHP <= 0 {
+				caster.Stats.CurrentHP = 0
+				caster.Dead = true
+			}
+			res.CounterDamage = counter
+		}
 	}
 	res.TargetHP = target.Stats.CurrentHP
+	res.TargetMaxHP = target.Stats.MaxHP
+	res.CasterHP = caster.Stats.CurrentHP
+	res.CasterMaxHP = caster.Stats.MaxHP
+	res.CasterDead = caster.Dead
 	return res, nil
 }
 
@@ -245,4 +331,12 @@ func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
 		return 0, 0, false, false
 	}
 	return u.Stats.CurrentHP, u.Stats.MaxHP, u.Dead, true
+}
+
+// IsOffensiveSkill reports whether skillID is an offensive (non-self) attack skill.
+func (c *Engine) IsOffensiveSkill(skillID uint32) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	def, ok := c.skills[skillID]
+	return ok && !def.SelfOnly
 }

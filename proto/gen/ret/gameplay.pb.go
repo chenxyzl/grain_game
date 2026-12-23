@@ -1410,6 +1410,11 @@ type CastSkill_Reply struct {
 	TargetHp      int32                  `protobuf:"varint,5,opt,name=target_hp,json=targetHp,proto3" json:"target_hp,omitempty"`
 	TargetDead    bool                   `protobuf:"varint,6,opt,name=target_dead,json=targetDead,proto3" json:"target_dead,omitempty"`
 	BuffApplied   bool                   `protobuf:"varint,7,opt,name=buff_applied,json=buffApplied,proto3" json:"buff_applied,omitempty"`
+	TargetMaxHp   int32                  `protobuf:"varint,8,opt,name=target_max_hp,json=targetMaxHp,proto3" json:"target_max_hp,omitempty"`
+	CasterHp      int32                  `protobuf:"varint,9,opt,name=caster_hp,json=casterHp,proto3" json:"caster_hp,omitempty"`
+	CasterMaxHp   int32                  `protobuf:"varint,10,opt,name=caster_max_hp,json=casterMaxHp,proto3" json:"caster_max_hp,omitempty"`
+	CounterDamage int32                  `protobuf:"varint,11,opt,name=counter_damage,json=counterDamage,proto3" json:"counter_damage,omitempty"`
+	CasterDead    bool                   `protobuf:"varint,12,opt,name=caster_dead,json=casterDead,proto3" json:"caster_dead,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1489,6 +1494,41 @@ func (x *CastSkill_Reply) GetTargetDead() bool {
 func (x *CastSkill_Reply) GetBuffApplied() bool {
 	if x != nil {
 		return x.BuffApplied
+	}
+	return false
+}
+
+func (x *CastSkill_Reply) GetTargetMaxHp() int32 {
+	if x != nil {
+		return x.TargetMaxHp
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetCasterHp() int32 {
+	if x != nil {
+		return x.CasterHp
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetCasterMaxHp() int32 {
+	if x != nil {
+		return x.CasterMaxHp
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetCounterDamage() int32 {
+	if x != nil {
+		return x.CounterDamage
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetCasterDead() bool {
+	if x != nil {
+		return x.CasterDead
 	}
 	return false
 }
@@ -2425,11 +2465,11 @@ const file_ret_gameplay_proto_rawDesc = "" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x1a6\n" +
 	"\x05Reply\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\x04R\btargetId\x12\x10\n" +
-	"\x03npc\x18\x02 \x01(\bR\x03npc\"\xa1\x02\n" +
+	"\x03npc\x18\x02 \x01(\bR\x03npc\"\xce\x03\n" +
 	"\tCastSkill\x1a=\n" +
 	"\aRequest\x12\x19\n" +
 	"\bskill_id\x18\x01 \x01(\rR\askillId\x12\x17\n" +
-	"\acast_id\x18\x02 \x01(\tR\x06castId\x1a\xd4\x01\n" +
+	"\acast_id\x18\x02 \x01(\tR\x06castId\x1a\x81\x03\n" +
 	"\x05Reply\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\x04R\btargetId\x12\x1d\n" +
 	"\n" +
@@ -2439,7 +2479,14 @@ const file_ret_gameplay_proto_rawDesc = "" +
 	"\ttarget_hp\x18\x05 \x01(\x05R\btargetHp\x12\x1f\n" +
 	"\vtarget_dead\x18\x06 \x01(\bR\n" +
 	"targetDead\x12!\n" +
-	"\fbuff_applied\x18\a \x01(\bR\vbuffApplied\"`\n" +
+	"\fbuff_applied\x18\a \x01(\bR\vbuffApplied\x12\"\n" +
+	"\rtarget_max_hp\x18\b \x01(\x05R\vtargetMaxHp\x12\x1b\n" +
+	"\tcaster_hp\x18\t \x01(\x05R\bcasterHp\x12\"\n" +
+	"\rcaster_max_hp\x18\n" +
+	" \x01(\x05R\vcasterMaxHp\x12%\n" +
+	"\x0ecounter_damage\x18\v \x01(\x05R\rcounterDamage\x12\x1f\n" +
+	"\vcaster_dead\x18\f \x01(\bR\n" +
+	"casterDead\"`\n" +
 	"\aRespawn\x1a\t\n" +
 	"\aRequest\x1aJ\n" +
 	"\x05Reply\x12\x0e\n" +

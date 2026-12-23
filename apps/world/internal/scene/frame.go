@@ -67,7 +67,11 @@ func (a *regionActor) localStep(input *pbi.SceneMove, n uint64, now time.Time) *
 		return nil
 	}
 	p := s.players[identity(b)]
-	body := &pbi.SpatialBody{Uid: b.Uid, Npc: b.Npc, X: p.Position.X, Y: p.Position.Y, Epoch: p.Epoch, Revision: p.revision, Speed: p.speed, Credit: p.credit, Updated: p.last.UnixNano()}
+	body := &pbi.SpatialBody{
+		Uid: b.Uid, Npc: b.Npc, X: p.Position.X, Y: p.Position.Y,
+		Epoch: p.Epoch, Revision: p.revision, Speed: p.speed, Credit: p.credit, Updated: p.last.UnixNano(),
+		WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
+	}
 	a.log.record(b, body)
 	a.bodies[p.ID] = body
 	a.updateZones(s, point{X: b.X, Y: b.Y}, p.Position)

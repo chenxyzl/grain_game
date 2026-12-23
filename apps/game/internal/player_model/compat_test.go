@@ -58,3 +58,23 @@ func TestReplaceCleanChild(t *testing.T) {
 		t.Fatal("detached child marked parent dirty")
 	}
 }
+
+func TestCharacterFactionBSONRoundTrip(t *testing.T) {
+	c := new(Character)
+	c.SetId(9001)
+	c.SetOwner(100)
+	c.SetSchema(1)
+	c.SetName("EmberHero")
+	c.SetFaction(2)
+	raw, err := bson.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded Character
+	if err := bson.Unmarshal(raw, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if loaded.GetFaction() != 2 || loaded.GetName() != "EmberHero" {
+		t.Fatalf("expected faction=2 EmberHero, got faction=%d name=%q", loaded.GetFaction(), loaded.GetName())
+	}
+}

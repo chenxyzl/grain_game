@@ -1,6 +1,7 @@
 extends Node3D
 const Wire = preload("res://wire.gd")
 const Network = preload("res://network.gd")
+const Config = preload("res://config.gd")
 var net := Network.new()
 var wire := Wire.new()
 var hero: Node3D
@@ -28,16 +29,25 @@ var auth_overlay: ColorRect
 var login_box: VBoxContainer
 var server_box: VBoxContainer
 var char_box: VBoxContainer
+var auth_preset_select: OptionButton
 var auth_url_input: LineEdit
+var transport_select: OptionButton
+var insecure_tls_check: CheckBox
 var user_input: LineEdit
 var pass_input: LineEdit
 var server_list: ItemList
 var char_list: ItemList
 var char_name_input: LineEdit
+var char_faction_select: OptionButton
 var auth_err_label: Label
 var known_servers: Array = []
 var known_chars: Array = []
 var hero_label: Label3D
+var hero_name := "YOU"
+var hero_faction := 1
+var hero_weapon_model := 1
+var hero_mount_id := 0
+var hero_speed_cm := 600
 var debug_panel: ColorRect
 var debug_label: Label
 var debug_visible := false
@@ -49,6 +59,28 @@ var combat_hp := 1000
 var combat_max_hp := 1000
 var combat_target := "None"
 var combat_dead := false
+var selected_target_key := ""
+var target_ring: MeshInstance3D
+var target_panel: ColorRect
+var target_name_label: Label
+var target_hp_bg: ColorRect
+var target_hp_fill: ColorRect
+var target_hp_label: Label
+var skill_panel: ColorRect
+var skill_btns := {}
+var skill_cd_until := {1: 0, 2: 0, 3: 0}
+var death_panel: ColorRect
+var quest_panel: ColorRect
+var quest_title_label: Label
+var quest_prog_label: Label
+var quest_action_btn: Button
+var known_quests: Array = []
+var vfx_items: Array = []
+var safe_barrier_mats: Array[StandardMaterial3D] = []
+var prev_in_safe_zone := -1
+var zone_banner_panel: ColorRect
+var zone_banner_label: Label
+var zone_banner_timer := 0.0
 var quest_status := "Frontier Hunt: 0/2"
 var build_mode := false
 var ghost_mesh: MeshInstance3D
@@ -68,8 +100,8 @@ var mail_unclaimed := 0
 
 var bag_panel: ColorRect
 var bag_stats_label: Label
+var equip_slot_btns := {}
 var bag_list: ItemList
-var equip_list: ItemList
 var bag_visible := false
 var known_bag: Array = []
 var known_equipped: Array = []
@@ -86,6 +118,34 @@ var mounted := false
 const REMOTE_INTERP_DELAY_MS := 140
 const REMOTE_DESPAWN_GRACE_MS := 400
 const REMOTE_SNAP_DISTANCE := 8.0
+
+const ITEM_CATALOG := {
+	101: "铁剑 Iron Sword (ATK+30)",
+	102: "边境大剑 Frontier Greatsword (ATK+75)",
+	201: "侦察护甲 Scout Armor (HP+300 DEF+20)",
+	301: "游侠战靴 Ranger Boots (SPD+80)",
+	501: "狼皮 Wolf Pelt",
+	601: "生命药水 Health Potion",
+}
+
+func item_display_name(tpl_id: int) -> String:
+	if ITEM_CATALOG.has(tpl_id):
+		return str(ITEM_CATALOG[tpl_id])
+	return "Item #%d" % tpl_id
+
+func faction_color(faction: int, is_npc: bool) -> Color:
+	if is_npc or faction == 3:
+		return Color("dd6b20")
+	if faction == 2:
+		return Color("c53030")
+	return Color("2b6cb0")
+
+func faction_tag(faction: int, is_npc: bool) -> String:
+	if is_npc or faction == 3:
+		return "敌对"
+	if faction == 2:
+		return "灰烬"
+	return "守望"
 
 func mesh(parent: Node3D, shape: PrimitiveMesh, pos: Vector3, color: Color) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
@@ -104,42 +164,285 @@ func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInsta
 	shape.size = size
 	return mesh(parent, shape, pos, color)
 
-func ring(parent: Node3D, radius: float, color: Color):
+func ring(parent: Node3D, radius: float, color: Color) -> MeshInstance3D:
 	var shape := TorusMesh.new()
 	shape.inner_radius = radius - 0.024
 	shape.outer_radius = radius + 0.024
-	mesh(parent, shape, Vector3.UP * 0.04, color)
+	return mesh(parent, shape, Vector3.UP * 0.04, color)
 
 func figure(color: Color, title: String) -> Node3D:
 	var body := Node3D.new()
 	add_child(body)
+	var visual := Node3D.new()
+	visual.name = "VisualRoot"
+	body.add_child(visual)
 	var cloak := CylinderMesh.new()
 	cloak.top_radius = 0.24
 	cloak.bottom_radius = 0.39
 	cloak.height = 1.05
-	mesh(body, cloak, Vector3.UP * 0.69, color)
+	var cloak_inst := mesh(visual, cloak, Vector3.UP * 0.69, color)
+	cloak_inst.name = "CloakMesh"
 	var head := SphereMesh.new()
 	head.radius = 0.25
 	head.height = 0.52
-	mesh(body, head, Vector3.UP * 1.44, Color("f4c9a0"))
+	mesh(visual, head, Vector3.UP * 1.44, Color("f4c9a0"))
 	var hat := CylinderMesh.new()
 	hat.top_radius = 0.035
 	hat.bottom_radius = 0.48
 	hat.height = 0.29
-	mesh(body, hat, Vector3.UP * 1.73, Color("473b38"))
-	box(body, Vector3(0.53,0.1,0.53), Vector3.UP*0.89, Color("efb963"))
-	box(body, Vector3(0.16,0.72,0.09), Vector3(0,0.82,0.31), Color("9b4038"))
-	for side in [-1,1]:
-		box(body,Vector3(0.17,0.26,0.24),Vector3(side*0.14,0.14,0),Color("263434"))
+	mesh(visual, hat, Vector3.UP * 1.73, Color("473b38"))
+	box(visual, Vector3(0.53, 0.1, 0.53), Vector3.UP * 0.89, Color("efb963"))
+	box(visual, Vector3(0.16, 0.72, 0.09), Vector3(0, 0.82, 0.31), Color("9b4038"))
+	for side in [-1, 1]:
+		box(visual, Vector3(0.17, 0.26, 0.24), Vector3(side * 0.14, 0.14, 0), Color("263434"))
+	var weapon_slot := Node3D.new()
+	weapon_slot.name = "WeaponSlot"
+	weapon_slot.position = Vector3(0.42, 0.92, -0.18)
+	visual.add_child(weapon_slot)
+	var mount_slot := Node3D.new()
+	mount_slot.name = "MountSlot"
+	body.add_child(mount_slot)
 	var label := Label3D.new()
+	label.name = "NameLabel"
 	label.text = title
-	label.position.y = 2.2
-	label.font_size = 48
+	label.position.y = 2.25
+	label.font_size = 44
 	label.outline_size = 12
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	body.add_child(label)
-	ring(body,0.4,color)
+	var r_inst := ring(body, 0.44, color)
+	r_inst.name = "RingMesh"
+	body.set_meta("weapon_model", -1)
+	body.set_meta("mount_id", -1)
+	body.set_meta("faction", -1)
 	return body
+
+func _rebuild_weapon_mesh(weapon_slot: Node3D, weapon_model: int):
+	for ch in weapon_slot.get_children():
+		ch.queue_free()
+	if weapon_model == 2:
+		# Iron Sword: silver blade + bronze crossguard
+		box(weapon_slot, Vector3(0.06, 0.26, 0.06), Vector3(0, -0.12, 0), Color("5a3d2b"))
+		box(weapon_slot, Vector3(0.28, 0.06, 0.08), Vector3(0, 0.02, 0), Color("c49a6c"))
+		var blade := box(weapon_slot, Vector3(0.09, 0.95, 0.03), Vector3(0, 0.52, 0), Color("d9e4ec"))
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color("d9e4ec")
+		bmat.metallic = 0.75
+		bmat.roughness = 0.25
+		blade.material_override = bmat
+		weapon_slot.rotation_degrees = Vector3(-24, 0, -12)
+	elif weapon_model >= 5:
+		# Frontier Greatsword: glowing golden hero blade
+		box(weapon_slot, Vector3(0.08, 0.34, 0.08), Vector3(0, -0.16, 0), Color("3c2415"))
+		box(weapon_slot, Vector3(0.42, 0.09, 0.11), Vector3(0, 0.04, 0), Color("f5b73b"))
+		var gblade := box(weapon_slot, Vector3(0.16, 1.38, 0.05), Vector3(0, 0.76, 0), Color("ffe082"))
+		var gmat := StandardMaterial3D.new()
+		gmat.albedo_color = Color("ffd54f")
+		gmat.metallic = 0.85
+		gmat.roughness = 0.18
+		gmat.emission_enabled = true
+		gmat.emission = Color("ffae00")
+		gmat.emission_energy_multiplier = 1.6
+		gblade.material_override = gmat
+		weapon_slot.rotation_degrees = Vector3(-28, 0, -15)
+
+func _rebuild_mount_mesh(mount_slot: Node3D, mount_id: int):
+	for ch in mount_slot.get_children():
+		ch.queue_free()
+	if mount_id <= 0:
+		return
+	# Stylized 3D Frontier Steed
+	box(mount_slot, Vector3(0.68, 0.56, 1.55), Vector3(0, 0.82, 0), Color("7c4a2d"))
+	box(mount_slot, Vector3(0.72, 0.12, 0.62), Vector3(0, 1.12, 0.04), Color("d49b35"))
+	box(mount_slot, Vector3(0.34, 0.62, 0.36), Vector3(0, 1.24, -0.68), Color("6b3e24"))
+	box(mount_slot, Vector3(0.32, 0.30, 0.56), Vector3(0, 1.48, -0.92), Color("5d331d"))
+	box(mount_slot, Vector3(0.14, 0.45, 0.18), Vector3(0, 0.78, 0.86), Color("2b1910"))
+	for lx in [-0.22, 0.22]:
+		for lz in [-0.55, 0.55]:
+			box(mount_slot, Vector3(0.14, 0.64, 0.14), Vector3(lx, 0.32, lz), Color("4f2d19"))
+
+func apply_entity_visuals(body: Node3D, faction: int, is_npc: bool, weapon_model: int, mount_id: int, hp: int, max_hp: int, base_title: String):
+	if body == null:
+		return
+	var col := faction_color(faction, is_npc)
+	if int(body.get_meta("faction", -1)) != faction:
+		body.set_meta("faction", faction)
+		var cloak_node := body.get_node_or_null("VisualRoot/CloakMesh") as MeshInstance3D
+		if cloak_node != null and cloak_node.material_override is StandardMaterial3D:
+			(cloak_node.material_override as StandardMaterial3D).albedo_color = col
+		var ring_node := body.get_node_or_null("RingMesh") as MeshInstance3D
+		if ring_node != null and ring_node.material_override is StandardMaterial3D:
+			(ring_node.material_override as StandardMaterial3D).albedo_color = col
+	if int(body.get_meta("weapon_model", -1)) != weapon_model:
+		body.set_meta("weapon_model", weapon_model)
+		var wslot := body.get_node_or_null("VisualRoot/WeaponSlot") as Node3D
+		if wslot != null:
+			_rebuild_weapon_mesh(wslot, weapon_model)
+	if int(body.get_meta("mount_id", -1)) != mount_id:
+		body.set_meta("mount_id", mount_id)
+		var mslot := body.get_node_or_null("MountSlot") as Node3D
+		if mslot != null:
+			_rebuild_mount_mesh(mslot, mount_id)
+		var vroot := body.get_node_or_null("VisualRoot") as Node3D
+		if vroot != null:
+			vroot.position.y = 0.74 if mount_id > 0 else 0.0
+	var lbl := body.get_node_or_null("NameLabel") as Label3D
+	if lbl != null:
+		lbl.position.y = 3.0 if mount_id > 0 else 2.25
+		lbl.modulate = col.lightened(0.45)
+		var tag := faction_tag(faction, is_npc)
+		if max_hp > 0:
+			lbl.text = "[%s] %s\n%d/%d" % [tag, base_title, hp, max_hp]
+		else:
+			lbl.text = "[%s] %s" % [tag, base_title]
+
+func _terrain_vertex_color(x: float, z: float, h: float) -> Color:
+	var dist := Vector2(x, z).length()
+	if dist <= 12.2:
+		if dist >= 11.2:
+			return Color("9e9a87")
+		var checker := (int(floor(x * 0.5)) + int(floor(z * 0.5))) & 1
+		return Color("b8b39c") if checker == 0 else Color("a9a48d")
+	if absf(x) <= 0.85:
+		return Color("d6a44b")
+	if absf(z) <= 1.35:
+		return Color("9e9578")
+	if h > 0.75:
+		return Color("527d5f")
+	if h < -0.45:
+		return Color("3e6c5a")
+	return Color("5e8f66").lerp(Color("78a16b"), clampf((h + 0.5) * 0.5, 0.0, 1.0))
+
+func _build_terrain_mesh():
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_m := 64.0
+	var step := 2.0
+	var steps := int((half_m * 2.0) / step)
+	for ix in steps:
+		var x0 := -half_m + float(ix) * step
+		var x1 := x0 + step
+		for iz in steps:
+			var z0 := -half_m + float(iz) * step
+			var z1 := z0 + step
+			var h00 := terrain_height(x0, z0)
+			var h10 := terrain_height(x1, z0)
+			var h01 := terrain_height(x0, z1)
+			var h11 := terrain_height(x1, z1)
+			var v00 := Vector3(x0, h00, z0)
+			var v10 := Vector3(x1, h10, z0)
+			var v01 := Vector3(x0, h01, z1)
+			var v11 := Vector3(x1, h11, z1)
+			var c00 := _terrain_vertex_color(x0, z0, h00)
+			var c10 := _terrain_vertex_color(x1, z0, h10)
+			var c01 := _terrain_vertex_color(x0, z1, h01)
+			var c11 := _terrain_vertex_color(x1, z1, h11)
+			st.set_color(c00); st.add_vertex(v00)
+			st.set_color(c10); st.add_vertex(v10)
+			st.set_color(c11); st.add_vertex(v11)
+			st.set_color(c00); st.add_vertex(v00)
+			st.set_color(c11); st.add_vertex(v11)
+			st.set_color(c01); st.add_vertex(v01)
+	st.generate_normals()
+	var t_mesh := st.commit()
+	var inst := MeshInstance3D.new()
+	inst.mesh = t_mesh
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.92
+	mat.metallic_specular = 0.08
+	inst.material_override = mat
+	add_child(inst)
+
+func _build_safe_zone_barrier():
+	# Translucent glowing Sanctuary Energy Curtain at x = ±32m, z = ±32m matching server NonCombat safe rect.
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.28, 0.85, 0.95, 0.16)
+	wall_mat.emission_enabled = true
+	wall_mat.emission = Color(0.22, 0.78, 0.92)
+	wall_mat.emission_energy_multiplier = 1.15
+	wall_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wall_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	wall_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	safe_barrier_mats.append(wall_mat)
+
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.98, 0.86, 0.42, 0.78)
+	rim_mat.emission_enabled = true
+	rim_mat.emission = Color(0.95, 0.78, 0.30)
+	rim_mat.emission_energy_multiplier = 1.8
+	rim_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rim_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var half_s := 32.0
+	var step := 2.0
+	var segs := int((half_s * 2.0) / step)
+	var wall_h := 5.2
+	var st_wall := SurfaceTool.new()
+	st_wall.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_rim := SurfaceTool.new()
+	st_rim.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Four perimeter sides: north/south (z = ±32) and west/east (x = ±32)
+	var sides := [
+		[Vector2(-half_s, -half_s), Vector2(1.0, 0.0)],
+		[Vector2(-half_s, half_s), Vector2(1.0, 0.0)],
+		[Vector2(-half_s, -half_s), Vector2(0.0, 1.0)],
+		[Vector2(half_s, -half_s), Vector2(0.0, 1.0)],
+	]
+	for sd in sides:
+		var start_p: Vector2 = sd[0]
+		var dir_p: Vector2 = sd[1]
+		for i in segs:
+			var p0 := start_p + dir_p * (float(i) * step)
+			var p1 := start_p + dir_p * (float(i + 1) * step)
+			var h0 := terrain_height(p0.x, p0.y)
+			var h1 := terrain_height(p1.x, p1.y)
+			var b0 := Vector3(p0.x, h0 - 0.4, p0.y)
+			var b1 := Vector3(p1.x, h1 - 0.4, p1.y)
+			var t0 := Vector3(p0.x, h0 + wall_h, p0.y)
+			var t1 := Vector3(p1.x, h1 + wall_h, p1.y)
+			st_wall.add_vertex(b0); st_wall.add_vertex(b1); st_wall.add_vertex(t1)
+			st_wall.add_vertex(b0); st_wall.add_vertex(t1); st_wall.add_vertex(t0)
+			# Glowing upper rim band (0.28m tall)
+			var r0 := Vector3(p0.x, h0 + wall_h - 0.28, p0.y)
+			var r1 := Vector3(p1.x, h1 + wall_h - 0.28, p1.y)
+			st_rim.add_vertex(r0); st_rim.add_vertex(r1); st_rim.add_vertex(t1)
+			st_rim.add_vertex(r0); st_rim.add_vertex(t1); st_rim.add_vertex(t0)
+			# Glowing base energy band (0.22m tall above ground)
+			var g0 := Vector3(p0.x, h0 + 0.05, p0.y)
+			var g1 := Vector3(p1.x, h1 + 0.05, p1.y)
+			var g2 := Vector3(p0.x, h0 + 0.27, p0.y)
+			var g3 := Vector3(p1.x, h1 + 0.27, p1.y)
+			st_rim.add_vertex(g0); st_rim.add_vertex(g1); st_rim.add_vertex(g3)
+			st_rim.add_vertex(g0); st_rim.add_vertex(g3); st_rim.add_vertex(g2)
+
+	var wall_inst := MeshInstance3D.new()
+	wall_inst.mesh = st_wall.commit()
+	wall_inst.material_override = wall_mat
+	add_child(wall_inst)
+
+	var rim_inst := MeshInstance3D.new()
+	rim_inst.mesh = st_rim.commit()
+	rim_inst.material_override = rim_mat
+	add_child(rim_inst)
+
+	# Four corner sanctuary energy obelisks at (±32m, ±32m)
+	for cx in [-half_s, half_s]:
+		for cz in [-half_s, half_s]:
+			var cy := terrain_height(cx, cz)
+			box(self, Vector3(0.7, 5.8, 0.7), Vector3(cx, cy + 2.9, cz), Color("36505c"))
+			var crystal := SphereMesh.new()
+			crystal.radius = 0.42
+			crystal.height = 0.9
+			var c_inst := mesh(self, crystal, Vector3(cx, cy + 6.2, cz), Color("67e8f9"))
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color("a5f3fc")
+			cmat.emission_enabled = true
+			cmat.emission = Color("38bdf8")
+			cmat.emission_energy_multiplier = 2.4
+			c_inst.material_override = cmat
 
 func terrain():
 	var env := Environment.new()
@@ -147,49 +450,77 @@ func terrain():
 	env.background_color = Color("b9d6db")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("e6f2ff")
-	env.ambient_light_energy = 0.33
+	env.ambient_light_energy = 0.42
 	env.fog_enabled = true
 	env.fog_light_color = Color("b9d6db")
-	env.fog_density = 0.006
+	env.fog_density = 0.0045
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-46,-32,0)
+	sun.rotation_degrees = Vector3(-46, -32, 0)
 	sun.shadow_enabled = true
 	sun.light_color = Color("ffebce")
-	sun.light_energy = 0.74
+	sun.light_energy = 0.85
 	add_child(sun)
-	var colors := ["618a73","659383","799976","759587"]
-	for x in [-1,1]:
-		for z in [-1,1]:
-			box(self,Vector3(512,0.2,512),Vector3(x*256,-0.11,z*256),Color(colors.pop_back()))
-			# Decorative gates mark the four approaches, without blocking the origin.
-			var at := Vector3(x*7,0,z*7)
-			for side in [-1,1]:
-				box(self,Vector3(0.21,3,0.21),at+Vector3(side*1.6,1.5,0),Color("954130"))
-				box(self,Vector3(0.4,0.4,0.4),at+Vector3(side*1.6,0.2,0),Color("535e5b"))
-			box(self,Vector3(4,0.32,0.28),at+Vector3.UP*2.85,Color("ad4832"))
-			box(self,Vector3(4.6,0.18,0.85),at+Vector3.UP*3.1,Color("29424a"))
-			box(self,Vector3(1.2,0.56,0.35),at+Vector3.UP*2.65,Color("cf9947"))
-	for i in range(-16,17):
-		var col := Color("ffbd48") if i==0 else (Color("91efcf") if i%8==0 else Color("719583"))
-		var width := 0.11 if i==0 else (0.07 if i%8==0 else 0.016)
-		box(self,Vector3(width,0.01,128),Vector3(i*4,0,0),col)
-		box(self,Vector3(128,0.01,width),Vector3(0,0.003,i*4),col)
+	# Outer horizon skirt beneath the rolling 3D terrain mesh
+	box(self, Vector3(1024, 0.2, 1024), Vector3(0, -2.4, 0), Color("4f7865"))
+	# Real 3D undulating height-mapped terrain matching server world.TerrainHeightCm
+	_build_terrain_mesh()
+	# 3D Sanctuary Light Curtain at ±32m matching server NonCombat safe zone
+	_build_safe_zone_barrier()
+	# Decorative sanctuary rim ring (12m safe-zone plaza boundary)
+	ring(self, 12.0, Color("f0d18a"))
+	# Four ornamental Frontier Gates at (±7m, ±7m) aligned with server DefaultStaticMap()
+	for x in [-1, 1]:
+		for z in [-1, 1]:
+			var gx := float(x) * 7.0
+			var gz := float(z) * 7.0
+			var gh := terrain_height(gx, gz)
+			var at := Vector3(gx, gh, gz)
+			for side in [-1, 1]:
+				box(self, Vector3(0.24, 3.0, 0.24), at + Vector3(side * 1.6, 1.5, 0), Color("954130"))
+				box(self, Vector3(0.44, 0.42, 0.44), at + Vector3(side * 1.6, 0.21, 0), Color("535e5b"))
+			box(self, Vector3(4.0, 0.32, 0.28), at + Vector3.UP * 2.85, Color("ad4832"))
+			box(self, Vector3(4.6, 0.18, 0.85), at + Vector3.UP * 3.1, Color("29424a"))
+			box(self, Vector3(1.2, 0.56, 0.35), at + Vector3.UP * 2.65, Color("cf9947"))
+	# Four sanctuary plaza lanterns around the safe-zone rim
+	for a_idx in 4:
+		var ang := float(a_idx) * (PI * 0.5) + PI * 0.25
+		var lx := cos(ang) * 11.4
+		var lz := sin(ang) * 11.4
+		var lpos := Vector3(lx, terrain_height(lx, lz), lz)
+		box(self, Vector3(0.18, 2.5, 0.18), lpos + Vector3.UP * 1.25, Color("3c3d3f"))
+		var orb := SphereMesh.new()
+		orb.radius = 0.22
+		orb.height = 0.44
+		var lantern := mesh(self, orb, lpos + Vector3.UP * 2.62, Color("ffdd88"))
+		var lmat := StandardMaterial3D.new()
+		lmat.albedo_color = Color("ffe699")
+		lmat.emission_enabled = true
+		lmat.emission = Color("ffbb44")
+		lmat.emission_energy_multiplier = 2.0
+		lantern.material_override = lmat
+	# Pine trees seated accurately on 3D terrain hills outside sanctuary & roads
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 186
 	for i in 96:
-		var a := rng.randf_range(0,TAU)
-		var pos := Vector3(cos(a),0,sin(a))*rng.randf_range(14,61)
-		box(self,Vector3(0.32,2,0.32),pos+Vector3.UP,Color("634940"))
+		var a := rng.randf_range(0, TAU)
+		var r := rng.randf_range(15.0, 60.0)
+		var px := cos(a) * r
+		var pz := sin(a) * r
+		if absf(px) < 2.2 or absf(pz) < 2.2:
+			continue
+		var py := terrain_height(px, pz)
+		var pos := Vector3(px, py, pz)
+		box(self, Vector3(0.32, 2.0, 0.32), pos + Vector3.UP, Color("634940"))
 		for j in 2:
 			var crown := CylinderMesh.new()
 			crown.top_radius = 0.05
-			crown.bottom_radius = 1.5-j*0.4
+			crown.bottom_radius = 1.5 - j * 0.4
 			crown.radial_segments = 7
 			crown.height = 2.6
-			mesh(self,crown,pos+Vector3.UP*(2.5+j*1.2),Color("295949") if j==0 else Color("38745b"))
+			mesh(self, crown, pos + Vector3.UP * (2.5 + j * 1.2), Color("295949") if j == 0 else Color("38745b"))
 
 func _ready():
 	preview = "--preview" in OS.get_cmdline_user_args()
@@ -197,30 +528,44 @@ func _ready():
 	smoke = "--smoke" in OS.get_cmdline_user_args()
 	terrain()
 	add_child(edge)
-	hero = figure(Color("245d85"),"YOU")
+	hero = figure(Color("2b6cb0"), "[守望] YOU")
 	hero.add_child(rings)
-	ring(rings,10,Color("8ee8dd"))
+	ring(rings, 10, Color("8ee8dd"))
+	var tr_shape := TorusMesh.new()
+	tr_shape.inner_radius = 0.62
+	tr_shape.outer_radius = 0.72
+	target_ring = mesh(self, tr_shape, Vector3.ZERO, Color("ffcf40"))
+	var tr_mat := StandardMaterial3D.new()
+	tr_mat.albedo_color = Color("ffd54f")
+	tr_mat.emission_enabled = true
+	tr_mat.emission = Color("ff9800")
+	tr_mat.emission_energy_multiplier = 2.0
+	target_ring.material_override = tr_mat
+	target_ring.visible = false
 	add_child(camera)
 	camera.current = true
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var panel := ColorRect.new()
-	panel.color = Color(0.035,0.09,0.12,0.88)
-	panel.position = Vector2(20,20)
-	panel.size = Vector2(402,180)
+	panel.color = Color(0.035, 0.09, 0.12, 0.88)
+	panel.position = Vector2(20, 20)
+	panel.size = Vector2(402, 180)
 	layer.add_child(panel)
-	hud.position = Vector2(36,30)
-	hud.add_theme_font_size_override("font_size",17)
+	hud.position = Vector2(36, 30)
+	hud.add_theme_font_size_override("font_size", 17)
 	hud.modulate = Color("eef8ed")
 	layer.add_child(hud)
 	var controls := Label.new()
-	controls.text = "WASD Move / RMB Orbit / F AOI / F3 Debug / M Mail / B Build / Space Attack / Q Quest / G Mount / ESC Char"
-	controls.position = Vector2(20,680)
-	controls.text = "WASD Move | M Mail | I Bag | Enter Chat | Space Slash | Q Quest | G Mount | B Plot | F AOI | F3 Debug | ESC Close/Menu"
-	controls.add_theme_constant_override("outline_size",5)
+	controls.position = Vector2(18, 692)
+	controls.text = "WASD 移动 | Tab/左键 选目标 | 1斩击 2战吼 3治疗 4复活 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | Enter 聊天 | B 建造 | ESC 菜单"
+	controls.add_theme_font_size_override("font_size", 13)
+	controls.add_theme_constant_override("outline_size", 5)
 	layer.add_child(controls)
-	minimap.position = Vector2(1060,20)
+	minimap.position = Vector2(1060, 20)
 	layer.add_child(minimap)
+	_build_combat_ui(layer)
+	_build_zone_banner_ui(layer)
+	_build_quest_tracker_ui(layer)
 	_build_debug_overlay(layer)
 	_build_mail_ui(layer)
 	_build_bag_ui(layer)
@@ -240,8 +585,52 @@ func _ready():
 	net.mail_badge_updated.connect(_on_mail_badge_updated)
 	net.inventory_loaded.connect(_on_inventory_loaded)
 	net.chat_received.connect(_on_chat_received)
-	net.gameplay_notice.connect(func(msg: String): last_notice = msg)
+	net.skill_cast_result.connect(_on_skill_cast_result)
+	net.respawned.connect(_on_respawned)
+	net.quests_loaded.connect(_on_quests_loaded)
+	net.mount_changed.connect(_on_mount_changed)
+	net.gameplay_notice.connect(_on_gameplay_notice)
 	add_child(net)
+
+func _on_gameplay_notice(msg: String):
+	last_notice = msg
+	if hero != null and (msg.contains("无法攻击") or msg.contains("安全区") or msg.contains("距离") or msg.contains("冷却") or msg.contains("阵亡") or msg.contains("骑乘") or msg.contains("code 409")):
+		_spawn_floating_text(hero.position + Vector3(0, 0.3, 0), msg.split(" (code")[0], Color("fde047"))
+
+func _build_zone_banner_ui(layer: CanvasLayer):
+	zone_banner_panel = ColorRect.new()
+	zone_banner_panel.color = Color(0.04, 0.16, 0.22, 0.90)
+	zone_banner_panel.position = Vector2(360, 96)
+	zone_banner_panel.size = Vector2(560, 48)
+	zone_banner_panel.visible = false
+	zone_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(zone_banner_panel)
+	zone_banner_label = Label.new()
+	zone_banner_label.position = Vector2(12, 10)
+	zone_banner_label.size = Vector2(536, 28)
+	zone_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	zone_banner_label.add_theme_font_size_override("font_size", 18)
+	zone_banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	zone_banner_panel.add_child(zone_banner_label)
+
+func _show_zone_banner(entering_safe: bool):
+	if zone_banner_panel == null or zone_banner_label == null:
+		return
+	if entering_safe:
+		zone_banner_panel.color = Color(0.04, 0.20, 0.28, 0.92)
+		zone_banner_label.modulate = Color("a5f3fc")
+		zone_banner_label.text = "🛡 已进入安全区 — 受到庇护（禁止 PvP）"
+		if hero != null:
+			_spawn_floating_text(hero.position + Vector3(0, 0.4, 0), "进入安全区", Color("67e8f9"))
+	else:
+		zone_banner_panel.color = Color(0.32, 0.08, 0.06, 0.92)
+		zone_banner_label.modulate = Color("fca5a5")
+		zone_banner_label.text = "⚔ 已离开安全区 — 进入野外（开放阵营 PvP）"
+		if hero != null:
+			_spawn_floating_text(hero.position + Vector3(0, 0.4, 0), "离开安全区 (PvP)", Color("f87171"))
+	zone_banner_panel.modulate.a = 1.0
+	zone_banner_panel.visible = true
+	zone_banner_timer = 3.2
 
 func _build_mail_ui(layer: CanvasLayer):
 	mail_panel = ColorRect.new()
@@ -339,74 +728,152 @@ func _build_mail_ui(layer: CanvasLayer):
 
 func _build_bag_ui(layer: CanvasLayer):
 	bag_panel = ColorRect.new()
-	bag_panel.color = Color(0.04, 0.07, 0.11, 0.93)
-	bag_panel.position = Vector2(20, 210)
-	bag_panel.size = Vector2(400, 390)
+	bag_panel.color = Color(0.04, 0.07, 0.11, 0.95)
+	bag_panel.position = Vector2(430, 96)
+	bag_panel.size = Vector2(460, 480)
 	bag_panel.visible = false
 	layer.add_child(bag_panel)
 	var v := VBoxContainer.new()
-	v.position = Vector2(12, 10)
-	v.size = Vector2(376, 370)
+	v.position = Vector2(16, 12)
+	v.size = Vector2(428, 456)
 	bag_panel.add_child(v)
 	var bag_hdr_row := HBoxContainer.new()
 	v.add_child(bag_hdr_row)
 	var hdr := Label.new()
-	hdr.text = "INVENTORY & EQUIPMENT [I]"
+	hdr.text = "背包与装备栏 [I]"
 	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr.add_theme_font_size_override("font_size", 16)
+	hdr.add_theme_font_size_override("font_size", 18)
 	bag_hdr_row.add_child(hdr)
 	var b_bag_close := Button.new()
 	b_bag_close.text = "X"
 	b_bag_close.custom_minimum_size = Vector2(30, 0)
+	b_bag_close.focus_mode = Control.FOCUS_NONE
 	b_bag_close.pressed.connect(_close_bag)
 	bag_hdr_row.add_child(b_bag_close)
+
 	bag_stats_label = Label.new()
 	bag_stats_label.text = "HP: --  ATK: --  DEF: --  SPD: --"
+	bag_stats_label.modulate = Color("d8f3dc")
 	v.add_child(bag_stats_label)
+
 	var eq_lbl := Label.new()
-	eq_lbl.text = "Equipped:"
+	eq_lbl.text = "角色装备格（点击已穿戴装备可直接卸下）:"
+	eq_lbl.add_theme_font_size_override("font_size", 14)
+	eq_lbl.modulate = Color("f6d365")
 	v.add_child(eq_lbl)
-	equip_list = ItemList.new()
-	equip_list.custom_minimum_size = Vector2(360, 95)
-	v.add_child(equip_list)
+
+	var slot_defs := [
+		["weapon", "武器槽"],
+		["armor", "护甲槽"],
+		["boots", "战靴槽"],
+	]
+	for sd in slot_defs:
+		var skey: String = str(sd[0])
+		var sname: String = str(sd[1])
+		var sbtn := Button.new()
+		sbtn.text = "[%s] 空 (未穿戴)" % sname
+		sbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sbtn.custom_minimum_size = Vector2(420, 32)
+		sbtn.focus_mode = Control.FOCUS_NONE
+		sbtn.disabled = true
+		sbtn.pressed.connect(func():
+			net.unequip_item(skey)
+		)
+		v.add_child(sbtn)
+		equip_slot_btns[skey] = sbtn
+
 	var bg_lbl := Label.new()
-	bg_lbl.text = "Bag:"
+	bg_lbl.text = "背包物品（双击装备或点击下方「穿戴」按钮）:"
+	bg_lbl.add_theme_font_size_override("font_size", 14)
+	bg_lbl.modulate = Color("93c5fd")
 	v.add_child(bg_lbl)
+
 	bag_list = ItemList.new()
-	bag_list.custom_minimum_size = Vector2(360, 145)
+	bag_list.custom_minimum_size = Vector2(420, 195)
+	bag_list.item_activated.connect(func(idx: int):
+		if idx >= 0 and idx < known_bag.size():
+			var uid: String = str(known_bag[idx].get("uid", ""))
+			if not uid.is_empty():
+				net.equip_item(uid)
+	)
 	v.add_child(bag_list)
+
 	var btns := HBoxContainer.new()
 	v.add_child(btns)
 	var b_eq := Button.new()
-	b_eq.text = "Equip Selected"
+	b_eq.text = "穿戴选中装备"
+	b_eq.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_eq.focus_mode = Control.FOCUS_NONE
 	b_eq.pressed.connect(func():
 		var sel := bag_list.get_selected_items()
-		if not sel.is_empty():
-			net.equip_item(str(known_bag[sel[0]].get("uid", "")))
+		if sel.is_empty():
+			last_notice = "请先在背包中点选一件装备"
+			return
+		net.equip_item(str(known_bag[sel[0]].get("uid", "")))
 	)
 	btns.add_child(b_eq)
-	var b_un := Button.new()
-	b_un.text = "Unequip Selected"
-	b_un.pressed.connect(func():
-		var sel := equip_list.get_selected_items()
-		if not sel.is_empty():
-			net.unequip_item(str(known_equipped[sel[0]].get("slot", "")))
+	var b_eq_all := Button.new()
+	b_eq_all.text = "一键全穿"
+	b_eq_all.focus_mode = Control.FOCUS_NONE
+	b_eq_all.pressed.connect(func():
+		for it in known_bag:
+			var tid: int = int(it.get("template_id", 0))
+			if tid == 101 or tid == 102 or tid == 201 or tid == 301:
+				net.equip_item(str(it.get("uid", "")))
 	)
-	btns.add_child(b_un)
+	btns.add_child(b_eq_all)
+	var b_un_all := Button.new()
+	b_un_all.text = "全部卸下"
+	b_un_all.focus_mode = Control.FOCUS_NONE
+	b_un_all.pressed.connect(func():
+		for it in known_equipped:
+			var sl: String = str(it.get("slot", ""))
+			if not sl.is_empty():
+				net.unequip_item(sl)
+	)
+	btns.add_child(b_un_all)
 
 func _on_inventory_loaded(data: Dictionary):
 	known_bag = data.get("bag", [])
 	known_equipped = data.get("equipped", [])
+	var max_hp_v: int = int(data.get("max_hp", 1000))
+	var spd_v: int = int(data.get("speed_cm", 600))
+	var wm_v: int = int(data.get("weapon_model", 1))
+	if max_hp_v > 0:
+		combat_max_hp = max_hp_v
+		if combat_hp > combat_max_hp:
+			combat_hp = combat_max_hp
+	if spd_v > 0:
+		hero_speed_cm = spd_v
+	hero_weapon_model = wm_v
+	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
 	bag_stats_label.text = "HP:%d  ATK:%d  DEF:%d  SPD:%dcm/s" % [
-		int(data.get("max_hp", 0)), int(data.get("attack", 0)),
-		int(data.get("defense", 0)), int(data.get("speed_cm", 0))
+		max_hp_v, int(data.get("attack", 0)),
+		int(data.get("defense", 0)), spd_v
 	]
-	equip_list.clear()
+	var slot_labels := {"weapon": "武器槽", "armor": "护甲槽", "boots": "战靴槽"}
+	var eq_by_slot := {}
 	for it in known_equipped:
-		equip_list.add_item("[%s] Tpl#%d (%s)" % [str(it.get("slot", "")), int(it.get("template_id", 0)), str(it.get("uid", ""))])
+		var slot_s: String = str(it.get("slot", ""))
+		eq_by_slot[slot_s] = it
+	for skey in ["weapon", "armor", "boots"]:
+		if equip_slot_btns.has(skey):
+			var btn: Button = equip_slot_btns[skey]
+			var sname: String = str(slot_labels.get(skey, skey))
+			if eq_by_slot.has(skey):
+				var it: Dictionary = eq_by_slot[skey]
+				var tid: int = int(it.get("template_id", 0))
+				btn.text = "[%s] %s   (点击卸下)" % [sname, item_display_name(tid)]
+				btn.disabled = false
+			else:
+				btn.text = "[%s] 空 (未穿戴)" % sname
+				btn.disabled = true
 	bag_list.clear()
 	for it in known_bag:
-		bag_list.add_item("Tpl#%d x%d (%s)" % [int(it.get("template_id", 0)), int(it.get("count", 1)), str(it.get("uid", ""))])
+		var tid: int = int(it.get("template_id", 0))
+		var cnt: int = int(it.get("count", 1))
+		var prefix := "[可穿戴] " if (tid == 101 or tid == 102 or tid == 201 or tid == 301) else "[材料/消耗] "
+		bag_list.add_item("%s%s x%d" % [prefix, item_display_name(tid), cnt])
 
 func _build_chat_ui(layer: CanvasLayer):
 	chat_panel = ColorRect.new()
@@ -459,6 +926,442 @@ func _on_mail_detail_loaded(detail: Dictionary):
 func _on_mail_badge_updated(unread: int, unclaimed: int):
 	mail_unread = unread
 	mail_unclaimed = unclaimed
+
+func _build_combat_ui(layer: CanvasLayer):
+	# Top-center target HP frame
+	target_panel = ColorRect.new()
+	target_panel.color = Color(0.05, 0.06, 0.09, 0.88)
+	target_panel.position = Vector2(460, 18)
+	target_panel.size = Vector2(360, 62)
+	target_panel.visible = false
+	layer.add_child(target_panel)
+	target_name_label = Label.new()
+	target_name_label.position = Vector2(12, 6)
+	target_name_label.add_theme_font_size_override("font_size", 15)
+	target_name_label.modulate = Color("fff3d1")
+	target_panel.add_child(target_name_label)
+	target_hp_bg = ColorRect.new()
+	target_hp_bg.color = Color(0.22, 0.08, 0.08, 0.95)
+	target_hp_bg.position = Vector2(12, 32)
+	target_hp_bg.size = Vector2(336, 20)
+	target_panel.add_child(target_hp_bg)
+	target_hp_fill = ColorRect.new()
+	target_hp_fill.color = Color("d93838")
+	target_hp_fill.position = Vector2(12, 32)
+	target_hp_fill.size = Vector2(336, 20)
+	target_panel.add_child(target_hp_fill)
+	target_hp_label = Label.new()
+	target_hp_label.position = Vector2(120, 32)
+	target_hp_label.add_theme_font_size_override("font_size", 13)
+	target_hp_label.modulate = Color("ffffff")
+	target_panel.add_child(target_hp_label)
+
+	# Bottom-center skill hotbar
+	skill_panel = ColorRect.new()
+	skill_panel.color = Color(0.03, 0.07, 0.11, 0.88)
+	skill_panel.position = Vector2(445, 626)
+	skill_panel.size = Vector2(540, 56)
+	layer.add_child(skill_panel)
+	var row := HBoxContainer.new()
+	row.position = Vector2(8, 8)
+	row.size = Vector2(524, 40)
+	skill_panel.add_child(row)
+	var specs := [
+		[1, "[1] 斩击"],
+		[2, "[2] 战吼"],
+		[3, "[3] 治疗"],
+		[4, "[4] 复活"],
+		[5, "[G] 坐骑"],
+	]
+	for sp in specs:
+		var sid: int = int(sp[0])
+		var lbl_txt: String = str(sp[1])
+		var btn := Button.new()
+		btn.text = lbl_txt
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(func(): _trigger_hotbar_action(sid))
+		row.add_child(btn)
+		skill_btns[sid] = btn
+
+	# Centered death banner
+	death_panel = ColorRect.new()
+	death_panel.color = Color(0.28, 0.04, 0.05, 0.90)
+	death_panel.position = Vector2(450, 290)
+	death_panel.size = Vector2(380, 110)
+	death_panel.visible = false
+	layer.add_child(death_panel)
+	var dv := VBoxContainer.new()
+	dv.position = Vector2(20, 16)
+	dv.size = Vector2(340, 78)
+	death_panel.add_child(dv)
+	var dlbl := Label.new()
+	dlbl.text = "你已阵亡 — 点击或按 [4] 复活"
+	dlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dlbl.add_theme_font_size_override("font_size", 18)
+	dv.add_child(dlbl)
+	var dbtn := Button.new()
+	dbtn.text = "立即复活 Respawn [4]"
+	dbtn.focus_mode = Control.FOCUS_NONE
+	dbtn.pressed.connect(func(): net.respawn_self())
+	dv.add_child(dbtn)
+
+func _build_quest_tracker_ui(layer: CanvasLayer):
+	quest_panel = ColorRect.new()
+	quest_panel.color = Color(0.035, 0.08, 0.11, 0.86)
+	quest_panel.position = Vector2(1010, 236)
+	quest_panel.size = Vector2(250, 134)
+	layer.add_child(quest_panel)
+	var qv := VBoxContainer.new()
+	qv.position = Vector2(12, 10)
+	qv.size = Vector2(226, 114)
+	quest_panel.add_child(qv)
+	var qhdr := Label.new()
+	qhdr.text = "QUEST TRACKER [Q]"
+	qhdr.add_theme_font_size_override("font_size", 14)
+	qhdr.modulate = Color("f6d365")
+	qv.add_child(qhdr)
+	quest_title_label = Label.new()
+	quest_title_label.text = "Clear Frontier Patrol"
+	quest_title_label.add_theme_font_size_override("font_size", 14)
+	qv.add_child(quest_title_label)
+	quest_prog_label = Label.new()
+	quest_prog_label.text = "未接取 (0 / 2)"
+	quest_prog_label.add_theme_font_size_override("font_size", 13)
+	quest_prog_label.modulate = Color("cfe8d5")
+	qv.add_child(quest_prog_label)
+	quest_action_btn = Button.new()
+	quest_action_btn.text = "接取任务 Accept [Q]"
+	quest_action_btn.focus_mode = Control.FOCUS_NONE
+	quest_action_btn.pressed.connect(_on_quest_action_pressed)
+	qv.add_child(quest_action_btn)
+
+func _on_quest_action_pressed():
+	if known_quests.is_empty():
+		net.accept_default_quest()
+		return
+	var q: Dictionary = known_quests[0]
+	var qid: String = str(q.get("quest_id", "q_frontier_hunt"))
+	if not bool(q.get("accepted", false)):
+		net.accept_quest(qid)
+	elif bool(q.get("completed", false)) and not bool(q.get("claimed", false)):
+		net.claim_quest(qid)
+
+func _on_quests_loaded(quests: Array):
+	known_quests = quests
+	if quests.is_empty():
+		return
+	var q: Dictionary = quests[0]
+	var title: String = str(q.get("title", "Clear Frontier Patrol"))
+	var kills: int = int(q.get("kills", 0))
+	var req_k: int = int(q.get("required_kills", 2))
+	var accepted: bool = bool(q.get("accepted", false))
+	var completed: bool = bool(q.get("completed", false))
+	var claimed: bool = bool(q.get("claimed", false))
+	quest_title_label.text = title
+	if claimed:
+		quest_status = "%s: 完成" % title
+		quest_prog_label.text = "已完成 (%d / %d) ✓" % [kills, req_k]
+		quest_action_btn.text = "已领取奖励 ✓"
+		quest_action_btn.disabled = true
+	elif completed:
+		quest_status = "%s: 可领奖!" % title
+		quest_prog_label.text = "击杀巡逻兵 (%d / %d) 可领奖!" % [kills, req_k]
+		quest_action_btn.text = "领奖 (+500G + 边境大剑)"
+		quest_action_btn.disabled = false
+	elif accepted:
+		quest_status = "%s: %d/%d" % [title, kills, req_k]
+		quest_prog_label.text = "击杀巡逻兵: %d / %d" % [kills, req_k]
+		quest_action_btn.text = "进行中 (击败巡逻NPC)"
+		quest_action_btn.disabled = true
+	else:
+		quest_status = "%s: 未接取" % title
+		quest_prog_label.text = "奖励: 500金币 + 边境大剑"
+		quest_action_btn.text = "接取任务 Accept [Q]"
+		quest_action_btn.disabled = false
+
+func _on_mount_changed(mount_id: int, speed_cm: int):
+	hero_mount_id = mount_id
+	mounted = (mount_id > 0)
+	if speed_cm > 0:
+		hero_speed_cm = speed_cm
+	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
+
+func _spawn_floating_text(world_pos: Vector3, text: String, color: Color):
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.font_size = 54
+	lbl.outline_size = 14
+	lbl.modulate = color
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = world_pos + Vector3(0, 2.35, 0)
+	add_child(lbl)
+	vfx_items.append({"node": lbl, "kind": "text", "age": 0.0, "life": 0.95})
+
+func _spawn_slash_vfx(origin: Vector3, yaw_angle: float):
+	var arc := TorusMesh.new()
+	arc.inner_radius = 0.85
+	arc.outer_radius = 1.28
+	var inst := mesh(self, arc, origin + Vector3(0, 1.05, 0), Color("5eead4"))
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("5eead4")
+	mat.emission_enabled = true
+	mat.emission = Color("ffd54f")
+	mat.emission_energy_multiplier = 2.4
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inst.material_override = mat
+	inst.rotation = Vector3(0.25, yaw_angle, 0.2)
+	vfx_items.append({"node": inst, "kind": "slash", "age": 0.0, "life": 0.30, "base_yaw": yaw_angle})
+
+func _spawn_ring_vfx(origin: Vector3, color: Color, max_scale: float):
+	var sh := TorusMesh.new()
+	sh.inner_radius = 0.45
+	sh.outer_radius = 0.62
+	var inst := mesh(self, sh, origin + Vector3(0, 0.25, 0), color)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 2.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inst.material_override = mat
+	vfx_items.append({"node": inst, "kind": "ring", "age": 0.0, "life": 0.55, "max_scale": max_scale})
+
+func _update_vfx(dt: float):
+	var kept := []
+	for item in vfx_items:
+		var node: Node3D = item["node"]
+		var age: float = float(item["age"]) + dt
+		var life: float = float(item["life"])
+		item["age"] = age
+		if age >= life or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			continue
+		var frac: float = clampf(age / life, 0.0, 1.0)
+		var kind: String = str(item["kind"])
+		if kind == "text":
+			node.position.y += dt * 1.45
+			if node is Label3D:
+				(node as Label3D).modulate.a = 1.0 - frac
+		elif kind == "slash":
+			var base_y: float = float(item.get("base_yaw", 0.0))
+			node.rotation.y = base_y + (frac - 0.5) * 2.2
+			var sc: float = 0.8 + frac * 0.75
+			node.scale = Vector3(sc, sc, sc)
+			if node is MeshInstance3D and (node as MeshInstance3D).material_override is StandardMaterial3D:
+				((node as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 1.0 - frac
+		elif kind == "ring":
+			var ms: float = float(item.get("max_scale", 3.0))
+			var sc: float = lerpf(0.6, ms, frac)
+			node.scale = Vector3(sc, 1.0, sc)
+			node.position.y += dt * 0.9
+			if node is MeshInstance3D and (node as MeshInstance3D).material_override is StandardMaterial3D:
+				((node as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 1.0 - frac
+		kept.append(item)
+	vfx_items = kept
+
+func _select_target_key(key: String):
+	selected_target_key = key
+	if key.is_empty() or not others.has(key):
+		combat_target = "None"
+		if target_ring != null:
+			target_ring.visible = false
+		if target_panel != null:
+			target_panel.visible = false
+	else:
+		combat_target = key
+
+func _cycle_target():
+	if others.is_empty():
+		_select_target_key("")
+		return
+	var candidates := []
+	for k in others:
+		var e: Dictionary = others[k]
+		var b: Node3D = e["body"]
+		var d: float = hero.position.distance_to(b.position)
+		var fac: int = int(e.get("faction", 1))
+		var hostile_prio: int = 0 if (bool(e.get("npc", false)) or fac != hero_faction) else 1
+		candidates.append({"key": k, "prio": hostile_prio, "dist": d})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["prio"]) != int(b["prio"]):
+			return int(a["prio"]) < int(b["prio"])
+		return float(a["dist"]) < float(b["dist"])
+	)
+	if candidates.is_empty():
+		_select_target_key("")
+		return
+	var cur_idx := -1
+	for i in candidates.size():
+		if str(candidates[i]["key"]) == selected_target_key:
+			cur_idx = i
+			break
+	var next_idx: int = (cur_idx + 1) % candidates.size()
+	_select_target_key(str(candidates[next_idx]["key"]))
+
+func _pick_target_at_screen(screen_pos: Vector2):
+	var best_key := ""
+	var best_px := 58.0
+	for k in others:
+		var b: Node3D = others[k]["body"]
+		var world_pt: Vector3 = b.global_position + Vector3(0, 1.0, 0)
+		if camera.is_position_behind(world_pt):
+			continue
+		var proj: Vector2 = camera.unproject_position(world_pt)
+		var d: float = proj.distance_to(screen_pos)
+		if d < best_px:
+			best_px = d
+			best_key = k
+	if not best_key.is_empty():
+		_select_target_key(best_key)
+
+func _trigger_hotbar_action(slot: int):
+	if not net.joined or not net.formal_mode:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if slot == 4:
+		net.respawn_self()
+		return
+	if slot == 5:
+		mounted = not mounted
+		net.toggle_mount(1 if mounted else 0)
+		return
+	if combat_dead:
+		last_notice = "You are dead! Press [4] to Respawn."
+		return
+	if int(skill_cd_until.get(slot, 0)) > now_ms:
+		return
+	if slot == 1:
+		if mounted:
+			_on_gameplay_notice("骑乘状态下无法攻击，请按 [G] 下马")
+			return
+		if selected_target_key.is_empty() or not others.has(selected_target_key):
+			_cycle_target()
+		if selected_target_key.is_empty() or not others.has(selected_target_key):
+			last_notice = "No target nearby (walk closer or press Tab)"
+			return
+		var entry: Dictionary = others[selected_target_key]
+		var tid: int = int(entry.get("id", 0))
+		var is_npc: bool = bool(entry.get("npc", false))
+		var tpos: Vector3 = (entry["body"] as Node3D).position
+		var face_dir := tpos - hero.position
+		if face_dir.length() > 0.05:
+			hero.rotation.y = atan2(-face_dir.x, -face_dir.z)
+		skill_cd_until[1] = now_ms + 1500
+		_spawn_slash_vfx(hero.position, hero.rotation.y)
+		net.select_and_cast(tid, is_npc, 1)
+	elif slot == 2:
+		skill_cd_until[2] = now_ms + 8000
+		_spawn_ring_vfx(hero.position, Color("f6c343"), 3.6)
+		_spawn_floating_text(hero.position, "战吼 ATK+40!", Color("ffd54f"))
+		net.cast_self_skill(2)
+	elif slot == 3:
+		skill_cd_until[3] = now_ms + 5000
+		_spawn_ring_vfx(hero.position, Color("4ade80"), 2.8)
+		net.cast_self_skill(3)
+
+func _on_skill_cast_result(res: Dictionary):
+	var tid: int = int(res.get("target_id", 0))
+	var t_npc: bool = bool(res.get("target_npc", false))
+	var dmg: int = int(res.get("damage", 0))
+	var healed: int = int(res.get("healed", 0))
+	var thp: int = int(res.get("target_hp", 0))
+	var tmax: int = int(res.get("target_max_hp", 0))
+	var chp: int = int(res.get("caster_hp", combat_hp))
+	var cmax: int = int(res.get("caster_max_hp", combat_max_hp))
+	var counter: int = int(res.get("counter_damage", 0))
+	var cdead: bool = bool(res.get("caster_dead", false))
+	if cmax > 0:
+		combat_max_hp = cmax
+		combat_hp = chp
+	combat_dead = cdead
+	if death_panel != null:
+		death_panel.visible = combat_dead
+	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
+	var tkey := ("NPC " if t_npc else "P ") + str(tid)
+	if others.has(tkey):
+		var e: Dictionary = others[tkey]
+		if tmax > 0:
+			e["max_hp"] = tmax
+			e["hp"] = thp
+			e["local_hit_ms"] = Time.get_ticks_msec()
+			apply_entity_visuals(e["body"], int(e.get("faction", 3 if t_npc else 1)), t_npc, int(e.get("weapon_model", 1)), int(e.get("mount_id", 0)), thp, tmax, str(e.get("title", tkey)))
+		if dmg > 0:
+			var tpos: Vector3 = (e["body"] as Node3D).position
+			_spawn_floating_text(tpos, "-%d" % dmg, Color("ff5c5c"))
+			if bool(res.get("target_dead", false)):
+				_spawn_floating_text(tpos + Vector3(0, 0.5, 0), "DEFEATED!", Color("ffe066"))
+				if t_npc:
+					if selected_target_key == tkey:
+						_select_target_key("")
+					e["leaving_at"] = Time.get_ticks_msec() - REMOTE_DESPAWN_GRACE_MS
+	if healed > 0:
+		_spawn_floating_text(hero.position, "+%d" % healed, Color("4ade80"))
+	if counter > 0:
+		_spawn_floating_text(hero.position + Vector3(0.35, 0.2, 0), "-%d" % counter, Color("ff9f43"))
+
+func _on_respawned(res: Dictionary):
+	combat_dead = false
+	combat_hp = int(res.get("hp", combat_max_hp))
+	combat_max_hp = int(res.get("max_hp", combat_max_hp))
+	var rx: float = float(res.get("x", 0)) / 100.0
+	var rz: float = float(res.get("y", 0)) / 100.0
+	var spawn_vec := Vector3(rx, terrain_height(rx, rz), rz)
+	net.pending_inputs.clear()
+	goal = spawn_vec
+	hero.position = spawn_vec
+	if death_panel != null:
+		death_panel.visible = false
+	_spawn_ring_vfx(hero.position, Color("60a5fa"), 3.2)
+	_spawn_floating_text(hero.position, "安全区复活!", Color("93c5fd"))
+	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
+	net.step(Vector2i.ZERO)
+
+func _update_combat_hud():
+	var now_ms := Time.get_ticks_msec()
+	var base_labels := {1: "[1] 斩击", 2: "[2] 战吼", 3: "[3] 治疗"}
+	for sid in [1, 2, 3]:
+		if skill_btns.has(sid):
+			var btn: Button = skill_btns[sid]
+			var rem: int = int(skill_cd_until.get(sid, 0)) - now_ms
+			if sid == 1 and mounted:
+				btn.text = "[1] 下马可攻"
+				btn.disabled = true
+			elif rem > 0:
+				btn.text = "%s (%.1fs)" % [base_labels[sid], float(rem) / 1000.0]
+				btn.disabled = false
+			else:
+				btn.text = base_labels[sid]
+				btn.disabled = false
+	if skill_btns.has(4):
+		(skill_btns[4] as Button).disabled = not combat_dead
+	if skill_btns.has(5):
+		(skill_btns[5] as Button).text = "[G] 下马" if mounted else "[G] 坐骑"
+	if selected_target_key.is_empty() or not others.has(selected_target_key):
+		if target_ring != null:
+			target_ring.visible = false
+		if target_panel != null:
+			target_panel.visible = false
+		return
+	var e: Dictionary = others[selected_target_key]
+	var tb: Node3D = e["body"]
+	if target_ring != null:
+		target_ring.visible = true
+		target_ring.position = tb.position + Vector3(0, 0.08, 0)
+		target_ring.rotation.y += 0.04
+	if target_panel != null:
+		target_panel.visible = true
+		var fac: int = int(e.get("faction", 1))
+		var is_npc: bool = bool(e.get("npc", false))
+		var hp_v: int = int(e.get("hp", 240 if is_npc else 1000))
+		var max_v: int = maxi(1, int(e.get("max_hp", 240 if is_npc else 1000)))
+		var dist_m: float = hero.position.distance_to(tb.position)
+		target_name_label.text = "[%s] %s   (%.1fm)" % [faction_tag(fac, is_npc), str(e.get("title", selected_target_key)), dist_m]
+		var ratio: float = clampf(float(hp_v) / float(max_v), 0.0, 1.0)
+		target_hp_fill.size.x = 336.0 * ratio
+		target_hp_fill.color = faction_color(fac, is_npc)
+		target_hp_label.text = "%d / %d" % [hp_v, max_v]
 
 func _build_debug_overlay(layer: CanvasLayer):
 	debug_panel = ColorRect.new()
@@ -550,14 +1453,14 @@ func _close_all_panels():
 func _build_auth_ui(layer: CanvasLayer):
 	auth_overlay = ColorRect.new()
 	auth_overlay.color = Color(0.03, 0.06, 0.09, 0.92)
-	auth_overlay.position = Vector2(400, 140)
-	auth_overlay.size = Vector2(460, 420)
+	auth_overlay.position = Vector2(390, 100)
+	auth_overlay.size = Vector2(490, 490)
 	auth_overlay.visible = false
 	layer.add_child(auth_overlay)
 
 	var root := VBoxContainer.new()
 	root.position = Vector2(24, 20)
-	root.size = Vector2(412, 380)
+	root.size = Vector2(442, 450)
 	auth_overlay.add_child(root)
 
 	var title := Label.new()
@@ -573,10 +1476,59 @@ func _build_auth_ui(layer: CanvasLayer):
 	# Login stage
 	login_box = VBoxContainer.new()
 	root.add_child(login_box)
+	var preset_row := HBoxContainer.new()
+	login_box.add_child(preset_row)
+	var preset_lbl := Label.new()
+	preset_lbl.text = "登录服:"
+	preset_lbl.custom_minimum_size = Vector2(68, 0)
+	preset_row.add_child(preset_lbl)
+	auth_preset_select = OptionButton.new()
+	auth_preset_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in Config.AUTH_SERVERS.size():
+		var item: Dictionary = Config.AUTH_SERVERS[i]
+		auth_preset_select.add_item(str(item.get("label", item.get("url", ""))), i)
+	var custom_idx: int = Config.AUTH_SERVERS.size()
+	auth_preset_select.add_item("自定义地址 (手动输入)", custom_idx)
+	auth_preset_select.item_selected.connect(func(idx: int):
+		if idx >= 0 and idx < Config.AUTH_SERVERS.size():
+			var chosen: Dictionary = Config.AUTH_SERVERS[idx]
+			auth_url_input.text = str(chosen.get("url", ""))
+		else:
+			auth_url_input.grab_focus()
+			auth_url_input.select_all()
+	)
+	preset_row.add_child(auth_preset_select)
+
 	auth_url_input = LineEdit.new()
-	auth_url_input.placeholder_text = "Auth HTTPS URL (e.g. https://127.0.0.1:8443)"
-	auth_url_input.text = "https://127.0.0.1:8443"
+	auth_url_input.placeholder_text = "登录服务器地址 (例如 https://127.0.0.1:8443)"
+	auth_url_input.text = Config.DEFAULT_AUTH_URL
+	auth_url_input.text_changed.connect(func(txt: String):
+		_sync_auth_preset_selection(txt)
+	)
 	login_box.add_child(auth_url_input)
+
+	var net_row := HBoxContainer.new()
+	login_box.add_child(net_row)
+	var tr_lbl := Label.new()
+	tr_lbl.text = "协议:"
+	tr_lbl.custom_minimum_size = Vector2(52, 0)
+	net_row.add_child(tr_lbl)
+	transport_select = OptionButton.new()
+	transport_select.add_item("TCP+TLS (PC推荐)", 0)
+	transport_select.add_item("WSS (WebSocket)", 1)
+	transport_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	transport_select.item_selected.connect(func(idx: int):
+		net.set_transport_mode("tcp" if idx == 0 else "ws")
+	)
+	net_row.add_child(transport_select)
+	insecure_tls_check = CheckBox.new()
+	insecure_tls_check.text = "允许自签证书"
+	insecure_tls_check.button_pressed = true
+	insecure_tls_check.toggled.connect(func(pressed: bool):
+		net.set_insecure_tls(pressed)
+	)
+	net_row.add_child(insecure_tls_check)
+
 	user_input = LineEdit.new()
 	user_input.placeholder_text = "Username (3-32 ASCII)"
 	login_box.add_child(user_input)
@@ -590,6 +1542,8 @@ func _build_auth_ui(layer: CanvasLayer):
 	btn_login.text = "Login"
 	btn_login.pressed.connect(func():
 		auth_err_label.text = ""
+		net.set_transport_mode("tcp" if transport_select.selected == 0 else "ws")
+		net.set_insecure_tls(insecure_tls_check.button_pressed)
 		net.login_account(auth_url_input.text, user_input.text, pass_input.text)
 	)
 	login_btns.add_child(btn_login)
@@ -597,6 +1551,8 @@ func _build_auth_ui(layer: CanvasLayer):
 	btn_reg.text = "Register"
 	btn_reg.pressed.connect(func():
 		auth_err_label.text = ""
+		net.set_transport_mode("tcp" if transport_select.selected == 0 else "ws")
+		net.set_insecure_tls(insecure_tls_check.button_pressed)
 		net.register_account(auth_url_input.text, user_input.text, pass_input.text)
 	)
 	login_btns.add_child(btn_reg)
@@ -650,17 +1606,38 @@ func _build_auth_ui(layer: CanvasLayer):
 	var create_row := HBoxContainer.new()
 	char_box.add_child(create_row)
 	char_name_input = LineEdit.new()
-	char_name_input.placeholder_text = "New character name"
+	char_name_input.placeholder_text = "输入新角色名 (2-24字)"
 	char_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	create_row.add_child(char_name_input)
+	char_faction_select = OptionButton.new()
+	char_faction_select.custom_minimum_size = Vector2(155, 0)
+	char_faction_select.add_item("守望 Dawn (蓝)", 1)
+	char_faction_select.add_item("灰烬 Ember (红)", 2)
+	char_faction_select.select(0)
+	create_row.add_child(char_faction_select)
 	var btn_create := Button.new()
-	btn_create.text = "Create"
+	btn_create.text = "创建角色 Create Character"
 	btn_create.pressed.connect(func():
 		auth_err_label.text = ""
-		net.create_character(char_name_input.text)
+		var sel_idx: int = char_faction_select.selected
+		var fac_id: int = char_faction_select.get_item_id(sel_idx) if sel_idx >= 0 else 1
+		if fac_id != 1 and fac_id != 2:
+			fac_id = 1
+		net.create_character(char_name_input.text, fac_id)
 		char_name_input.text = ""
 	)
-	create_row.add_child(btn_create)
+	char_box.add_child(btn_create)
+
+func _sync_auth_preset_selection(raw_url: String):
+	if auth_preset_select == null:
+		return
+	var clean := raw_url.strip_edges().trim_suffix("/")
+	for i in Config.AUTH_SERVERS.size():
+		var item: Dictionary = Config.AUTH_SERVERS[i]
+		if str(item.get("url", "")).strip_edges().trim_suffix("/") == clean:
+			auth_preset_select.select(i)
+			return
+	auth_preset_select.select(Config.AUTH_SERVERS.size())
 
 func _on_auth_state_changed(st: String, _msg: String):
 	if not net.formal_mode:
@@ -668,6 +1645,12 @@ func _on_auth_state_changed(st: String, _msg: String):
 		return
 	if not net.auth_url.is_empty():
 		auth_url_input.text = net.auth_url
+		_sync_auth_preset_selection(net.auth_url)
+	if transport_select != null:
+		transport_select.select(0 if net.transport_mode == "tcp" else 1)
+		transport_select.disabled = OS.has_feature("web")
+	if insecure_tls_check != null:
+		insecure_tls_check.button_pressed = net.insecure_tls
 	auth_overlay.visible = (st != "world")
 	login_box.visible = (st == "login")
 	server_box.visible = (st == "server")
@@ -687,16 +1670,19 @@ func _on_characters_loaded(chars: Array):
 	known_chars = chars
 	char_list.clear()
 	for c in chars:
-		char_list.add_item("%s  (#%d)" % [str(c.get("name", "")), int(c.get("id", 0))])
+		var fac: int = int(c.get("faction", 1))
+		char_list.add_item("[%s] %s  (#%d)" % [faction_tag(fac, false), str(c.get("name", "")), int(c.get("id", 0))])
 	if chars.size() > 0:
 		char_list.select(0)
 
 func _on_entered_world(character: Dictionary):
 	auth_err_label.text = ""
 	auth_overlay.visible = false
-	for child in hero.get_children():
-		if child is Label3D:
-			child.text = str(character.get("name", "YOU"))
+	hero_name = str(character.get("name", "YOU"))
+	hero_faction = int(character.get("faction", 1))
+	if hero_faction <= 0:
+		hero_faction = 1
+	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
 
 func _on_auth_error(msg: String):
 	auth_err_label.text = msg
@@ -718,6 +1704,10 @@ func on_move(data: Dictionary):
 	var gx := ax / 100.0
 	var gz := ay / 100.0
 	goal = Vector3(gx, terrain_height(gx, gz), gz)
+	var cur_safe: int = 1 if int(data.get(12, 0)) != 0 else 0
+	if prev_in_safe_zone != -1 and cur_safe != prev_in_safe_zone:
+		_show_zone_banner(cur_safe == 1)
+	prev_in_safe_zone = cur_safe
 	var bound: int = data.get(15,51200)
 	if bound != last_bound:
 		last_bound = bound
@@ -745,31 +1735,56 @@ func on_move(data: Dictionary):
 
 func clear_others():
 	_close_all_panels()
+	_select_target_key("")
+	prev_in_safe_zone = -1
 	for entry in others.values():
 		(entry["body"] as Node3D).queue_free()
 	others.clear()
 
 func on_area(change: Dictionary):
 	var now_ms := Time.get_ticks_msec()
-	if change.get(2,0):
+	if change.get(2, 0):
 		clear_others()
-	for op in [5,3,4]:
-		for raw in change.get(op,[]):
+	for op in [5, 3, 4]:
+		for raw in change.get(op, []):
 			var row := wire.decode(raw)
-			var npc: bool = row.get(2,0)==1
-			var key := ("NPC " if npc else "P ") + str(row.get(1,0))
-			if op==5:
-				# Grace window prevents flicker/teleport during cross-region handoff.
+			var eid: int = int(row.get(1, 0))
+			var npc: bool = int(row.get(2, 0)) == 1
+			var key := ("NPC " if npc else "P ") + str(eid)
+			if op == 5:
+				# Grace window prevents flicker/teleport during cross-region handoff;
+				# if an NPC was at low/zero HP (slain), despawn promptly without lingering.
 				if others.has(key):
-					others[key]["leaving_at"] = now_ms
+					var le: Dictionary = others[key]
+					if bool(le.get("npc", false)) and int(le.get("hp", 240)) < int(le.get("max_hp", 240)):
+						le["leaving_at"] = now_ms - REMOTE_DESPAWN_GRACE_MS
+					else:
+						le["leaving_at"] = now_ms
 				continue
-			var tx := Wire.signed(row.get(3,0))/100.0
-			var tz := Wire.signed(row.get(4,0))/100.0
+			var tx := Wire.signed(row.get(3, 0)) / 100.0
+			var tz := Wire.signed(row.get(4, 0)) / 100.0
 			var target := Vector3(tx, terrain_height(tx, tz), tz)
+			var wm: int = int(row.get(7, 1))
+			var fac: int = int(row.get(8, 3 if npc else 1))
+			if fac == 0:
+				fac = 3 if npc else 1
+			var hp_v: int = int(row.get(9, 240 if npc else 1000))
+			var max_hp_v: int = int(row.get(10, 240 if npc else 1000))
+			var mid: int = int(row.get(11, 0))
+			var base_title := ("巡逻兵#" + str(eid)) if npc else ("玩家#" + str(eid).right(4))
 			if not others.has(key):
-				var body := figure(Color("ce6a36") if npc else Color("54419d"),key if npc else "P"+key.right(3))
+				var body := figure(faction_color(fac, npc), base_title)
 				body.position = target
+				apply_entity_visuals(body, fac, npc, wm, mid, hp_v, max_hp_v, base_title)
 				others[key] = {
+					"id": eid,
+					"npc": npc,
+					"title": base_title,
+					"faction": fac,
+					"weapon_model": wm,
+					"mount_id": mid,
+					"hp": hp_v,
+					"max_hp": max_hp_v,
 					"body": body,
 					"target": target,
 					"snapshots": [{"t": now_ms, "pos": target}],
@@ -778,8 +1793,20 @@ func on_area(change: Dictionary):
 				}
 			else:
 				var entry: Dictionary = others[key]
+				var prev_hp: int = int(entry.get("hp", hp_v))
 				entry["leaving_at"] = 0
 				entry["target"] = target
+				entry["faction"] = fac
+				entry["weapon_model"] = wm
+				entry["mount_id"] = mid
+				if max_hp_v > 0:
+					entry["max_hp"] = max_hp_v
+					entry["hp"] = hp_v
+					var last_local: int = int(entry.get("local_hit_ms", 0))
+					if prev_hp > hp_v and now_ms - last_local > 350:
+						var epos: Vector3 = (entry["body"] as Node3D).position
+						_spawn_floating_text(epos, "-%d" % (prev_hp - hp_v), Color("ff5c5c"))
+				apply_entity_visuals(entry["body"], fac, npc, wm, mid, int(entry.get("hp", hp_v)), int(entry.get("max_hp", max_hp_v)), base_title)
 				var snaps: Array = entry["snapshots"]
 				if not snaps.is_empty():
 					var prev: Dictionary = snaps[snaps.size() - 1]
@@ -802,10 +1829,15 @@ func on_area(change: Dictionary):
 					snaps.append({"t": now_ms, "pos": target})
 			if not npc:
 				player_seen = true
-			if npc and op==4:
+			if npc and op == 4:
 				seen_npc = true
 
 func _input(event):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		if net.joined and not (get_viewport().gui_get_focus_owner() is LineEdit) and not auth_overlay.visible:
+			_cycle_target()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused is LineEdit:
@@ -834,40 +1866,50 @@ func _unhandled_input(event):
 		yaw -= event.relative.x*0.005
 		pitch = clampf(pitch+event.relative.y*0.005,0.2,1.48)
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index==MOUSE_BUTTON_WHEEL_UP:
-			zoom = maxf(4,zoom-1)
-		if event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = minf(36,zoom+1)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_ENTER:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom = maxf(4, zoom - 1)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = minf(36, zoom + 1)
+		elif event.button_index == MOUSE_BUTTON_LEFT and net.joined:
+			_pick_target_at_screen(event.position)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ENTER:
 		if net.joined and net.formal_mode and chat_input != null and not chat_input.has_focus():
 			chat_input.grab_focus()
 			return
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
 		rings.visible = not rings.visible
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F3:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F3:
 		debug_visible = not debug_visible
 		debug_panel.visible = debug_visible
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_M:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
 		if net.joined and net.formal_mode:
 			mail_visible = not mail_visible
 			mail_panel.visible = mail_visible
 			if mail_visible:
 				net.list_mails()
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_I:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I:
 		if net.joined and net.formal_mode:
 			bag_visible = not bag_visible
 			bag_panel.visible = bag_visible
 			if bag_visible:
 				net.get_inventory()
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE:
-		net.cast_slash_npc(1)
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_Q:
-		net.accept_default_quest()
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_G:
-		mounted = not mounted
-		net.toggle_mount(1 if mounted else 0)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+		_trigger_hotbar_action(1)
+	if not build_mode and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_1:
+			_trigger_hotbar_action(1)
+		elif event.keycode == KEY_2:
+			_trigger_hotbar_action(2)
+		elif event.keycode == KEY_3:
+			_trigger_hotbar_action(3)
+		elif event.keycode == KEY_4:
+			_trigger_hotbar_action(4)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
+		_on_quest_action_pressed()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
+		_trigger_hotbar_action(5)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_B:
 		build_mode = not build_mode
 		if build_mode and net.formal_mode and net.joined:
@@ -931,6 +1973,8 @@ func _update_remote_entities(dt: float):
 			var want_yaw := atan2(-move_xz.x, -move_xz.y)
 			body.rotation.y = lerp_angle(body.rotation.y, want_yaw, 1.0 - exp(-dt * 14.0))
 	for k in expired_keys:
+		if k == selected_target_key:
+			_select_target_key("")
 		(others[k]["body"] as Node3D).queue_free()
 		others.erase(k)
 
@@ -962,22 +2006,38 @@ func _process(dt):
 			print("SMOKE FAILED ",net.status," ",goal," ",gates," npc=",seen_npc)
 			get_tree().quit(1)
 	timer += dt
-	if net.joined and not net.inflight and timer>=0.05 and dir.length()>0:
+	if net.joined and not net.inflight and not combat_dead and timer >= 0.05 and dir.length() > 0:
 		timer = 0
-		var step_delta := Vector2i(roundi(dir.x*29),roundi(dir.z*29))
+		var step_cm: float = maxf(24.0, float(hero_speed_cm) * 0.048)
+		var step_delta := Vector2i(roundi(dir.x * step_cm), roundi(dir.z * step_cm))
 		goal += Vector3(step_delta.x, 0, step_delta.y) / 100.0
+		goal.y = terrain_height(goal.x, goal.z)
 		net.step(step_delta)
-		hero.rotation.y = atan2(-dir.x,-dir.z)
-	hero.position = hero.position.lerp(goal,1-exp(-dt*22))
+		hero.rotation.y = atan2(-dir.x, -dir.z)
+	hero.position = hero.position.lerp(goal, 1 - exp(-dt * 22))
 	_update_remote_entities(dt)
-	camera.position = hero.position + Vector3(0,sin(pitch),cos(pitch)).rotated(Vector3.UP,yaw)*zoom
-	camera.look_at(hero.position+Vector3.UP)
+	_update_vfx(dt)
+	_update_combat_hud()
+	if not safe_barrier_mats.is_empty():
+		var pulse: float = 0.16 + 0.05 * sin(float(Time.get_ticks_msec()) * 0.0022)
+		for bm in safe_barrier_mats:
+			bm.albedo_color.a = pulse
+	if zone_banner_timer > 0.0:
+		zone_banner_timer -= dt
+		if zone_banner_timer <= 0.0:
+			zone_banner_timer = 0.0
+			if zone_banner_panel != null:
+				zone_banner_panel.visible = false
+		elif zone_banner_timer < 0.8 and zone_banner_panel != null:
+			zone_banner_panel.modulate.a = clampf(zone_banner_timer / 0.8, 0.0, 1.0)
+	camera.position = hero.position + Vector3(0, sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw) * zoom
+	camera.look_at(hero.position + Vector3.UP)
 	var zone := "TOWN" if state.get(12,0) else "FIELD"
 	if state.get(10,0): zone += " / ISOLATED"
 	if state.get(14,0): zone += " / HOT"
 	if state.get(9,0): zone += " / DENIED"
 	elif state.get(3,0): zone += " / BLOCKED"
-	hud.text = "G R A I N    /    FRONTIER     •     %s\n%s    %.0f m world   Mail: %d new / %d gift\nPosition   %.2f, %.2f m   %s\nRegion   %d, %d    Node   %d    Epoch   %d\nVisible   %d    AOI   #%d    Packets   %d\nHP   %d/%d (%s)   RTT   %d ms   FPS   %d" % [net.status,zone,last_bound/50.0,mail_unread,mail_unclaimed,goal.x,goal.z,last_notice,Wire.signed(state.get(5,0)),Wire.signed(state.get(6,0)),state.get(11,0),state.get(7,0),others.size(),net.sequence,net.packets,combat_hp,combat_max_hp,"DEAD" if combat_dead else "ALIVE",net.rtt,Engine.get_frames_per_second()]
+	hud.text = "G R A I N  /  FRONTIER  •  %s  •  阵营:%s\n%s    %.0f m world   Mail: %d new / %d gift\nPosition   %.2f, %.2f m   %s\nRegion   %d, %d    Node   %d    Epoch   %d\nVisible   %d    AOI   #%d    Packets   %d\nHP   %d/%d (%s)   RTT   %d ms   FPS   %d" % [net.status,faction_tag(hero_faction, false),zone,last_bound/50.0,mail_unread,mail_unclaimed,goal.x,goal.z,last_notice,Wire.signed(state.get(5,0)),Wire.signed(state.get(6,0)),state.get(11,0),state.get(7,0),others.size(),net.sequence,net.packets,combat_hp,combat_max_hp,"DEAD" if combat_dead else "ALIVE",net.rtt,Engine.get_frames_per_second()]
 	if debug_visible:
 		var rx := Wire.signed(state.get(5,0))
 		var ry := Wire.signed(state.get(6,0))

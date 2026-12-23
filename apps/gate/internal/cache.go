@@ -111,7 +111,10 @@ func (c *areaCache) nearby(uid uint64) ([]*ret.Move_Nearby, bool) {
 	rows := make([]*ret.Move_Nearby, 0, len(near.IDs()))
 	for _, id := range near.IDs() {
 		q := c.bodies[id]
-		rows = append(rows, &ret.Move_Nearby{Id: id.Number, Npc: id.NPC, X: q.X, Y: q.Y, Revision: q.Revision, SpeedCm: q.Speed})
+		rows = append(rows, &ret.Move_Nearby{
+			Id: id.Number, Npc: id.NPC, X: q.X, Y: q.Y, Revision: q.Revision, SpeedCm: q.Speed,
+			WeaponModel: q.WeaponModel, Faction: q.Faction, Hp: q.Hp, MaxHp: q.MaxHp, MountId: q.MountId,
+		})
 	}
 	return rows, true
 }

@@ -58,6 +58,7 @@ func DefaultAchievementDefs() map[string]AchievementDef {
 type CharacterRuntime struct {
 	CharID       identity.CharacterID
 	Name         string
+	Faction      uint32
 	Inventory    *InventoryState
 	Wallet       *Wallet
 	Mounts       *MountManager
@@ -70,26 +71,41 @@ type CharacterRuntime struct {
 // GameplayHub coordinates Mail, Inventory/Equipment, Combat, Quests, Progression,
 // SeasonRank, and InstanceManager RPCs for formal characters.
 type GameplayHub struct {
-	mu        sync.Mutex
-	runtimes  map[identity.CharacterID]*CharacterRuntime
-	mail      *MailService
-	combat    *combat.Engine
-	seasons   *SeasonRankService
-	instances *world.InstanceManager
-	templates map[uint64]ItemTemplate
-	quests    map[string]QuestDef
+	mu              sync.Mutex
+	runtimes        map[identity.CharacterID]*CharacterRuntime
+	mail            *MailService
+	combat          *combat.Engine
+	seasons         *SeasonRankService
+	instances       *world.InstanceManager
+	templates       map[uint64]ItemTemplate
+	quests          map[string]QuestDef
+	npcRespawnDelay time.Duration
+	respawnTimers   map[uint64]*time.Timer
+	closed          bool
+	syncNPC         func(npcID uint64, hp, maxHP int32, dead bool)
+	syncPlayerAttr  func(charID identity.CharacterID, snap *pbi.AttrSnapshot)
+	teleportPlayer  func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
 }
+
+const defaultNPCRespawnDelay = 3 * time.Second
 
 func NewGameplayHub(mail *MailService) *GameplayHub {
 	if mail == nil {
 		mail = NewMailService(NewMemoryMailStore(), MailServiceOptions{})
 	}
 	eng := combat.NewEngine()
-	eng.RegisterSkill(combat.SkillDef{SkillID: 1, Name: "Slash", RangeCm: 400, Cooldown: 1500 * time.Millisecond, BaseDamage: 120})
+	eng.RegisterSkill(combat.SkillDef{SkillID: 1, Name: "Slash", RangeCm: 500, Cooldown: 1500 * time.Millisecond, BaseDamage: 120})
 	eng.RegisterSkill(combat.SkillDef{SkillID: 2, Name: "BattleCry", SelfOnly: true, Cooldown: 8 * time.Second, BuffAttackBonus: 40, BuffDuration: 8 * time.Second})
 	eng.RegisterSkill(combat.SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: 5 * time.Second, HealAmount: 200})
-	// Register a default training patrol NPC (ID=1, NPC=true) near spawn so players can test combat + quests!
-	eng.UpsertUnit(world.ID{Number: 1, NPC: true}, world.Point{X: 150, Y: 0}, 240, 15, 5)
+	// Register frontier patrol NPCs (1..8) as hostile units so patrolling World NPCs are fightable.
+	for i := uint64(1); i <= 8; i++ {
+		pos := world.Point{X: int32(150 * i), Y: 0}
+		if i == 1 {
+			pos = world.Point{X: 150, Y: 0}
+		}
+		eng.UpsertUnit(world.ID{Number: i, NPC: true}, pos, 240, 35, 5)
+		eng.SetUnitFaction(world.ID{Number: i, NPC: true}, combat.FactionHostile)
+	}
 
 	instMgr := world.NewInstanceManager(nil)
 	instMgr.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
@@ -97,14 +113,99 @@ func NewGameplayHub(mail *MailService) *GameplayHub {
 	_, _ = instMgr.CreateInstance("w1", "main", "overworld")
 
 	return &GameplayHub{
-		runtimes:  make(map[identity.CharacterID]*CharacterRuntime),
-		mail:      mail,
-		combat:    eng,
-		seasons:   NewSeasonRankService(nil, nil),
-		instances: instMgr,
-		templates: DefaultItemTemplates(),
-		quests:    DefaultQuestDefs(),
+		runtimes:        make(map[identity.CharacterID]*CharacterRuntime),
+		mail:            mail,
+		combat:          eng,
+		seasons:         NewSeasonRankService(nil, nil),
+		instances:       instMgr,
+		templates:       DefaultItemTemplates(),
+		quests:          DefaultQuestDefs(),
+		npcRespawnDelay: defaultNPCRespawnDelay,
+		respawnTimers:   make(map[uint64]*time.Timer),
 	}
+}
+
+// SetWorldSyncers attaches async push callbacks so NPC HP/death/respawn and PvP player HP updates propagate to World immediately.
+func (h *GameplayHub) SetWorldSyncers(syncNPC func(npcID uint64, hp, maxHP int32, dead bool), syncPlayer func(charID identity.CharacterID, snap *pbi.AttrSnapshot)) {
+	h.mu.Lock()
+	h.syncNPC = syncNPC
+	h.syncPlayerAttr = syncPlayer
+	h.mu.Unlock()
+}
+
+// SetPlayerTeleporter attaches an authoritative World teleport callback used by Respawn to return slain players to the safe zone.
+func (h *GameplayHub) SetPlayerTeleporter(fn func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)) {
+	h.mu.Lock()
+	h.teleportPlayer = fn
+	h.mu.Unlock()
+}
+
+// SetNPCRespawnDelay configures the respawn timer for slain NPCs (default 3s).
+func (h *GameplayHub) SetNPCRespawnDelay(d time.Duration) {
+	if d <= 0 {
+		d = defaultNPCRespawnDelay
+	}
+	h.mu.Lock()
+	h.npcRespawnDelay = d
+	h.mu.Unlock()
+}
+
+// Close stops all pending NPC respawn timers cleanly.
+func (h *GameplayHub) Close() {
+	h.mu.Lock()
+	h.closed = true
+	for id, tm := range h.respawnTimers {
+		tm.Stop()
+		delete(h.respawnTimers, id)
+	}
+	h.mu.Unlock()
+}
+
+func (h *GameplayHub) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
+	h.mu.Lock()
+	fn := h.syncNPC
+	h.mu.Unlock()
+	if fn != nil {
+		fn(npcID, hp, maxHP, dead)
+	}
+}
+
+func (h *GameplayHub) scheduleNPCRespawn(targetID world.ID) {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	if old, ok := h.respawnTimers[targetID.Number]; ok {
+		old.Stop()
+	}
+	delay := h.npcRespawnDelay
+	if delay <= 0 {
+		delay = defaultNPCRespawnDelay
+	}
+	spawnPos := world.Point{X: 150, Y: 0}
+	if targetID.Number > 1 {
+		spawnPos = world.Point{X: int32(150 * targetID.Number), Y: 0}
+	}
+	var tm *time.Timer
+	tm = time.AfterFunc(delay, func() {
+		h.mu.Lock()
+		if h.closed {
+			h.mu.Unlock()
+			return
+		}
+		if cur, ok := h.respawnTimers[targetID.Number]; ok && cur == tm {
+			delete(h.respawnTimers, targetID.Number)
+		}
+		fn := h.syncNPC
+		h.mu.Unlock()
+		if err := h.combat.Respawn(targetID, spawnPos); err == nil && fn != nil {
+			hp, maxHP, _, _ := h.combat.UnitStatus(targetID)
+			fn(targetID.Number, hp, maxHP, false)
+		}
+	})
+	h.respawnTimers[targetID.Number] = tm
+	h.mu.Unlock()
 }
 
 func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *CharacterRuntime {
@@ -129,11 +230,15 @@ func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *Charact
 	syncer := NewAttrSyncer(uint64(charID), DefaultAttrProfile())
 	snap := syncer.Snapshot()
 	h.combat.UpsertUnit(world.ID{Number: uint64(charID)}, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
+	h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, combat.FactionDawn)
 	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 1)
+	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 2)
+	_ = h.combat.LearnSkill(world.ID{Number: uint64(charID)}, 3)
 
 	rt := &CharacterRuntime{
 		CharID:       charID,
 		Name:         name,
+		Faction:      combat.FactionDawn,
 		Inventory:    inv,
 		Wallet:       w,
 		Mounts:       mounts,
@@ -156,6 +261,66 @@ func (h *GameplayHub) Runtime(charID identity.CharacterID, name string) *Charact
 }
 
 func (h *GameplayHub) Mail() *MailService { return h.mail }
+
+func (h *GameplayHub) buildProfile(rt *CharacterRuntime, includeHP bool) AttrProfile {
+	prof := rt.Inventory.ComputeProfile(DefaultAttrProfile())
+	faction := rt.Faction
+	if faction == 0 {
+		faction = combat.FactionDawn
+	}
+	prof.Faction = faction
+	if active := rt.Mounts.ActiveMount(); active != 0 {
+		if def, ok := DefaultMountDefs()[active]; ok {
+			prof.SpeedCm += def.SpeedBonusCm
+			prof.MountID = active
+		}
+	}
+	if includeHP {
+		if hp, _, _, ok := h.combat.UnitStatus(world.ID{Number: uint64(rt.CharID)}); ok {
+			prof.CurrentHP = hp
+			prof.HasCurrentHP = true
+		}
+	}
+	return prof
+}
+
+// ConfigureCharacter updates runtime metadata (name & faction) and syncs combat/attr profiles only when changed.
+func (h *GameplayHub) ConfigureCharacter(charID identity.CharacterID, name string, faction uint32) *CharacterRuntime {
+	rt := h.Runtime(charID, name)
+	if faction == 0 {
+		faction = combat.FactionDawn
+	}
+	h.mu.Lock()
+	changed := rt.Faction != faction
+	rt.Faction = faction
+	h.mu.Unlock()
+	if changed || rt.Syncer.Snapshot().Faction != faction {
+		h.combat.SetUnitFaction(world.ID{Number: uint64(charID)}, faction)
+		prof := h.buildProfile(rt, true)
+		rt.Syncer.Update(prof)
+	}
+	return rt
+}
+
+// SyncMovement keeps combat coordinates and safe-zone state aligned with authoritative World replies.
+func (h *GameplayHub) SyncMovement(charID identity.CharacterID, mv *ret.Move_Reply) {
+	if mv == nil || charID <= 0 {
+		return
+	}
+	h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, world.Point{X: mv.X, Y: mv.Y}, mv.NonCombat)
+	for _, n := range mv.Nearby {
+		if n == nil || !n.Npc {
+			continue
+		}
+		npcID := world.ID{Number: n.Id, NPC: true}
+		if _, _, _, ok := h.combat.UnitStatus(npcID); !ok {
+			h.combat.UpsertUnit(npcID, world.Point{X: n.X, Y: n.Y}, 240, 35, 5)
+			h.combat.SetUnitFaction(npcID, combat.FactionHostile)
+		} else {
+			h.combat.UpdateUnitPosition(npcID, world.Point{X: n.X, Y: n.Y}, false)
+		}
+	}
+}
 
 func isMailRPC(id int32) bool {
 	switch ret.Rpc_Id(id) {
@@ -180,7 +345,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 
 	if pushAttr == nil {
 		pushAttr = func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-			h.combat.UpsertUnit(world.ID{Number: uint64(charID)}, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
+			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, snap.MaxHp, snap.Attack, snap.Defense)
 			return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: snap.MaxHp}, nil
 		}
 	}
@@ -188,7 +353,7 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetInventory:
 		bag, eq := rt.Inventory.ListBagAndEquipped()
-		prof := rt.Inventory.ComputeProfile(DefaultAttrProfile())
+		prof := h.buildProfile(rt, false)
 		rep := &ret.GetInventory_Reply{
 			MaxHp: prof.MaxHP, Attack: prof.Attack, Defense: prof.Defense,
 			SpeedCm: prof.SpeedCm, WeaponModel: prof.WeaponModel,
@@ -210,7 +375,8 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 		var slot EquipSlot
 		slot, err = rt.Inventory.Equip(req.ItemUid)
 		if err == nil {
-			prof := rt.Inventory.ComputeProfile(DefaultAttrProfile())
+			prof := h.buildProfile(rt, false)
+			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, prof.MaxHP, prof.Attack, prof.Defense)
 			rt.Syncer.Update(prof)
 			_, _ = rt.Syncer.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
 			_, _ = rt.Achievements.Unlock("first_equip", rt.Wallet, time.Now().UTC())
@@ -228,7 +394,8 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 		}
 		err = rt.Inventory.Unequip(EquipSlot(req.Slot))
 		if err == nil {
-			prof := rt.Inventory.ComputeProfile(DefaultAttrProfile())
+			prof := h.buildProfile(rt, false)
+			h.combat.UpdateUnitStats(world.ID{Number: uint64(charID)}, prof.MaxHP, prof.Attack, prof.Defense)
 			rt.Syncer.Update(prof)
 			_, _ = rt.Syncer.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
 			out = &ret.UnequipItem_Reply{
@@ -261,29 +428,75 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 			reply.Code = 400
 			return reply
 		}
+		if rt.Mounts.ActiveMount() != 0 && h.combat.IsOffensiveSkill(req.SkillId) {
+			reply.Code = 409
+			reply.Msg = "cannot attack while mounted"
+			return reply
+		}
 		var res *combat.CastResult
 		res, err = h.combat.CastSkill(world.ID{Number: uint64(charID)}, req.SkillId, req.CastId, time.Now().UTC())
 		if err == nil && res != nil {
-			if res.TargetDead && res.TargetID.NPC {
-				killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, res.TargetID.Number, time.Now().UTC().UnixNano())
-				rt.Quests.RecordKill(killEvt, uint32(res.TargetID.Number), 501, rt.Inventory)
-				_, _ = rt.Achievements.Unlock("first_kill", rt.Wallet, time.Now().UTC())
-				h.seasons.ReportScore(killEvt, charID, 100)
-				// Respawn training NPC immediately for repeatable playtesting
-				_ = h.combat.Respawn(res.TargetID, world.Point{X: 150, Y: 0})
+			if res.TargetID.NPC && res.Damage > 0 {
+				if res.TargetDead {
+					killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, res.TargetID.Number, time.Now().UTC().UnixNano())
+					rt.Quests.RecordKill(killEvt, 1, 501, rt.Inventory)
+					_, _ = rt.Achievements.Unlock("first_kill", rt.Wallet, time.Now().UTC())
+					h.seasons.ReportScore(killEvt, charID, 100)
+					// Remove slain NPC from World immediately and respawn after npcRespawnDelay (3s).
+					h.notifyNPC(res.TargetID.Number, 0, res.TargetMaxHP, true)
+					h.scheduleNPCRespawn(res.TargetID)
+				} else {
+					// Broadcast live NPC HP drop to World so all nearby players see it immediately.
+					h.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
+				}
+			}
+			// Sync caster HP update (from Mend heal or NPC counter-attack) to World Avatar
+			if res.Healed > 0 || res.CounterDamage > 0 {
+				rt.Syncer.Update(h.buildProfile(rt, true))
+				_, _ = rt.Syncer.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
+			}
+			// Sync PvP target HP on Game runtime & push to target's World Avatar so spectators & victim see damage immediately.
+			if !res.TargetID.NPC && res.Damage > 0 {
+				tCharID := identity.CharacterID(res.TargetID.Number)
+				h.mu.Lock()
+				tRT := h.runtimes[tCharID]
+				syncP := h.syncPlayerAttr
+				h.mu.Unlock()
+				if tRT != nil {
+					tSnap := tRT.Syncer.Update(h.buildProfile(tRT, true))
+					if syncP != nil {
+						syncP(tCharID, tSnap)
+					}
+				}
 			}
 			out = &ret.CastSkill_Reply{
 				TargetId: res.TargetID.Number, TargetNpc: res.TargetID.NPC,
 				Damage: res.Damage, Healed: res.Healed, TargetHp: res.TargetHP,
-				TargetDead: res.TargetDead, BuffApplied: res.BuffApplied,
+				TargetMaxHp: res.TargetMaxHP, TargetDead: res.TargetDead, BuffApplied: res.BuffApplied,
+				CasterHp: res.CasterHP, CasterMaxHp: res.CasterMaxHP,
+				CounterDamage: res.CounterDamage, CasterDead: res.CasterDead,
 			}
 		}
 
 	case ret.Rpc_Respawn:
-		err = h.combat.Respawn(world.ID{Number: uint64(charID)}, world.Point{})
+		spawnPos := world.Point{X: 0, Y: 0}
+		err = h.combat.Respawn(world.ID{Number: uint64(charID)}, spawnPos)
 		if err == nil {
+			h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, spawnPos, true)
 			hp, maxHP, _, _ := h.combat.UnitStatus(world.ID{Number: uint64(charID)})
-			out = &ret.Respawn_Reply{Hp: hp, MaxHp: maxHP}
+			snap := rt.Syncer.Update(h.buildProfile(rt, true))
+			_, _ = rt.Syncer.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
+			h.mu.Lock()
+			tpFn := h.teleportPlayer
+			h.mu.Unlock()
+			rx, ry := spawnPos.X, spawnPos.Y
+			if tpFn != nil {
+				if mv, tpErr := tpFn(ctx, charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
+					rx, ry = mv.X, mv.Y
+					h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, world.Point{X: rx, Y: ry}, mv.NonCombat)
+				}
+			}
+			out = &ret.Respawn_Reply{Hp: hp, MaxHp: maxHP, X: rx, Y: ry}
 		}
 
 	case ret.Rpc_ListQuests:
@@ -362,6 +575,10 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, charID identity.CharacterID
 			return reply
 		}
 		base := rt.Inventory.ComputeProfile(DefaultAttrProfile())
+		base.Faction = rt.Faction
+		if base.Faction == 0 {
+			base.Faction = combat.FactionDawn
+		}
 		if req.MountId == 0 {
 			_, err = rt.Mounts.DismountAndSync(ctx, base, rt.Syncer, pushAttr)
 		} else {

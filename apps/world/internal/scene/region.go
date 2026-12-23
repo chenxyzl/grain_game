@@ -259,7 +259,11 @@ func (a *regionActor) handle(r *pbi.RegionOp, now time.Time) *pbi.RegionView {
 			}
 			p := s.players[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]
 			out.Result = reply
-			out.Bodies = []*pbi.SpatialBody{{Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y, Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano()}}
+			out.Bodies = []*pbi.SpatialBody{{
+				Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y,
+				Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano(),
+				WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
+			}}
 			for disk, m := range map[bool]map[point]occupancy{true: s.hot, false: s.cells} {
 				for k, v := range m {
 					if v.closed {

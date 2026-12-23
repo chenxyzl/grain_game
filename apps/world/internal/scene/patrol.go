@@ -34,7 +34,7 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 			b.scheduled = true
 		}
 	}()
-	if b.busy {
+	if b.busy || b.npcDead {
 		return
 	}
 	b.busy = true
@@ -45,7 +45,13 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 		dir := dirs[b.leg]
 		d.Dx, d.Dy = dir[0], dir[1]
 	}
-	out, err := b.route(&pbi.SceneMove{Uid: r.Uid, Npc: true, Input: d, Revision: 1, SpeedCm: 240})
+	maxHP := b.npcMaxHP
+	hp := b.npcHP
+	if maxHP <= 0 {
+		maxHP = 240
+		hp = 240
+	}
+	out, err := b.route(&pbi.SceneMove{Uid: r.Uid, Npc: true, Input: d, Revision: 1, SpeedCm: 240, Faction: 3, Hp: hp, MaxHp: maxHP})
 	if err != nil {
 		return
 	}

@@ -239,6 +239,10 @@ type Move_Nearby struct {
 	SpeedCm       uint32                 `protobuf:"varint,5,opt,name=speed_cm,json=speedCm,proto3" json:"speed_cm,omitempty"`
 	Revision      uint64                 `protobuf:"varint,6,opt,name=revision,proto3" json:"revision,omitempty"`
 	WeaponModel   uint32                 `protobuf:"varint,7,opt,name=weapon_model,json=weaponModel,proto3" json:"weapon_model,omitempty"`
+	Faction       uint32                 `protobuf:"varint,8,opt,name=faction,proto3" json:"faction,omitempty"`
+	Hp            int32                  `protobuf:"varint,9,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,10,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	MountId       uint32                 `protobuf:"varint,11,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -318,6 +322,34 @@ func (x *Move_Nearby) GetRevision() uint64 {
 func (x *Move_Nearby) GetWeaponModel() uint32 {
 	if x != nil {
 		return x.WeaponModel
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetMountId() uint32 {
+	if x != nil {
+		return x.MountId
 	}
 	return 0
 }
@@ -570,12 +602,12 @@ var File_ret_move_proto protoreflect.FileDescriptor
 
 const file_ret_move_proto_rawDesc = "" +
 	"\n" +
-	"\x0eret/move.proto\x12\x03ret\"\xb1\x05\n" +
+	"\x0eret/move.proto\x12\x03ret\"\x8d\x06\n" +
 	"\x04Move\x1aF\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02dx\x18\x01 \x01(\x11R\x02dx\x12\x0e\n" +
 	"\x02dy\x18\x02 \x01(\x11R\x02dy\x12\x1b\n" +
-	"\tinput_seq\x18\x03 \x01(\x04R\binputSeq\x1a\xa0\x01\n" +
+	"\tinput_seq\x18\x03 \x01(\x04R\binputSeq\x1a\xfc\x01\n" +
 	"\x06Nearby\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x10\n" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
@@ -583,7 +615,12 @@ const file_ret_move_proto_rawDesc = "" +
 	"\x01y\x18\x04 \x01(\x11R\x01y\x12\x19\n" +
 	"\bspeed_cm\x18\x05 \x01(\rR\aspeedCm\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12!\n" +
-	"\fweapon_model\x18\a \x01(\rR\vweaponModel\x1a\xbd\x03\n" +
+	"\fweapon_model\x18\a \x01(\rR\vweaponModel\x12\x18\n" +
+	"\afaction\x18\b \x01(\rR\afaction\x12\x0e\n" +
+	"\x02hp\x18\t \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\n" +
+	" \x01(\x05R\x05maxHp\x12\x19\n" +
+	"\bmount_id\x18\v \x01(\rR\amountId\x1a\xbd\x03\n" +
 	"\x05Reply\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x18\n" +

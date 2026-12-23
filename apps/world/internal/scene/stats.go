@@ -16,6 +16,8 @@ type AvatarStats struct {
 	attackSpeedMs uint32
 	radiusCm      uint32
 	weaponModel   uint32
+	faction       uint32
+	mountID       uint32
 }
 
 // ApplySnapshot applies a full attribute snapshot if its revision is strictly newer.
@@ -39,8 +41,22 @@ func (a *AvatarStats) ApplySnapshot(snap *pbi.AttrSnapshot) *pbi.AttrSyncReply {
 		a.radiusCm = Radius
 	}
 	a.weaponModel = snap.WeaponModel
+	if snap.Faction > 0 {
+		a.faction = snap.Faction
+	}
+	a.mountID = snap.MountId
 
-	if !a.hpInitialized {
+	if snap.HasCurrentHp {
+		hp := snap.CurrentHp
+		if hp < 0 {
+			hp = 0
+		}
+		if hp > a.maxHP {
+			hp = a.maxHP
+		}
+		a.currentHP = hp
+		a.hpInitialized = true
+	} else if !a.hpInitialized {
 		a.currentHP = snap.MaxHp
 		a.hpInitialized = true
 	} else if a.currentHP > a.maxHP {
@@ -90,4 +106,6 @@ func (a *AvatarStats) WeaponModel() uint32  { return a.weaponModel }
 func (a *AvatarStats) Attack() int32        { return a.attack }
 func (a *AvatarStats) Defense() int32       { return a.defense }
 func (a *AvatarStats) AttackSpeedMs() uint32 { return a.attackSpeedMs }
-func (a *AvatarStats) RadiusCm() uint32     { return a.radiusCm }
+func (a *AvatarStats) RadiusCm() uint32      { return a.radiusCm }
+func (a *AvatarStats) Faction() uint32       { return a.faction }
+func (a *AvatarStats) MountID() uint32       { return a.mountID }

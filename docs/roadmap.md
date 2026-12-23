@@ -84,6 +84,16 @@
 | G04 | 已完成 | G03 | 实现游戏管理后台（GM Console，Web UI + API + 审计日志）：账号查询/锁定/解锁/踢下线、角色查询与注销、发放/回收道具与金币、定向/全服发送与管理邮件 |
 | G05 | 已完成 | G03 | 实现游戏运维后台（Ops Console，Web UI + API + 审计日志）：etcd 集群节点与多协议 Gate 总览、区服状态/维护公告、全服广播与优雅踢人、热点限入/游客开关动态调控与指标面板 |
 
+## P3.6 可玩 3D MMO Demo 体验闭环
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| H01 | 已完成 | B04 | Godot 3D 程序化起伏地形网格（与服务端 `TerrainHeightCm` 严格一致）、广场/道路/树木/牌坊（与 `DefaultStaticMap` 碰撞对齐）与东西区界标 |
+| H02 | 已完成 | A09、B07 | 阵营划分（`Dawn` 守望联盟 / `Ember` 灰烬部落 / `Hostile` 敌对野怪）：创角选阵营持久化、安全区禁 PvP 与野外敌对阵营 PvP 校验、头顶名牌与光圈按阵营关系染色 |
+| H03 | 已完成 | H02、B07 | 3D 可视化战斗与技能闭环：鼠标点选/`Tab` 切目标、目标锁定光圈与顶部目标血条栏、底部技能快捷栏（`1` 斩击 / `2` 战吼 / `3` 治疗 / `4` 复活 + 冷却倒计时）、3D 技能特效、3D 飘字伤害/回血与敌对反击/死亡复活 |
+| H04 | 已完成 | B06、H02 | 可视化装备穿脱与 3D 外观同步：背包面板展示可读装备名与属性加成，穿戴武器（铁剑/边境大剑）与骑乘战马在主角及远端玩家 3D 模型实时可见 |
+| H05 | 已完成 | B10、H03、H04 | 右侧任务追踪面板（接取、实时击杀计数、一键领奖拿到边境大剑并穿戴），串通打怪→掉落→领奖→换装完整体验闭环 |
+
 ## P4 前沿无缝大世界演进规划
 
 详细架构设计见 [前沿无缝大世界演进规划](future-architecture.md)。
@@ -144,3 +154,4 @@
 | 2026-12-23 | Gate 多协议接入、etcd 发现、按协议票据隔离与配置分层 已完成 | [Gate 多协议统一接入](architecture.md#gate-多协议统一接入websocket--tcptls--kcp)、[多协议配置与启动](operations.md#一键启动正式多协议完整集群wss--tcptls--kcp)、[Godot TCP+TLS 切换](client.md#pc-端-tcptls-与-web-端-wss-传输切换)、[AGENTS.md](../AGENTS.md#配置分层规范)，新增 `apps/shared/netframe`、Gate `ServeTCP`/`ServeKCP` 与 `gate_endpoints` etcd 注册及定时连接数日志（total/ws/tcp/kcp）、Auth `etcd`（默认随机分配）/`static`（SLB）双模式发现、`/v1/servers` 隐藏地址、`/v1/tickets` 单一协议下发与票据协议绑定、配置分层（全量字段清单收口至 `config/base.toml`，`dev`/`release` 覆盖非敏感项，`secret.example.toml` 仅留凭据与私有拓扑并加单测校验） | `go build ./apps/...`、`go vet`（核心包）、`bash -n tools/formal-world.sh`、`GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...` 全包通过 | 真实外部 etcd 进程联调与公网弱网 KCP FEC 调优待现场验证 |
 | 2026-12-23 | G01–G05 实盘全链路验收通过，P4（E01–E06）已建档 | [前沿无缝大世界演进规划](future-architecture.md)、[GM/Ops 后台架构](architecture.md#gm-游戏管理后台与-ops-游戏运维后台appsadmin)、[operations.md](operations.md)、[client.md](client.md)、[README.md](../README.md)，落地 `web/admin`（Vue 3 + TypeScript + Vite + Element Plus，经 `go:embed` 嵌入 `apps/admin`）、Game `AdminKind` 与角色软注销、Auth 账号管理查询与区服维护模式、Gate/World `OpsRuntimeConfig` 热调、Godot 聊天/背包/写信 UI、`deploy/dev-deps/compose.yaml`、`tools/formal-baseline.sh` 与 GitHub CI；实盘修复真实 CA 校验下 `netframe.DialTCP` 缺少 `ServerName` 及 KCP 关闭 `io.ErrClosedPipe` 告警 | `npm run build`、`make model`、`protoc`、`go build ./apps/...`、`go vet`、`go test -race -count=1 ./apps/...` 全包通过；并接入本机真实 etcd + MongoDB + 本地 Redis 实盘跑通 9 进程集群：`formal-baseline.sh`（etcd 自动发现 + WSS/TCP+TLS/KCP 跨区往返 Epoch 2→3）、Vue 3 SPA 静态资源、10 项 GM 实盘接口、5 项 Ops 实盘接口、12 条审计记录与 Gate 分协议连接数定时日志 | 宿主机浏览器 UI 视觉目检、Godot 4 图形客户端交互复测及 C04–C07/D06 多物理机演练待现场执行 |
 | 2026-12-23 | Windows Godot 启动修复、VS Code 调试入口与远端移动平滑/面板 ESC 优化 已完成 | 移除 [wire.gd](../client/wire.gd) 重复的 `equip_item_req` 定义，为 [main.gd](../client/main.gd) `box()` 补 `-> MeshInstance3D` 返回类型；更新 [.vscode/launch.json](../.vscode/launch.json)（9 服务 + Robot 及三组组合）与 [tasks.json](../.vscode/tasks.json)；将 World 广播与 Gate AOI 推送对齐至 100ms（10Hz）并在 Gate 缓存按 `Epoch` 优先去旧，Godot 远端实体改用 140ms 快照缓冲匀速插值 + 400ms 跨区防闪现宽限 + 朝向平滑；为邮箱/背包/F3 调试面板增加 `X` 关闭按钮并实现分层 `ESC` 关闭与系统菜单 | `python3 -m json.tool` 校验 VS Code JSON；GDScript 静态扫描无重名/无类型 `:=`；`go build ./apps/...`、`go test -race -count=1 ./apps/world/internal/scene ./apps/gate/internal ./apps/robot` 通过 | 双开 Windows Godot 4.8 远端平滑手感与面板关闭交互待宿主机实机目检（改动服务端后需重启 `formal-world.sh` 使 10Hz 生效） |
+| 2026-12-23 | H01–H05 已完成 | [3D 可玩 MMO 体验闭环](architecture.md#p36-可玩-3d-mmo-体验闭环h01-至-h05) 与 [Godot 客户端操作](client.md#操作与验收)：扩展 `character/move/gameplay/scene.proto` 与 `Character.faction` gsgen 模型；实现 `combat.Engine` 阵营/安全区 PvP 守卫与敌对 NPC 反击/死亡复活、`GameplayHub` 实时坐标/NPC 同步与三技能默认解锁、`AttrSnapshot -> SpatialBody -> Move.Nearby` 全链路武器/坐骑/阵营/血量同步；Godot 落地 `SurfaceTool` 3D 起伏地形与对齐牌坊/灯笼/树木、创角阵营选择与染色、左键/`Tab` 选目标 + 锁定光圈 + 顶部目标血条、底部技能栏（`1` 斩击/`2` 战吼/`3` 治疗/`4` 复活/`G` 坐骑）+ 3D 技能特效/飘字、主角与远端玩家 3D 武器（铁剑/发光边境大剑）与战马模型、可读中文背包及右侧实时任务追踪面板 | `make model`、`protoc`、`go build ./apps/...`、`go vet ./apps/shared/combat ./apps/game/internal ./apps/world/internal/scene ./apps/gate/internal`、`go test -race -count=1 ./apps/...`（全仓库所有包含新增阵营/PvP/反击/AOI 外观测试通过）；GDScript 严格类型与无重名静态检查通过 | Windows Godot 4.8 实机 3D 地形、技能特效、装备/坐骑模型与双开不同阵营野外 PvP 体验待宿主机目检（需重启服务端以生效新协议字段） |

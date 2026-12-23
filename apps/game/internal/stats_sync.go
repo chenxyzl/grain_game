@@ -19,6 +19,10 @@ type AttrProfile struct {
 	AttackSpeedMs uint32
 	RadiusCm      uint32
 	WeaponModel   uint32
+	Faction       uint32
+	MountID       uint32
+	CurrentHP     int32
+	HasCurrentHP  bool
 }
 
 // DefaultAttrProfile returns baseline character attributes.
@@ -31,6 +35,7 @@ func DefaultAttrProfile() AttrProfile {
 		AttackSpeedMs: 1000,
 		RadiusCm:      40,
 		WeaponModel:   1,
+		Faction:       1,
 	}
 }
 
@@ -79,6 +84,10 @@ func (s *AttrSyncer) snapshotLocked() *pbi.AttrSnapshot {
 		AttackSpeedMs: s.profile.AttackSpeedMs,
 		RadiusCm:      s.profile.RadiusCm,
 		WeaponModel:   s.profile.WeaponModel,
+		Faction:       s.profile.Faction,
+		MountId:       s.profile.MountID,
+		CurrentHp:     s.profile.CurrentHP,
+		HasCurrentHp:  s.profile.HasCurrentHP,
 	}
 }
 

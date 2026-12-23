@@ -121,6 +121,7 @@ func (m *MountManager) MountAndSync(ctx context.Context, mountID uint32, base At
 
 	p := base
 	p.SpeedCm += def.SpeedBonusCm
+	p.MountID = mountID
 	syncer.Update(p)
 	return syncer.SyncWithRetry(ctx, 3, time.Millisecond, push)
 }
@@ -130,7 +131,9 @@ func (m *MountManager) DismountAndSync(ctx context.Context, base AttrProfile, sy
 	m.mounted = 0
 	m.mu.Unlock()
 
-	syncer.Update(base)
+	p := base
+	p.MountID = 0
+	syncer.Update(p)
 	return syncer.SyncWithRetry(ctx, 3, time.Millisecond, push)
 }
 

@@ -28,6 +28,11 @@ type avatar struct {
 	last         time.Time
 	credit       float64
 	lastInputSeq uint64
+	weaponModel  uint32
+	faction      uint32
+	hp           int32
+	maxHP        int32
+	mountID      uint32
 }
 type Scene struct {
 	capacity int
@@ -116,6 +121,34 @@ func (s *Scene) advance(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error
 	if r.Revision > p.revision {
 		p.speed = r.SpeedCm
 		p.revision = r.Revision
+		p.weaponModel = r.WeaponModel
+		p.mountID = r.MountId
+	} else if r.WeaponModel > 0 && p.weaponModel == 0 {
+		p.weaponModel = r.WeaponModel
+	}
+	if r.MountId != 0 || r.Revision >= p.revision {
+		p.mountID = r.MountId
+	}
+	if r.Faction > 0 {
+		p.faction = r.Faction
+	} else if p.faction == 0 {
+		if uid.NPC {
+			p.faction = 3
+		} else {
+			p.faction = 1
+		}
+	}
+	if r.MaxHp > 0 {
+		p.maxHP = r.MaxHp
+		p.hp = r.Hp
+	} else if p.maxHP == 0 {
+		if uid.NPC {
+			p.maxHP = 240
+			p.hp = 240
+		} else {
+			p.maxHP = 1000
+			p.hp = 1000
+		}
 	}
 	bound := s.half
 	if bound == 0 {
@@ -177,7 +210,19 @@ func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
 	result := make([]*ret.Move_Nearby, 0, len(near.IDs()))
 	for _, id := range near.IDs() {
 		q := s.players[id]
-		result = append(result, &ret.Move_Nearby{SpeedCm: q.speed, Revision: q.revision, Id: id.Number, Npc: id.NPC, X: q.Position.X, Y: q.Position.Y})
+		result = append(result, &ret.Move_Nearby{
+			SpeedCm:     q.speed,
+			Revision:    q.revision,
+			Id:          id.Number,
+			Npc:         id.NPC,
+			X:           q.Position.X,
+			Y:           q.Position.Y,
+			WeaponModel: q.weaponModel,
+			Faction:     q.faction,
+			Hp:          q.hp,
+			MaxHp:       q.maxHP,
+			MountId:     q.mountID,
+		})
 	}
 	return result
 }

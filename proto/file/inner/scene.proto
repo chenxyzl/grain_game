@@ -14,6 +14,12 @@ message SceneMove {
   bool has_spawn = 7;
   sint32 spawn_x = 8;
   sint32 spawn_y = 9;
+  uint32 weapon_model = 10;
+  uint32 faction = 11;
+  int32 hp = 12;
+  int32 max_hp = 13;
+  uint32 mount_id = 14;
+  bool teleport = 15;
 }
 
 message SceneLeave {
@@ -104,6 +110,10 @@ message SpatialBody {
   double credit = 8;
   int64 updated = 9;
   uint32 weapon_model = 10;
+  uint32 faction = 11;
+  int32 hp = 12;
+  int32 max_hp = 13;
+  uint32 mount_id = 14;
 }
 
 message AttrSnapshot {
@@ -116,6 +126,10 @@ message AttrSnapshot {
   uint32 attack_speed_ms = 7;
   uint32 radius_cm = 8;
   uint32 weapon_model = 9;
+  uint32 faction = 10;
+  uint32 mount_id = 11;
+  int32 current_hp = 12;
+  bool has_current_hp = 13;
 }
 
 message AttrSyncReply {
@@ -173,6 +187,18 @@ message FrameTick {}
 
 message AreaQuery { uint64 uid = 1; sint32 x = 2; sint32 y = 3; }
 message Patrol { uint64 uid = 1; bool tick = 2; }
+message NPCSync {
+  uint64 uid = 1;
+  int32 hp = 2;
+  int32 max_hp = 3;
+  bool dead = 4;
+}
+
+message MoveSync {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  ret.Move.Reply move = 3;
+}
 
 message AreaFlush {}
 message RegionBatch {

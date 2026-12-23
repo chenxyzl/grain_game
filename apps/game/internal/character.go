@@ -28,15 +28,27 @@ const (
 var (
 	errCharacterSchema   = errors.New("unsupported character schema")
 	errInvalidCharName   = errors.New("invalid character name")
+	errInvalidFaction    = errors.New("invalid character faction")
 	errCharacterLimit    = errors.New("character limit reached")
 	errRequestIDConflict = errors.New("idempotency request_id reused with different parameters")
 	errWrongServer       = errors.New("character belongs to another server")
 )
 
+func normalizeFaction(raw uint32) (uint32, error) {
+	if raw == 0 {
+		return 1, nil
+	}
+	if raw != 1 && raw != 2 {
+		return 0, errInvalidFaction
+	}
+	return raw, nil
+}
+
 // CharacterStore abstracts formal character persistence for Game.
 type CharacterStore interface {
 	ListByAccount(ctx context.Context, owner identity.AccountID, serverID string) ([]*model.Character, error)
 	Create(ctx context.Context, owner identity.AccountID, serverID, name, requestID string) (*model.Character, error)
+	CreateWithFaction(ctx context.Context, owner identity.AccountID, serverID, name, requestID string, faction uint32) (*model.Character, error)
 	FindOwned(ctx context.Context, owner identity.AccountID, id identity.CharacterID, serverID string) (*model.Character, error)
 	FindByID(ctx context.Context, id identity.CharacterID) (*model.Character, error)
 	SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error)
@@ -111,10 +123,18 @@ func (m *MongoCharacterStore) ListByAccount(ctx context.Context, owner identity.
 }
 
 func (m *MongoCharacterStore) Create(ctx context.Context, owner identity.AccountID, serverID, rawName, requestID string) (*model.Character, error) {
+	return m.CreateWithFaction(ctx, owner, serverID, rawName, requestID, 1)
+}
+
+func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner identity.AccountID, serverID, rawName, requestID string, rawFaction uint32) (*model.Character, error) {
 	if owner <= 0 {
 		return nil, errors.New("invalid character owner")
 	}
 	name, err := validateCharacterName(rawName)
+	if err != nil {
+		return nil, err
+	}
+	faction, err := normalizeFaction(rawFaction)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +172,7 @@ func (m *MongoCharacterStore) Create(ctx context.Context, owner identity.Account
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
 		c.SetName(name)
+		c.SetFaction(faction)
 		c.SetMapId(DefaultMapID)
 		c.SetSceneId(DefaultSceneID)
 		c.SetSaveVersion(1)
@@ -322,6 +343,7 @@ func cloneChar(c *model.Character) *model.Character {
 	cp.SetDeleted(c.GetDeleted())
 	cp.SetDeletedAt(c.GetDeletedAt())
 	cp.SetGold(c.GetGold())
+	cp.SetFaction(c.GetFaction())
 	cp.CleanDirty()
 	return cp
 }
@@ -343,11 +365,19 @@ func (m *MemoryCharacterStore) ListByAccount(_ context.Context, owner identity.A
 	return out, nil
 }
 
-func (m *MemoryCharacterStore) Create(_ context.Context, owner identity.AccountID, serverID, rawName, requestID string) (*model.Character, error) {
+func (m *MemoryCharacterStore) Create(ctx context.Context, owner identity.AccountID, serverID, rawName, requestID string) (*model.Character, error) {
+	return m.CreateWithFaction(ctx, owner, serverID, rawName, requestID, 1)
+}
+
+func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identity.AccountID, serverID, rawName, requestID string, rawFaction uint32) (*model.Character, error) {
 	if owner <= 0 {
 		return nil, errors.New("invalid character owner")
 	}
 	name, err := validateCharacterName(rawName)
+	if err != nil {
+		return nil, err
+	}
+	faction, err := normalizeFaction(rawFaction)
 	if err != nil {
 		return nil, err
 	}
@@ -390,6 +420,7 @@ func (m *MemoryCharacterStore) Create(_ context.Context, owner identity.AccountI
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
 		c.SetName(name)
+		c.SetFaction(faction)
 		c.SetMapId(DefaultMapID)
 		c.SetSceneId(DefaultSceneID)
 		c.SetSaveVersion(1)

@@ -41,3 +41,26 @@ func TestRetryPolicy(t *testing.T) {
 		t.Fatal("unsafe retry policy")
 	}
 }
+
+func TestNearbyPropagatesVisualAndCombatFields(t *testing.T) {
+	var c areaCache
+	now := time.Now()
+	me := &pbi.SpatialBody{Uid: 1001, X: 0, Y: 0, Faction: 1, Hp: 1000, MaxHp: 1000}
+	peer := &pbi.SpatialBody{Uid: 1002, X: 120, Y: 50, Revision: 3, Speed: 900, WeaponModel: 5, Faction: 2, Hp: 760, MaxHp: 1300, MountId: 1}
+	c.accept(&pbi.RegionBatch{
+		X: 0, Y: 0, Started: 1, BaseVersion: 0,
+		Delta: &pbi.RegionDelta{
+			Full:    true,
+			Cursor:  &pbi.RegionCursor{Version: 1, Generation: "g1"},
+			Changed: []*pbi.SpatialBody{me, peer},
+		},
+	}, now)
+	rows, ok := c.nearby(1001)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("expected 1 nearby peer, got ok=%v len=%d", ok, len(rows))
+	}
+	r := rows[0]
+	if r.Id != 1002 || r.WeaponModel != 5 || r.Faction != 2 || r.Hp != 760 || r.MaxHp != 1300 || r.MountId != 1 || r.SpeedCm != 900 {
+		t.Fatalf("nearby visual/combat fields lost: %+v", r)
+	}
+}

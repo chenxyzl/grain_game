@@ -1,5 +1,6 @@
 extends Node
 const Wire = preload("res://wire.gd")
+const Config = preload("res://config.gd")
 
 signal moved(state: Dictionary)
 signal area(delta: Dictionary)
@@ -15,19 +16,23 @@ signal mail_badge_updated(unread: int, unclaimed: int)
 signal inventory_loaded(data: Dictionary)
 signal chat_received(line: String)
 signal gameplay_notice(message: String)
+signal skill_cast_result(res: Dictionary)
+signal respawned(res: Dictionary)
+signal quests_loaded(quests: Array)
+signal mount_changed(mount_id: int, speed_cm: int)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
 var tls_peer: StreamPeerTLS = null
 var tcp_rx_buf := PackedByteArray()
-var transport_mode := "ws" # ws | tcp (PC TCP+TLS with 4-byte BE length framing)
+var transport_mode := Config.DEFAULT_TRANSPORT # tcp (PC TCP+TLS default) | ws (Web WSS)
 var tcp_endpoint := ""
 var tcp_host := ""
 var tcp_use_tls := true
 var endpoint := "ws://127.0.0.1:8080/ws"
-var auth_url := ""
-var insecure_tls := false
-var formal_mode := false
+var auth_url := Config.DEFAULT_AUTH_URL
+var insecure_tls := Config.DEFAULT_INSECURE_TLS
+var formal_mode := true
 
 var key: String
 var session_token := ""
@@ -72,20 +77,27 @@ func _ready():
 	add_child(http_req)
 	http_req.request_completed.connect(_on_http_completed)
 
+	var explicit_formal := false
+	var guest_requested := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--url="):
 			endpoint = arg.trim_prefix("--url=")
+			guest_requested = true
+		elif arg == "--guest" or arg == "--smoke" or arg == "--peers" or arg == "--preview":
+			guest_requested = true
 		elif arg.begins_with("--transport="):
 			transport_mode = arg.trim_prefix("--transport=").to_lower()
 		elif arg.begins_with("--tcp="):
 			tcp_endpoint = arg.trim_prefix("--tcp=")
 		elif arg.begins_with("--auth="):
 			auth_url = arg.trim_prefix("--auth=").trim_suffix("/")
-			formal_mode = true
+			explicit_formal = true
 		elif arg == "--formal":
-			formal_mode = true
+			explicit_formal = true
 		elif arg == "--insecure-tls":
 			insecure_tls = true
+		elif arg == "--strict-tls":
+			insecure_tls = false
 		elif arg.begins_with("--user="):
 			cli_user = arg.trim_prefix("--user=")
 		elif arg.begins_with("--pass="):
@@ -94,6 +106,9 @@ func _ready():
 			cli_server = arg.trim_prefix("--server=")
 		elif arg.begins_with("--char="):
 			cli_char = arg.trim_prefix("--char=")
+	if guest_requested and not explicit_formal:
+		formal_mode = false
+		transport_mode = "ws"
 	if OS.has_feature("web") or transport_mode != "tcp":
 		transport_mode = "ws"
 
@@ -106,6 +121,16 @@ func _ready():
 	else:
 		stage = "guest"
 		connect_guest_gate()
+
+func set_transport_mode(mode: String):
+	var m := mode.strip_edges().to_lower()
+	if OS.has_feature("web") or m != "tcp":
+		transport_mode = "ws"
+	else:
+		transport_mode = "tcp"
+
+func set_insecure_tls(enabled: bool):
+	insecure_tls = enabled
 
 func _tls_options() -> TLSOptions:
 	if insecure_tls:
@@ -352,12 +377,12 @@ func send(rpc: int, body := PackedByteArray()):
 		return
 	sent[sn] = [rpc, Time.get_ticks_msec()]
 
-func create_character(char_name: String):
+func create_character(char_name: String, faction := 1):
 	if not authenticated:
 		return
 	var req_id := "gd-" + Crypto.new().generate_random_bytes(8).hex_encode()
 	status = "Creating character..."
-	send(10011, Wire.create_character(char_name.strip_edges(), req_id))
+	send(10011, Wire.create_character(char_name.strip_edges(), req_id, faction))
 
 func select_character(char_id: int):
 	if not authenticated:
@@ -399,19 +424,41 @@ func send_player_mail(to_uid: int, title: String, content: String, gold: int):
 		var req_id := "pm-" + Crypto.new().generate_random_bytes(6).hex_encode()
 		send(10026, Wire.send_player_mail_req(to_uid, title, content, gold, req_id))
 
-func cast_slash_npc(npc_id := 1):
+func select_and_cast(target_id: int, is_npc: bool, skill_id: int):
 	if joined and formal_mode:
-		send(10034, Wire.select_target_req(npc_id, true))
+		send(10034, Wire.select_target_req(target_id, is_npc))
 		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(10035, Wire.cast_skill_req(1, cid))
+		send(10035, Wire.cast_skill_req(skill_id, cid))
+
+func cast_self_skill(skill_id: int):
+	if joined and formal_mode:
+		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
+		send(10035, Wire.cast_skill_req(skill_id, cid))
+
+func cast_slash_npc(npc_id := 1):
+	select_and_cast(npc_id, true, 1)
+
+func respawn_self():
+	if joined and formal_mode:
+		send(10036)
+
+func list_quests():
+	if joined and formal_mode:
+		send(10037)
+
+func accept_quest(quest_id: String):
+	if joined and formal_mode:
+		send(10038, Wire.quest_id_req(quest_id))
+
+func claim_quest(quest_id: String):
+	if joined and formal_mode:
+		send(10039, Wire.quest_id_req(quest_id))
 
 func accept_default_quest():
-	if joined and formal_mode:
-		send(10038, Wire.quest_id_req("q_frontier_hunt"))
+	accept_quest("q_frontier_hunt")
 
 func claim_default_quest():
-	if joined and formal_mode:
-		send(10039, Wire.quest_id_req("q_frontier_hunt"))
+	claim_quest("q_frontier_hunt")
 
 func toggle_mount(mount_id: int):
 	if joined and formal_mode:
@@ -506,9 +553,28 @@ func receive(buf: PackedByteArray):
 	if rpc == 10006:
 		inflight = false
 	if code != 0:
-		var full_err := "%s (code %d)" % [err_msg if not err_msg.is_empty() else "RPC error", code]
-		status = full_err
-		auth_error.emit(full_err)
+		var friendly := err_msg
+		match err_msg:
+			"cannot attack friendly faction":
+				friendly = "无法攻击同阵营玩家"
+			"pvp disabled in safe zone":
+				friendly = "安全区禁止 PvP，请走出广场进入野外"
+			"target out of skill range":
+				friendly = "目标超出攻击距离，请走近些"
+			"skill is on cooldown":
+				friendly = "技能冷却中"
+			"invalid or dead target":
+				friendly = "目标无效或已阵亡"
+			"caster is dead":
+				friendly = "你已阵亡，请按 [4] 复活"
+			"cannot attack while mounted":
+				friendly = "骑乘状态下无法攻击，请按 [G] 下马"
+		var full_err := "%s (code %d)" % [friendly if not friendly.is_empty() else "RPC error", code]
+		if joined and rpc != 10009:
+			gameplay_notice.emit(full_err)
+		else:
+			status = full_err
+			auth_error.emit(full_err)
 		if rpc == 10009 or not formal_mode:
 			disconnect_gate(not formal_mode)
 		return
@@ -544,6 +610,8 @@ func receive(buf: PackedByteArray):
 				moved.emit(spawn)
 			subscribe()
 			list_mails()
+			get_inventory()
+			list_quests()
 		10020:
 			var mdata := Wire.decode_mail_headers_reply(payload)
 			mail_badge_updated.emit(int(mdata.get("unread", 0)), int(mdata.get("unclaimed", 0)))
@@ -566,16 +634,39 @@ func receive(buf: PackedByteArray):
 			get_inventory()
 		10062:
 			pass
+		10034:
+			pass
 		10035:
-			var c := wire.decode(payload)
-			gameplay_notice.emit("Slash dealt %d dmg (target HP %d)" % [int(c.get(3, 0)), int(c.get(5, 0))])
+			var c := Wire.decode_cast_skill_reply(payload)
+			skill_cast_result.emit(c)
+			if int(c.get("damage", 0)) > 0:
+				gameplay_notice.emit("Dealt %d dmg (target HP %d)" % [int(c.get("damage", 0)), int(c.get("target_hp", 0))])
+			elif int(c.get("healed", 0)) > 0:
+				gameplay_notice.emit("Healed +%d HP" % int(c.get("healed", 0)))
+			elif bool(c.get("buff_applied", false)):
+				gameplay_notice.emit("BattleCry activated (+40 ATK)")
+			if bool(c.get("target_dead", false)):
+				list_quests()
+				get_inventory()
+		10036:
+			var resp := Wire.decode_respawn_reply(payload)
+			respawned.emit(resp)
+			gameplay_notice.emit("Respawned (%d/%d HP)" % [int(resp.get("hp", 1000)), int(resp.get("max_hp", 1000))])
+		10037:
+			quests_loaded.emit(Wire.decode_quests_reply(payload))
 		10038:
 			gameplay_notice.emit("Quest accepted: Frontier Hunt")
+			list_quests()
 		10039:
-			gameplay_notice.emit("Quest reward claimed!")
+			gameplay_notice.emit("Quest reward claimed! (+500G + Frontier Greatsword)")
+			list_quests()
+			get_inventory()
 		10041:
 			var m := wire.decode(payload)
-			gameplay_notice.emit("Mount %d (speed %d cm/s)" % [int(m.get(1, 0)), int(m.get(2, 0))])
+			var mid: int = int(m.get(1, 0))
+			var spd: int = int(m.get(2, 600))
+			mount_changed.emit(mid, spd)
+			gameplay_notice.emit("Mount %s (speed %d cm/s)" % ["ON" if mid > 0 else "OFF", spd])
 		10050:
 			gameplay_notice.emit("Plot claimed!")
 		10013:
