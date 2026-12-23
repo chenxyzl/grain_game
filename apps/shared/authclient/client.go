@@ -68,17 +68,20 @@ type LoginResult struct {
 }
 
 // TicketResult is returned when requesting a one-time gate admission ticket.
+// Auth returns only the single assigned transport and endpoint for this ticket.
 type TicketResult struct {
 	Ticket    string    `json:"ticket"`
 	ServerID  string    `json:"serverId"`
-	GateURL   string    `json:"gateUrl,omitempty"`
+	Transport string    `json:"transport"`
+	Endpoint  string    `json:"endpoint,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// ServerEntry describes a selectable server.
+// ServerEntry describes public server metadata (never exposing raw Gate addresses).
 type ServerEntry struct {
-	ServerID string `json:"serverId"`
-	GateURL  string `json:"gateUrl"`
+	ServerID   string   `json:"serverId"`
+	Status     string   `json:"status"`
+	Transports []string `json:"transports,omitempty"`
 }
 
 // SessionInfo describes a validated login session.
@@ -164,12 +167,13 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 	return c, nil
 }
 
-// ConsumeTicket atomically validates and consumes a one-time ticket for serverID.
-func (c *Client) ConsumeTicket(ctx context.Context, ticket, serverID string) (*ConsumedTicket, error) {
+// ConsumeTicket atomically validates and consumes a one-time ticket bound to (serverID, transport).
+func (c *Client) ConsumeTicket(ctx context.Context, ticket, serverID, transport string) (*ConsumedTicket, error) {
 	var out ConsumedTicket
 	err := c.doJSON(ctx, http.MethodPost, "/v1/internal/tickets/consume", map[string]string{
-		"ticket":   ticket,
-		"serverId": serverID,
+		"ticket":    ticket,
+		"serverId":  serverID,
+		"transport": transport,
 	}, map[string]string{
 		"X-Internal-Token": c.internalToken,
 	}, &out)
@@ -204,12 +208,14 @@ func (c *Client) Login(ctx context.Context, username, password string) (*LoginRe
 	return &out, nil
 }
 
-// IssueTicket requests a short-lived one-time admission ticket for serverID.
-func (c *Client) IssueTicket(ctx context.Context, sessionToken, serverID string) (*TicketResult, error) {
+// IssueTicket requests a short-lived one-time admission ticket for (serverID, transport).
+func (c *Client) IssueTicket(ctx context.Context, sessionToken, serverID, transport string) (*TicketResult, error) {
 	var out TicketResult
-	err := c.doJSON(ctx, http.MethodPost, "/v1/tickets", map[string]string{
-		"serverId": serverID,
-	}, map[string]string{
+	body := map[string]string{"serverId": serverID}
+	if transport != "" {
+		body["transport"] = transport
+	}
+	err := c.doJSON(ctx, http.MethodPost, "/v1/tickets", body, map[string]string{
 		"Authorization": "Bearer " + sessionToken,
 	}, &out)
 	if err != nil {

@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
 
 	"grain_game/apps/shared/identity"
 )
 
-// ServiceOptions configures Auth security and rate-limiting policies.
+// ServiceOptions configures Auth security, Gate directory discovery, and rate-limiting policies.
 type ServiceOptions struct {
 	SessionTTL        time.Duration
 	TicketTTL         time.Duration
@@ -21,7 +20,8 @@ type ServiceOptions struct {
 	RateWindow        time.Duration
 	Argon2            Argon2Params
 	Tickets           TicketStore
-	Servers           map[string]string // serverId -> gateUrl
+	Directory         GateDirectory     // preferred Gate discovery source (etcd or static)
+	Servers           map[string]string // fallback static serverId -> endpoint spec when Directory is nil
 	Now               func() time.Time
 	Logger            *slog.Logger
 }
@@ -51,6 +51,9 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	if o.Tickets == nil {
 		o.Tickets = NewMemoryTicketStore()
 	}
+	if o.Directory == nil && len(o.Servers) > 0 {
+		o.Directory = NewStaticGateDirectory(o.Servers)
+	}
 	if o.Now == nil {
 		o.Now = func() time.Time { return time.Now().UTC() }
 	}
@@ -58,17 +61,19 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	return o
 }
 
-// ServerEntry advertises a selectable server and its Gate endpoint.
+// ServerEntry advertises public server metadata without exposing raw Gate IPs, ports, or URLs.
 type ServerEntry struct {
-	ServerID string `json:"serverId"`
-	GateURL  string `json:"gateUrl"`
+	ServerID   string   `json:"serverId"`
+	Status     string   `json:"status"`
+	Transports []string `json:"transports,omitempty"`
 }
 
-// IssueTicketResult returns a short-lived one-time admission ticket.
+// IssueTicketResult returns a short-lived one-time admission ticket bound to a single assigned Gate endpoint.
 type IssueTicketResult struct {
 	Ticket    string    `json:"ticket"`
 	ServerID  string    `json:"serverId"`
-	GateURL   string    `json:"gateUrl,omitempty"`
+	Transport string    `json:"transport"`
+	Endpoint  string    `json:"endpoint,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -137,29 +142,37 @@ func (s *Service) Health(ctx context.Context) error {
 	return nil
 }
 
-// ListServers returns configured servers sorted by serverId.
-func (s *Service) ListServers() []ServerEntry {
-	out := make([]ServerEntry, 0, len(s.opts.Servers))
-	for id, url := range s.opts.Servers {
-		out = append(out, ServerEntry{ServerID: id, GateURL: url})
+// ListServers returns public metadata for available servers sorted by serverId (never exposing Gate addresses).
+func (s *Service) ListServers(ctx context.Context) []ServerEntry {
+	if s.opts.Directory == nil {
+		return []ServerEntry{}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ServerID < out[j].ServerID })
+	out, err := s.opts.Directory.ListServers(ctx)
+	if err != nil {
+		return []ServerEntry{}
+	}
 	return out
 }
 
-// IssueTicket validates the caller's session and issues a short-lived one-time admission ticket.
-func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID string) (*IssueTicketResult, error) {
+// IssueTicket validates the caller's session, selects a single Gate endpoint for the requested transport,
+// and issues a short-lived one-time admission ticket bound to (serverID, transport).
+func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID, requestedTransport string) (*IssueTicketResult, error) {
 	serverID = strings.TrimSpace(serverID)
 	if serverID == "" {
 		return nil, ErrServerNotFound
 	}
-	var gateURL string
-	if len(s.opts.Servers) > 0 {
-		u, ok := s.opts.Servers[serverID]
-		if !ok {
-			return nil, ErrServerNotFound
+	chosenTransport, err := NormalizeTransport(requestedTransport)
+	if err != nil {
+		return nil, err
+	}
+	var endpoint string
+	if s.opts.Directory != nil {
+		tr, ep, err := s.opts.Directory.PickEndpoint(ctx, serverID, chosenTransport)
+		if err != nil {
+			return nil, err
 		}
-		gateURL = u
+		chosenTransport = tr
+		endpoint = ep
 	}
 	info, err := s.ValidateSession(ctx, rawSessionToken)
 	if err != nil {
@@ -181,23 +194,25 @@ func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID str
 		SessionID:    info.SessionID,
 		TokenVersion: acc.TokenVersion,
 		ServerID:     serverID,
+		Transport:    chosenTransport,
 		ExpiresAt:    expiresAt,
 		CreatedAt:    now,
 	}
 	if err := s.tickets.StoreTicket(ctx, t, s.opts.TicketTTL); err != nil {
 		return nil, ErrStoreUnavailable
 	}
-	s.logger.Info("auth ticket issued", "account_id", int64(info.AccountID), "session_id", string(info.SessionID), "server_id", serverID)
+	s.logger.Info("auth ticket issued", "account_id", int64(info.AccountID), "session_id", string(info.SessionID), "server_id", serverID, "transport", chosenTransport)
 	return &IssueTicketResult{
 		Ticket:    rawTicket,
 		ServerID:  serverID,
-		GateURL:   gateURL,
+		Transport: chosenTransport,
+		Endpoint:  endpoint,
 		ExpiresAt: expiresAt,
 	}, nil
 }
 
-// ConsumeTicket atomically validates and consumes a one-time admission ticket for expectedServerID.
-func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID string) (*ConsumedTicket, error) {
+// ConsumeTicket atomically validates and consumes a one-time admission ticket for (expectedServerID, expectedTransport).
+func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID, expectedTransport string) (*ConsumedTicket, error) {
 	expectedServerID = strings.TrimSpace(expectedServerID)
 	if rawTicket == "" || expectedServerID == "" {
 		return nil, ErrTicketInvalid
@@ -210,6 +225,13 @@ func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID
 	if t.ServerID != expectedServerID {
 		s.logger.Warn("auth ticket rejected wrong server", "account_id", int64(t.AccountID), "expected_server", expectedServerID, "ticket_server", t.ServerID)
 		return nil, ErrTicketWrongServer
+	}
+	if t.Transport != "" && strings.TrimSpace(expectedTransport) != "" {
+		normExp, err := NormalizeTransport(expectedTransport)
+		if err != nil || normExp != t.Transport {
+			s.logger.Warn("auth ticket rejected wrong transport", "account_id", int64(t.AccountID), "expected_transport", expectedTransport, "ticket_transport", t.Transport)
+			return nil, ErrTicketWrongTransport
+		}
 	}
 	acc, err := s.store.GetAccountByID(ctx, t.AccountID)
 	if err != nil {

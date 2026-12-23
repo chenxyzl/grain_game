@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
+	kcp "github.com/xtaci/kcp-go/v5"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/netframe"
 	"grain_game/proto/gen/ret"
 )
 
@@ -54,7 +57,7 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 	})
 	authMux.HandleFunc("GET /v1/servers", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"servers": []map[string]string{{"serverId": "s1", "gateUrl": gateWSSURL}},
+			"servers": []map[string]any{{"serverId": "s1", "status": "online", "transports": []string{"ws"}}},
 		})
 	})
 	authMux.HandleFunc("POST /v1/tickets", func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +68,8 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ticket":    tk,
 			"serverId":  "s1",
-			"gateUrl":   gateWSSURL,
+			"transport": "ws",
+			"endpoint":  gateWSSURL,
 			"expiresAt": time.Now().Add(30 * time.Second),
 		})
 	})
@@ -256,5 +260,135 @@ func TestParseRampStages(t *testing.T) {
 	}
 	if _, err := ParseRampStages("0,50"); err == nil {
 		t.Fatal("expected error for invalid 0 stage")
+	}
+}
+
+func TestRobotFormalTCPAndKCPTransports(t *testing.T) {
+	const kcpSecret = "robot-test-kcp-secret"
+	var tcpAddr, kcpAddr string
+
+	// Minimal HTTPS Auth advertising tcpAddr & kcpAddr
+	authMux := http.NewServeMux()
+	authMux.HandleFunc("POST /v1/accounts", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"accountId": 42, "username": "u"})
+	})
+	authMux.HandleFunc("POST /v1/login", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"accountId": 42, "sessionId": "s42", "sessionToken": "tok42", "expiresAt": time.Now().Add(time.Hour)})
+	})
+	authMux.HandleFunc("GET /v1/servers", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"servers": []map[string]any{{"serverId": "s1", "status": "online", "transports": []string{"kcp", "tcp"}}},
+		})
+	})
+	authMux.HandleFunc("POST /v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ServerID  string `json:"serverId"`
+			Transport string `json:"transport"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		ep := "tcp://" + tcpAddr
+		tr := "tcp"
+		if req.Transport == "kcp" {
+			ep = "kcp://" + kcpAddr
+			tr = "kcp"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ticket": "tk42", "serverId": "s1", "transport": tr, "endpoint": ep, "expiresAt": time.Now().Add(time.Minute)})
+	})
+	authSrv := httptest.NewUnstartedServer(authMux)
+	authSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	authSrv.StartTLS()
+	defer authSrv.Close()
+
+	serveMockGate := func(pkt netframe.PacketConn) {
+		defer pkt.Close()
+		for {
+			raw, err := pkt.ReadPacket(time.Now().Add(5*time.Second), netframe.DefaultMaxPacketBytes)
+			if err != nil {
+				return
+			}
+			var req ret.ReqPack
+			if proto.Unmarshal(raw, &req) != nil {
+				return
+			}
+			rep := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
+			switch ret.Rpc_Id(req.RpcId) {
+			case ret.Rpc_AuthHandshake:
+				rep.Data, _ = proto.Marshal(&ret.AuthHandshake_Reply{AccountId: 42, SessionId: "s42", ConnGen: 1})
+			case ret.Rpc_ListCharacters:
+				rep.Data, _ = proto.Marshal(&ret.ListCharacters_Reply{
+					Characters: []*ret.CharacterSummary{{CharacterId: 9001, Name: "Hero", SchemaVersion: 1}},
+				})
+			case ret.Rpc_SelectCharacter:
+				rep.Data, _ = proto.Marshal(&ret.SelectCharacter_Reply{
+					Character: &ret.CharacterSummary{CharacterId: 9001, Name: "Hero", SchemaVersion: 1},
+					Spawn:     &ret.Move_Reply{X: 0, Y: 0, Epoch: 1, Radius: 40, RegionNode: 1},
+				})
+			case ret.Rpc_Heartbeat:
+			}
+			out, _ := proto.Marshal(rep)
+			if pkt.WritePacket(out, time.Now().Add(3*time.Second)) != nil {
+				return
+			}
+		}
+	}
+
+	// TCP listener
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcpLn.Close()
+	tcpAddr = tcpLn.Addr().String()
+	go func() {
+		for {
+			c, err := tcpLn.Accept()
+			if err != nil {
+				return
+			}
+			go serveMockGate(netframe.NewLengthPrefixedConn(c, "tcp"))
+		}
+	}()
+
+	// KCP listener
+	block, err := netframe.NewKCPBlockCrypt(kcpSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kcpLn, err := kcp.ListenWithOptions("127.0.0.1:0", block, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kcpLn.Close()
+	kcpAddr = kcpLn.Addr().String()
+	go func() {
+		for {
+			s, err := kcpLn.AcceptKCP()
+			if err != nil {
+				return
+			}
+			netframe.ConfigureKCP(s)
+			go serveMockGate(netframe.NewLengthPrefixedConn(s, "kcp"))
+		}
+	}()
+
+	for _, tr := range []string{"tcp", "kcp"} {
+		fc, err := connectFormal(context.Background(), formalOptions{
+			AuthURL:     authSrv.URL,
+			Transport:   tr,
+			KCPKey:      kcpSecret,
+			InsecureTLS: true,
+			HTTPClient:  authSrv.Client(),
+		})
+		if err != nil {
+			t.Fatalf("connectFormal transport=%s failed: %v", tr, err)
+		}
+		if fc.conn.Transport() != tr {
+			t.Fatalf("expected transport %s, got %s", tr, fc.conn.Transport())
+		}
+		if err := fc.call(ret.Rpc_Heartbeat, new(ret.Heartbeat_Reply)); err != nil {
+			t.Fatalf("heartbeat over %s failed: %v", tr, err)
+		}
+		_ = fc.Close()
 	}
 }

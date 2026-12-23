@@ -23,6 +23,62 @@ message Rpc {
         CreateCharacter = 10011;
         SelectCharacter = 10012;
         LeaveWorld = 10013;
+
+        // 正式版邮件系统 (10020~10029)
+        ListMailHeaders = 10020;
+        ReadMail = 10021;
+        ClaimMail = 10022;
+        ClaimAllMails = 10023;
+        DeleteMail = 10024;
+        DeleteReadMails = 10025;
+        SendPlayerMail = 10026;
+
+        // 背包、装备、战斗、任务、成长与副本 (10030~10049)
+        GetInventory = 10030;
+        EquipItem = 10031;
+        UnequipItem = 10032;
+        LearnSkill = 10033;
+        SelectTarget = 10034;
+        CastSkill = 10035;
+        Respawn = 10036;
+        ListQuests = 10037;
+        AcceptQuest = 10038;
+        ClaimQuestReward = 10039;
+        GetProgression = 10040;
+        ToggleMount = 10041;
+        GetSeasonRank = 10042;
+        ClaimSeasonReward = 10043;
+        SwitchInstance = 10044;
+
+        // 家园系统 (10050~10059)
+        ClaimPlot = 10050;
+        VisitEstate = 10051;
+        GrantEstateAccess = 10052;
+        PlaceStructure = 10053;
+        MoveStructure = 10054;
+        DemolishStructure = 10055;
+        ApplyBlueprint = 10056;
+
+        // 社交系统 (10060~10069)
+        AddFriend = 10060;
+        RemoveFriend = 10061;
+        SendChat = 10062;
+        ChatPush = 10063;
+        CreateParty = 10064;
+        JoinParty = 10065;
+        LeaveParty = 10066;
+        CreateGuild = 10067;
+        JoinGuild = 10068;
+        ManageGuild = 10069;
+
+        // 匹配与交易系统 (10070~10079)
+        EnqueueMatch = 10070;
+        CancelMatch = 10071;
+        SettleMatch = 10072;
+        ListAuction = 10073;
+        CancelAuction = 10074;
+        BuyoutAuction = 10075;
+        DirectTrade = 10076;
     }
 }
 

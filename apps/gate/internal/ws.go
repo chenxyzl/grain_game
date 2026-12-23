@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"grain_game/apps/gate/internal/constant"
@@ -10,10 +11,12 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/netframe"
 	"grain_game/apps/shared/utils"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -24,7 +27,7 @@ import (
 
 	"github.com/chenxyzl/grain"
 	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
+	kcp "github.com/xtaci/kcp-go/v5"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -32,32 +35,87 @@ var _ grain.Actor = (*WebsocketServer)(nil)
 
 type WebsocketServer struct {
 	grain.BaseActor
-	cache            areaCache
-	path             string
-	host             string
-	port             string
-	tlsCert          string
-	tlsKey           string
-	verifier         TicketVerifier
-	serverID         string
-	handshakeTimeout time.Duration
-	allowGuest       bool
-	directMove       bool
-	localHandler     LocalAccountHandler
-	localAvatar      LocalAvatarHandler
-	started          atomic.Bool
-	server           *http.Server
-	sessions         *utils.RWMap[string, net.Conn]
-	formalMu         sync.Mutex
-	formalConns      map[identity.AccountID]*activeFormalConn
+	cache              areaCache
+	path               string
+	host               string
+	port               string
+	tlsCert            string
+	tlsKey             string
+	publicHost         string
+	tcpPort            string
+	kcpPort            string
+	kcpKey             string
+	kcpDataShards      int
+	kcpParityShards    int
+	verifier           TicketVerifier
+	revalidator        SessionRevalidator
+	leaseCheckInterval time.Duration
+	statsLogInterval   time.Duration
+	serverID           string
+	handshakeTimeout   time.Duration
+	allowGuest         bool
+	directMove         bool
+	localHandler       LocalAccountHandler
+	localAvatar        LocalAvatarHandler
+	started            atomic.Bool
+	wsConns            atomic.Int64
+	tcpConns           atomic.Int64
+	kcpConns           atomic.Int64
+	lnMu               sync.Mutex
+	server             *http.Server
+	tcpLn              net.Listener
+	kcpLn              *kcp.Listener
+	statsCancel        context.CancelFunc
+	sessions           *utils.RWMap[string, io.Closer]
+	formalMu           sync.Mutex
+	formalConns        map[identity.AccountID]*activeFormalConn
+	charSockets        map[identity.CharacterID]*socket
 }
 
 type activeFormalConn struct {
 	connGen int64
-	conn    net.Conn
+	conn    io.Closer
 }
 
-func (wss *WebsocketServer) registerFormalConn(accountID identity.AccountID, connGen int64, conn net.Conn) (evicted bool) {
+func (wss *WebsocketServer) bindCharSocket(charID identity.CharacterID, sock *socket) {
+	if charID <= 0 || sock == nil {
+		return
+	}
+	wss.formalMu.Lock()
+	if wss.charSockets == nil {
+		wss.charSockets = make(map[identity.CharacterID]*socket)
+	}
+	wss.charSockets[charID] = sock
+	wss.formalMu.Unlock()
+}
+
+func (wss *WebsocketServer) unbindCharSocket(charID identity.CharacterID, sock *socket) {
+	if charID <= 0 {
+		return
+	}
+	wss.formalMu.Lock()
+	if wss.charSockets[charID] == sock {
+		delete(wss.charSockets, charID)
+	}
+	wss.formalMu.Unlock()
+}
+
+// DeliverDirectPush sends a server-initiated push (e.g. NewMail 10003 or ChatPush 10063)
+// to the recipient character if connected to this Gate.
+func (wss *WebsocketServer) DeliverDirectPush(msg *pbi.DirectPush) bool {
+	if msg == nil || msg.RecipientCharId <= 0 {
+		return false
+	}
+	wss.formalMu.Lock()
+	sock := wss.charSockets[identity.CharacterID(msg.RecipientCharId)]
+	wss.formalMu.Unlock()
+	if sock == nil {
+		return false
+	}
+	return sock.send(&ret.ReplyPack{Sn: 0, RpcId: msg.RpcId, Data: msg.Data}) == nil
+}
+
+func (wss *WebsocketServer) registerFormalConn(accountID identity.AccountID, connGen int64, conn io.Closer) (evicted bool) {
 	wss.formalMu.Lock()
 	if wss.formalConns == nil {
 		wss.formalConns = make(map[identity.AccountID]*activeFormalConn)
@@ -84,7 +142,7 @@ func (wss *WebsocketServer) registerFormalConn(accountID identity.AccountID, con
 	return evicted
 }
 
-func (wss *WebsocketServer) unregisterFormalConn(accountID identity.AccountID, conn net.Conn) {
+func (wss *WebsocketServer) unregisterFormalConn(accountID identity.AccountID, conn io.Closer) {
 	wss.formalMu.Lock()
 	defer wss.formalMu.Unlock()
 	if cur := wss.formalConns[accountID]; cur != nil && cur.conn == conn {
@@ -92,11 +150,11 @@ func (wss *WebsocketServer) unregisterFormalConn(accountID identity.AccountID, c
 	}
 }
 
-// KickAccount closes any local formal connection for accountID with connGen < newConnGen.
+// KickAccount closes any local formal connection (WS, TCP, or KCP) for accountID with connGen < newConnGen.
 func (wss *WebsocketServer) KickAccount(accountID identity.AccountID, newConnGen int64) {
 	wss.formalMu.Lock()
 	cur := wss.formalConns[accountID]
-	var toClose net.Conn
+	var toClose io.Closer
 	if cur != nil && (newConnGen <= 0 || cur.connGen < newConnGen) {
 		toClose = cur.conn
 		delete(wss.formalConns, accountID)
@@ -104,6 +162,56 @@ func (wss *WebsocketServer) KickAccount(accountID identity.AccountID, newConnGen
 	wss.formalMu.Unlock()
 	if toClose != nil {
 		_ = toClose.Close()
+	}
+}
+
+// monitorSessionLease periodically verifies session expiry, Game lease renewal, and Auth revocation.
+// Any failure immediately closes the client connection so revoked or banned accounts stop playing.
+func (wss *WebsocketServer) monitorSessionLease(ctx context.Context, verified *VerifiedSession, conn io.Closer) {
+	interval := wss.leaseCheckInterval
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !verified.ExpiresAt.IsZero() && !time.Now().Before(verified.ExpiresAt) {
+				_ = conn.Close()
+				return
+			}
+			if wss.revalidator != nil {
+				chkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				err := wss.revalidator.Revalidate(chkCtx, verified)
+				cancel()
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			if sys := wss.system(); sys != nil && verified.CharacterID > 0 {
+				accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(verified.AccountID), 10))
+				if err != nil {
+					_ = conn.Close()
+					return
+				}
+				askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				rep, err := grain.Ask[*pbi.SessionLeaseReply](askCtx, accRef, &pbi.SessionLeaseRenew{
+					AccountId:   int64(verified.AccountID),
+					CharacterId: int64(verified.CharacterID),
+					SessionId:   string(verified.SessionID),
+					ConnGen:     verified.ConnGen,
+				})
+				cancel()
+				if err != nil || rep == nil || !rep.Ok {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
 	}
 }
 
@@ -123,20 +231,121 @@ func NewWebsocketServerWithOptions(path, host, port string, opts WSOptions) *Web
 	if timeout <= 0 {
 		timeout = defaultHandshakeTimeout
 	}
+	statsInterval := opts.StatsLogInterval
+	if statsInterval <= 0 {
+		statsInterval = 30 * time.Second
+	}
 	return &WebsocketServer{
-		path:             path,
-		host:             host,
-		port:             port,
-		tlsCert:          opts.TLSCert,
-		tlsKey:           opts.TLSKey,
-		verifier:         opts.Verifier,
-		serverID:         opts.ServerID,
-		handshakeTimeout: timeout,
-		allowGuest:       opts.AllowGuest,
-		directMove:       opts.DirectMove,
-		localHandler:     opts.LocalHandler,
-		localAvatar:      opts.LocalAvatar,
-		sessions:         utils.NewRWMap[string, net.Conn](),
+		path:               path,
+		host:               host,
+		port:               port,
+		tlsCert:            opts.TLSCert,
+		tlsKey:             opts.TLSKey,
+		publicHost:         opts.PublicHost,
+		tcpPort:            opts.TCPPort,
+		kcpPort:            opts.KCPPort,
+		kcpKey:             opts.KCPKey,
+		kcpDataShards:      opts.KCPDataShards,
+		kcpParityShards:    opts.KCPParityShards,
+		verifier:           opts.Verifier,
+		revalidator:        opts.Revalidator,
+		leaseCheckInterval: opts.LeaseCheckInterval,
+		statsLogInterval:   statsInterval,
+		serverID:           opts.ServerID,
+		handshakeTimeout:   timeout,
+		allowGuest:         opts.AllowGuest,
+		directMove:         opts.DirectMove,
+		localHandler:       opts.LocalHandler,
+		localAvatar:        opts.LocalAvatar,
+		sessions:           utils.NewRWMap[string, io.Closer](),
+	}
+}
+
+// ConnectionStats returns the current active connection counts (total, ws, tcp, kcp).
+func (wss *WebsocketServer) ConnectionStats() (total, wsCount, tcpCount, kcpCount int64) {
+	wsCount = wss.wsConns.Load()
+	tcpCount = wss.tcpConns.Load()
+	kcpCount = wss.kcpConns.Load()
+	total = wsCount + tcpCount + kcpCount
+	return total, wsCount, tcpCount, kcpCount
+}
+
+func (wss *WebsocketServer) trackConn(transport string) func() {
+	var counter *atomic.Int64
+	switch transport {
+	case "tcp":
+		counter = &wss.tcpConns
+	case "kcp":
+		counter = &wss.kcpConns
+	default:
+		counter = &wss.wsConns
+	}
+	counter.Add(1)
+	metrics.Connections.Inc()
+	return func() {
+		counter.Add(-1)
+		metrics.Connections.Dec()
+	}
+}
+
+// LogConnectionStats logs the total and per-transport active connection counts.
+func (wss *WebsocketServer) LogConnectionStats(logger *slog.Logger) {
+	if logger == nil {
+		return
+	}
+	total, wsCount, tcpCount, kcpCount := wss.ConnectionStats()
+	logger.Info("gate connection stats",
+		"total", total,
+		"ws", wsCount,
+		"tcp", tcpCount,
+		"kcp", kcpCount,
+	)
+}
+
+func (wss *WebsocketServer) advertiseHostPort(bound net.Addr) string {
+	host, port, err := net.SplitHostPort(bound.String())
+	if err != nil {
+		return bound.String()
+	}
+	if wss.publicHost != "" {
+		host = wss.publicHost
+	}
+	return net.JoinHostPort(host, port)
+}
+
+// ServeTCP accepts raw TCP or TCP+TLS connections and runs the unified formal Gate protocol.
+func (wss *WebsocketServer) ServeTCP(ln net.Listener) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) && wss.system() != nil {
+				wss.Logger().Error("tcp server closed unexpectedly", "err", err)
+			}
+			return
+		}
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.SetNoDelay(true)
+			_ = tc.SetKeepAlive(true)
+			_ = tc.SetKeepAlivePeriod(30 * time.Second)
+		}
+		pkt := netframe.NewLengthPrefixedConn(conn, "tcp")
+		go wss.serveFormalConn(context.Background(), pkt)
+	}
+}
+
+// ServeKCP accepts KCP/UDP sessions, tunes low-latency turbo parameters, and runs the unified formal Gate protocol.
+func (wss *WebsocketServer) ServeKCP(ln *kcp.Listener) {
+	for {
+		sess, err := ln.AcceptKCP()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) && wss.system() != nil {
+				wss.Logger().Error("kcp server closed unexpectedly", "err", err)
+			}
+			return
+		}
+		netframe.ConfigureKCP(sess)
+		pkt := netframe.NewLengthPrefixedConn(sess, "kcp")
+		go wss.serveFormalConn(context.Background(), pkt)
 	}
 }
 
@@ -174,7 +383,21 @@ func (wss *WebsocketServer) Started() {
 	if useTLS {
 		s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
+	wsScheme := "ws"
+	if useTLS {
+		wsScheme = "wss"
+	}
+	epRecord := common.GateEndpointRecord{
+		ServerID: wss.serverID,
+		WS:       wsScheme + "://" + wss.advertiseHostPort(ln.Addr()) + wss.path,
+	}
+	if epRecord.ServerID == "" {
+		epRecord.ServerID = config.Get().GetApp()
+	}
+
+	wss.lnMu.Lock()
 	wss.server = s
+	wss.lnMu.Unlock()
 	go func() {
 		var serveErr error
 		if useTLS {
@@ -190,23 +413,94 @@ func (wss *WebsocketServer) Started() {
 			}
 		}
 	}()
+	if wss.tcpPort != "" {
+		tcpAddr := net.JoinHostPort(wss.host, wss.tcpPort)
+		tcpLn, tcpTLS, err := listenTCP(tcpAddr, wss.tlsCert, wss.tlsKey)
+		if err != nil {
+			panic(fmt.Errorf("gate tcp listen %q error: %v", tcpAddr, err))
+		}
+		wss.lnMu.Lock()
+		wss.tcpLn = tcpLn
+		wss.lnMu.Unlock()
+		go wss.ServeTCP(tcpLn)
+		tcpScheme := "tcp"
+		if tcpTLS {
+			tcpScheme = "tls"
+		}
+		epRecord.TCP = tcpScheme + "://" + wss.advertiseHostPort(tcpLn.Addr())
+		wss.Logger().Info("gate tcp server start success", "tcp.addr", tcpLn.Addr(), "tls", tcpTLS)
+	}
+	if wss.kcpPort != "" {
+		kcpAddr := net.JoinHostPort(wss.host, wss.kcpPort)
+		kcpLn, err := listenKCP(kcpAddr, wss.kcpKey, wss.kcpDataShards, wss.kcpParityShards)
+		if err != nil {
+			panic(fmt.Errorf("gate kcp listen %q error: %v", kcpAddr, err))
+		}
+		wss.lnMu.Lock()
+		wss.kcpLn = kcpLn
+		wss.lnMu.Unlock()
+		go wss.ServeKCP(kcpLn)
+		epRecord.KCP = "kcp://" + wss.advertiseHostPort(kcpLn.Addr())
+		wss.Logger().Info("gate kcp server start success", "kcp.addr", kcpLn.Addr(), "encrypted", wss.kcpKey != "", "fecData", wss.kcpDataShards, "fecParity", wss.kcpParityShards)
+	}
+	if rawEP, err := json.Marshal(epRecord); err == nil {
+		if err = wss.System().SetNodeExtData(common.GateEndpointsExtKey, string(rawEP)); err != nil {
+			panic(errors.Join(err, errors.New("gate server set endpoints ext data fail")))
+		}
+	}
+	statsCtx, statsCancel := context.WithCancel(context.Background())
+	wss.lnMu.Lock()
+	wss.statsCancel = statsCancel
+	wss.lnMu.Unlock()
+	go func() {
+		ticker := time.NewTicker(wss.statsLogInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-statsCtx.Done():
+				return
+			case <-ticker.C:
+				wss.LogConnectionStats(wss.Logger())
+			}
+		}
+	}()
 	wss.System().Subscribe(wss.Self(), &pbi.RegionBatch{})
 	wss.System().Subscribe(wss.Self(), &pbi.SessionKick{})
+	wss.System().Subscribe(wss.Self(), &pbi.DirectPush{})
 	if _, err := wss.ScheduleRepeated(time.Second, time.Second, &pbi.AreaFlush{}); err != nil {
 		panic(err)
 	}
-	wss.Logger().Info("websocket server start success", "websocket.addr", ln.Addr(), "websocket.wsPath", wss.path, "tls", useTLS, "allowGuest", wss.allowGuest)
+	wss.Logger().Info("websocket server start success", "websocket.addr", ln.Addr(), "websocket.wsPath", wss.path, "tls", useTLS, "allowGuest", wss.allowGuest, "serverId", epRecord.ServerID)
 }
 
 func (wss *WebsocketServer) PreStop() {
 	wss.System().Unsubscribe(wss.Self(), &pbi.RegionBatch{})
 	wss.System().Unsubscribe(wss.Self(), &pbi.SessionKick{})
-	if wss.server != nil {
-		_ = wss.server.Close()
-		wss.server = nil
-		for _, conn := range wss.sessions.All() {
-			_ = conn.Close()
-		}
+	wss.System().Unsubscribe(wss.Self(), &pbi.DirectPush{})
+	wss.lnMu.Lock()
+	srv := wss.server
+	wss.server = nil
+	tcpLn := wss.tcpLn
+	wss.tcpLn = nil
+	kcpLn := wss.kcpLn
+	wss.kcpLn = nil
+	statsCancel := wss.statsCancel
+	wss.statsCancel = nil
+	wss.lnMu.Unlock()
+	if statsCancel != nil {
+		statsCancel()
+	}
+	if srv != nil {
+		_ = srv.Close()
+	}
+	if tcpLn != nil {
+		_ = tcpLn.Close()
+	}
+	if kcpLn != nil {
+		_ = kcpLn.Close()
+	}
+	for _, conn := range wss.sessions.All() {
+		_ = conn.Close()
 	}
 }
 
@@ -218,6 +512,8 @@ func (wss *WebsocketServer) Receive(ctx grain.Context) {
 		wss.cache.expire(time.Now())
 	case *pbi.SessionKick:
 		wss.KickAccount(identity.AccountID(msg.AccountId), msg.NewConnGen)
+	case *pbi.DirectPush:
+		wss.DeliverDirectPush(msg)
 	default:
 
 	}
@@ -254,25 +550,41 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 	if err != nil {
 		return
 	}
-	defer conn.Close()
-	sock := &socket{Conn: conn}
+	wss.serveFormalConn(r.Context(), newWSPacketConn(conn))
+}
 
-	verified, ok := wss.authenticateFirstFrame(r.Context(), conn, sock)
+func (wss *WebsocketServer) serveFormalConn(parentCtx context.Context, pkt netframe.PacketConn) {
+	defer utils.Recover(func(e any, trace string) {
+		if wss.system() != nil {
+			wss.Logger().Error("sess closed with error", "transport", pkt.Transport(), "err", e, "trace", trace)
+		}
+	})
+	defer pkt.Close()
+	if wss.verifier == nil {
+		return
+	}
+	sock := &socket{pkt: pkt}
+
+	verified, ok := wss.authenticateFirstFrame(parentCtx, pkt, sock)
 	if !ok {
 		return
 	}
-	wss.registerFormalConn(verified.AccountID, verified.ConnGen, conn)
-	defer wss.unregisterFormalConn(verified.AccountID, conn)
-	metrics.Connections.Inc()
-	defer metrics.Connections.Dec()
+	wss.registerFormalConn(verified.AccountID, verified.ConnGen, pkt)
+	defer wss.unregisterFormalConn(verified.AccountID, pkt)
+	leaseCtx, stopLease := context.WithCancel(parentCtx)
+	defer stopLease()
+	go wss.monitorSessionLease(leaseCtx, verified, pkt)
+	releaseConn := wss.trackConn(pkt.Transport())
+	defer releaseConn()
 
 	var sess grain.ActorRef
 	if sys := wss.system(); sys != nil {
+		var err error
 		sess, err = sys.Spawn(func() grain.Actor { return &session{auth: verified, directMove: wss.directMove} }, grain.WithKindName(common.SessionKind))
 		if err != nil {
 			return
 		}
-		wss.sessions.Set(sess.ID(), conn)
+		wss.sessions.Set(sess.ID(), pkt)
 		defer func() { wss.sessions.Delete(sess.ID()); sys.Poison(sess) }()
 	}
 
@@ -289,6 +601,7 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 		if verified.CharacterID <= 0 {
 			return
 		}
+		wss.unbindCharSocket(verified.CharacterID, sock)
 		if sys := wss.system(); sys != nil {
 			if accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(verified.AccountID), 10)); err == nil {
 				accRef.Tell(&pbi.SessionDisconnect{
@@ -315,14 +628,8 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 	defer leaveOnExit()
 
 	for {
-		if conn.SetReadDeadline(time.Now().Add(30*time.Second)) != nil {
-			return
-		}
-		data, op, err := wsutil.ReadClientData(struct {
-			io.Reader
-			io.Writer
-		}{io.LimitReader(conn, 65537), sock})
-		if err != nil || op != ws.OpBinary || len(data) > 65536 {
+		data, err := pkt.ReadPacket(time.Now().Add(30*time.Second), netframe.DefaultMaxPacketBytes)
+		if err != nil {
 			return
 		}
 		req := &ret.ReqPack{}
@@ -351,7 +658,7 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 			}
 			if ack.Code == 0 && opt.Enabled {
 				uid := uint64(verified.CharacterID)
-				watch, cancel := context.WithCancel(r.Context())
+				watch, cancel := context.WithCancel(parentCtx)
 				done := make(chan struct{})
 				go func() { defer close(done); sock.watch(watch, &wss.cache, uid) }()
 				stopWatch = func() { cancel(); <-done }
@@ -360,6 +667,7 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 		}
 		if req.RpcId == int32(ret.Rpc_LeaveWorld) {
 			stopArea()
+			wss.unbindCharSocket(verified.CharacterID, sock)
 		}
 		var reply *ret.ReplyPack
 		if sess != nil {
@@ -370,7 +678,10 @@ func (wss *WebsocketServer) helpersHighLevelHandler(w http.ResponseWriter, r *ht
 				return
 			}
 		} else {
-			reply = wss.dispatchLocalFormal(r.Context(), verified, req)
+			reply = wss.dispatchLocalFormal(parentCtx, verified, req)
+		}
+		if req.RpcId == int32(ret.Rpc_SelectCharacter) && reply.Code == 0 && verified.CharacterID > 0 {
+			wss.bindCharSocket(verified.CharacterID, sock)
 		}
 		if sock.send(reply) != nil {
 			return
@@ -473,8 +784,9 @@ func (wss *WebsocketServer) handleGuestConnection(w http.ResponseWriter, r *http
 	if err != nil {
 		return
 	}
-	defer conn.Close()
-	sock := &socket{Conn: conn}
+	pkt := newWSPacketConn(conn)
+	defer pkt.Close()
+	sock := &socket{pkt: pkt}
 	var stop func()
 	defer func() {
 		if stop != nil {
@@ -486,19 +798,13 @@ func (wss *WebsocketServer) handleGuestConnection(w http.ResponseWriter, r *http
 	if err != nil {
 		return
 	}
-	metrics.Connections.Inc()
-	defer metrics.Connections.Dec()
-	wss.sessions.Set(sess.ID(), conn)
+	releaseConn := wss.trackConn("ws")
+	defer releaseConn()
+	wss.sessions.Set(sess.ID(), pkt)
 	defer func() { wss.sessions.Delete(sess.ID()); wss.System().Poison(sess) }()
 	for {
-		if conn.SetReadDeadline(time.Now().Add(30*time.Second)) != nil {
-			return
-		}
-		data, op, err := wsutil.ReadClientData(struct {
-			io.Reader
-			io.Writer
-		}{io.LimitReader(conn, 65537), sock})
-		if err != nil || op != ws.OpBinary || len(data) > 65536 {
+		data, err := pkt.ReadPacket(time.Now().Add(30*time.Second), netframe.DefaultMaxPacketBytes)
+		if err != nil {
 			return
 		}
 		req := &ret.ReqPack{}

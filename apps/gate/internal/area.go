@@ -3,11 +3,9 @@ package internal
 import (
 	"context"
 	"grain_game/apps/shared/metrics"
-	"net"
-	"sync"
+	"grain_game/apps/shared/netframe"
 	"time"
 
-	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/world"
 
@@ -48,8 +46,11 @@ func (v *areaView) diff(rows []*ret.Move_Nearby) *ret.AreaDelta {
 }
 
 type socket struct {
-	net.Conn
-	mu sync.Mutex
+	pkt netframe.PacketConn
+}
+
+func (s *socket) Close() error {
+	return s.pkt.Close()
 }
 
 func (s *socket) send(r *ret.ReplyPack) error {
@@ -57,26 +58,11 @@ func (s *socket) send(r *ret.ReplyPack) error {
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err = s.SetWriteDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		return err
-	}
-	err = wsutil.WriteServerBinary(s.Conn, data)
+	err = s.pkt.WritePacket(data, time.Now().Add(3*time.Second))
 	if err == nil {
 		metrics.Bytes.Add(float64(len(data)))
 	}
 	return err
-}
-
-// Serialize WebSocket control frames with replies and pushes.
-func (s *socket) Write(data []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.SetWriteDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		return 0, err
-	}
-	return s.Conn.Write(data)
 }
 func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 	var view areaView

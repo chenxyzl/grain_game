@@ -13,4 +13,16 @@ const (
 	SocialKind   = "social"
 	MatchKind    = "match"
 	TradeKind    = "trade"
+
+	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
+	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).
+	GateEndpointsExtKey = "gate_endpoints"
 )
+
+// GateEndpointRecord describes a single Gate node's advertised protocol endpoints in etcd.
+type GateEndpointRecord struct {
+	ServerID string `json:"serverId"`
+	WS       string `json:"ws,omitempty"`
+	TCP      string `json:"tcp,omitempty"`
+	KCP      string `json:"kcp,omitempty"`
+}

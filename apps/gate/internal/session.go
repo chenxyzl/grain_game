@@ -33,6 +33,24 @@ func isAccountRPC(id int32) bool {
 	}
 }
 
+func targetServiceKind(id int32) (kind, actorName string, ok bool) {
+	switch ret.Rpc_Id(id) {
+	case ret.Rpc_ClaimPlot, ret.Rpc_VisitEstate, ret.Rpc_GrantEstateAccess,
+		ret.Rpc_PlaceStructure, ret.Rpc_MoveStructure, ret.Rpc_DemolishStructure, ret.Rpc_ApplyBlueprint:
+		return common.EstateKind, "global", true
+	case ret.Rpc_AddFriend, ret.Rpc_RemoveFriend, ret.Rpc_SendChat,
+		ret.Rpc_CreateParty, ret.Rpc_JoinParty, ret.Rpc_LeaveParty,
+		ret.Rpc_CreateGuild, ret.Rpc_JoinGuild, ret.Rpc_ManageGuild:
+		return common.SocialKind, "global", true
+	case ret.Rpc_EnqueueMatch, ret.Rpc_CancelMatch, ret.Rpc_SettleMatch:
+		return common.MatchKind, "global", true
+	case ret.Rpc_ListAuction, ret.Rpc_CancelAuction, ret.Rpc_BuyoutAuction, ret.Rpc_DirectTrade:
+		return common.TradeKind, "global", true
+	default:
+		return "", "", false
+	}
+}
+
 func (p *session) Receive(ctx grain.Context) {
 	req, ok := ctx.Message().(*ret.ReqPack)
 	if !ok {
@@ -103,6 +121,30 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 		reply.Code = 403
 		reply.Msg = "character not selected"
 		return reply
+	}
+	if kind, name, ok := targetServiceKind(req.RpcId); ok {
+		ref, err := p.System().ClusterRef(kind, name)
+		if err != nil {
+			metrics.Failures.Inc()
+			reply.Code = 503
+			return reply
+		}
+		deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		out, err := p.AskContext[*ret.ReplyPack](deadline, ref, &pbi.ServiceRPC{
+			AccountId:   int64(p.auth.AccountID),
+			CharacterId: int64(p.auth.CharacterID),
+			SessionId:   string(p.auth.SessionID),
+			ConnGen:     p.auth.ConnGen,
+			GateId:      strconv.FormatUint(p.System().NodeID(), 10),
+			Req:         req,
+		})
+		if err != nil || out == nil {
+			metrics.Failures.Inc()
+			reply.Code = 503
+			return reply
+		}
+		return out
 	}
 	charActorName := "c:" + strconv.FormatInt(int64(p.auth.CharacterID), 10)
 	if p.directMove && req.RpcId == int32(ret.Rpc_Move) {

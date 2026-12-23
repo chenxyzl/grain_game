@@ -6,7 +6,7 @@
 
 1. 读 [AGENTS.md](../AGENTS.md)、[实施清单](roadmap.md) 和 [目标架构](server-design.md)。用户明确指定的工作优先。用户只说“继续”时，按清单优先级选择首个依赖已验收、可执行的未完成任务。
 2. 查看 git status --short、git diff --stat 和 git diff --cached --stat。可能存在大量已暂存的前序工作，保留这些改动。根目录有 .codegraph 时按 AGENTS.md 先查 CodeGraph。
-3. 用 Go 1.27 运行下面的检查，确认工作区状态。不要把 config/secret.toml、游客密钥、数据库连接串或认证票据放进日志、聊天和提交。测试优先使用独立本地库。
+3. 用 Go 1.27 运行下面的检查，确认工作区状态。所有配置键须先在 [base.toml](../config/base.toml) 声明（敏感凭据与私有拓扑保持 `""` 占位），再在 `dev.toml` / `release.toml` 覆盖非敏感差异、`secret.toml` 或环境变量注入凭据（由 `TestAllConfigFilesAreSubsetOfBaseTomlAndContainNoSecrets` 自动校验）。不要把 config/secret.toml、游客密钥、数据库连接串或认证票据放进日志、聊天和提交。测试优先使用独立本地库。
 
 ```bash
 go version
@@ -22,7 +22,7 @@ go test -race ./apps/...
 
 | 要改的行为 | 优先阅读 | 当前边界 |
 |---|---|---|
-| 接入与身份 | [Gate](../apps/gate/internal/ws.go)、[游客解析](../apps/gate/internal/session_handler.go)、[共享 ID](../apps/shared/identity/identity.go) | 游客密钥派生 UID。正式登录、顶号和会话撤销尚待实现 |
+| 接入与身份 | [Gate](../apps/gate/internal/ws.go)、[传输适配](../apps/gate/internal/transport.go)、[统一帧层](../apps/shared/netframe/frame.go)、[Auth 发现](../apps/auth/internal/directory.go) | 单 Gate 同时支持 WSS（Web）、TCP+TLS（PC）与 KCP/UDP+AES-256（移动端），注册至 etcd 并定时输出分协议连接数；Auth 默认 `etcd` 随机分发（支持 `static` SLB 模式），`/v1/servers` 隐藏地址、`/v1/tickets` 按需下发单一端点并绑定协议 |
 | 玩家数据 | [Player](../apps/game/internal/player_impl.go)、[游客](../apps/game/internal/guest.go)、[角色](../apps/game/internal/character.go) | Game 连接玩家库。player 与 character 隔离，禁止凭 UID 认领。正式角色仅有内部存储接口 |
 | 模型存储 | [模型](../apps/game/internal/player_model)、[增量写入](../apps/shared/mongo_helper/dirty.go) | 修改源模型后 make model。读取后清脏，成功保存后清脏。条件冲突重新读取，防止覆盖并发更新 |
 | 移动与同步 | [World 启动](../apps/world/cmd/main.go)、[场景](../apps/world/internal/scene)、[世界设计](world.md) | Gate → Player → Avatar → Region。变更批次发往 Gate。当前 Home 已拆除，历史性能数据需区分部署拓扑 |
@@ -32,7 +32,7 @@ go test -race ./apps/...
 
 2026-12-22 已完成 P0（A07–A14）、P1（B01–B10）、P2 开放世界家园（C01–C03）以及 P3 全部功能模块（D01–D05）的代码实现与竞态验证；剩余 **C04、C05、C06、C07 与 D06** 已交付分片/混沌/压测/告警代码与手册，当前状态为**待验证**，需要多台物理机集群与真实 Prometheus/MongoDB/Godot 环境完成现场验收：
 
-1. **宿主机 Godot 复测**：在 Windows + WSL 环境下启动带 Auth/Gate/Game/双 World 的集群，复测 `client/wire_test.gd`、正式登录/选服/选角 UI、F3 调试层与 B 键建造预览。
+1. **宿主机一键正式集群复测**：在 WSL 运行 `bash tools/formal-world.sh` 启动完整 8 类服务（Auth HTTPS + Gate WSS + Game + 双 World + Housing/Social/Match/Trade），用 Godot 4 和 Robot 复测 `client/wire_test.gd`、登录/选服/选角、邮箱（`M`）、F3 调试层、B 键建造、战斗/任务/坐骑。
 2. **多物理机演练（C04、C05）**：按[跨机演练手册](operations.md#c04-至-c07-跨物理机演练压测与热点扩缩容手册)在不同物理机部署双 World，实测跨界/断网/杀进程恢复耗时与跨机子弹/庄园故障一致性。
 3. **阶梯压测与热点扩缩容（C06、C07）**：使用 `bin/robot -ramp 100,500,2000,10000` 记录真机各档规模、P50/P95/P99、失败数及资源瓶颈，实测热点隔离迁移与回退。
 4. **发布前演练（D06）**：在集群环境用 `promtool` 与 Grafana 验证 [alerts.yml](../deploy/monitoring/alerts.yml)，执行滚动升级、`mongodump`/`mongorestore` 备份恢复并记录实测 RTO 后将 C04–C07、D06 标为已完成。

@@ -39,7 +39,9 @@ func main() {
 			panic(err)
 		}
 		system.Logger().Warn("system started successfully")
+		services.AttachSystem(system)
 		defer metrics.Start(system)()
+		defer services.StartOnlineSweeper(context.Background(), system)()
 		//wait ctrl+c
 		if err = runner.WaitStop(system); err != nil {
 			system.Logger().Error("system stopped with error", "err", err)

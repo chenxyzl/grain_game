@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -37,13 +38,18 @@ func main() {
 		system.Logger().Warn("system started successfully")
 		defer metrics.Start(system)()
 		//
-		port := os.Getenv("GRAIN_GATE_PORT")
+		gateCfg := config.GateConfig()
+		host := gateCfg.Host
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		port := gateCfg.Port
 		if port == "" {
 			port = "8080"
 		}
-		opts := buildWSOptions()
+		opts := buildWSOptions(gateCfg)
 		_, err = system.Spawn(func() grain.Actor {
-			return internal.NewWebsocketServerWithOptions(config.Get().GetGate().GetWsPath(), "127.0.0.1", port, opts)
+			return internal.NewWebsocketServerWithOptions(config.Get().GetGate().GetWsPath(), host, port, opts)
 		}, grain.WithKindName(common.WsServerKind))
 		if err != nil {
 			system.Logger().Error("failed to spawn websocket server", "err", err)
@@ -60,53 +66,72 @@ func main() {
 	})
 }
 
-func buildWSOptions() internal.WSOptions {
-	serverID := os.Getenv("GRAIN_GATE_SERVER_ID")
+func buildWSOptions(gateCfg config.GateSettings) internal.WSOptions {
+	serverID := gateCfg.ServerID
 	if serverID == "" {
 		serverID = config.Get().GetApp()
 	}
-	opts := internal.WSOptions{
-		TLSCert:    os.Getenv("GRAIN_GATE_TLS_CERT"),
-		TLSKey:     os.Getenv("GRAIN_GATE_TLS_KEY"),
-		ServerID:   serverID,
-		DirectMove: true,
+	directMove := true
+	if gateCfg.DirectMove != nil {
+		directMove = *gateCfg.DirectMove
 	}
-	if raw, ok := os.LookupEnv("GRAIN_GATE_DIRECT_MOVE"); ok {
-		if b, err := strconv.ParseBool(raw); err == nil {
-			opts.DirectMove = b
+	opts := internal.WSOptions{
+		TLSCert:    gateCfg.TLSCert,
+		TLSKey:     gateCfg.TLSKey,
+		PublicHost: gateCfg.PublicHost,
+		TCPPort:    gateCfg.TCPPort,
+		KCPPort:    gateCfg.KCPPort,
+		KCPKey:     gateCfg.KCPKey,
+		ServerID:   serverID,
+		DirectMove: directMove,
+	}
+	if gateCfg.KCPFEC != "" {
+		if dStr, pStr, ok := strings.Cut(gateCfg.KCPFEC, ","); ok {
+			if d, err1 := strconv.Atoi(strings.TrimSpace(dStr)); err1 == nil && d >= 0 {
+				if p, err2 := strconv.Atoi(strings.TrimSpace(pStr)); err2 == nil && p >= 0 {
+					opts.KCPDataShards = d
+					opts.KCPParityShards = p
+				}
+			}
 		}
 	}
-	if raw := os.Getenv("GRAIN_GATE_HANDSHAKE_TIMEOUT"); raw != "" {
-		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+	if gateCfg.HandshakeTimeout != "" {
+		if d, err := time.ParseDuration(gateCfg.HandshakeTimeout); err == nil && d > 0 {
 			opts.HandshakeTimeout = d
 		}
 	}
-	if authURL := os.Getenv("GRAIN_AUTH_URL"); authURL != "" {
+	if gateCfg.LeaseInterval != "" {
+		if d, err := time.ParseDuration(gateCfg.LeaseInterval); err == nil && d > 0 {
+			opts.LeaseCheckInterval = d
+		}
+	}
+	if gateCfg.StatsInterval != "" {
+		if d, err := time.ParseDuration(gateCfg.StatsInterval); err == nil && d > 0 {
+			opts.StatsLogInterval = d
+		}
+	}
+	if gateCfg.AllowGuest != nil {
+		opts.AllowGuest = *gateCfg.AllowGuest
+	}
+	if gateCfg.AuthURL != "" {
 		authCfg := config.Auth()
 		var clientOpts []authclient.Option
 		clientOpts = append(clientOpts, authclient.WithInternalToken(authCfg.InternalToken))
-		if caPath := os.Getenv("GRAIN_AUTH_CA_CERT"); caPath != "" {
-			caOpt, err := authclient.WithCACertFile(caPath)
+		if gateCfg.AuthCACert != "" {
+			caOpt, err := authclient.WithCACertFile(gateCfg.AuthCACert)
 			if err != nil {
 				panic(err)
 			}
 			clientOpts = append(clientOpts, caOpt)
 		}
-		client, err := authclient.New(authURL, clientOpts...)
+		client, err := authclient.New(gateCfg.AuthURL, clientOpts...)
 		if err != nil {
 			panic(err)
 		}
 		opts.Verifier = client
-		opts.AllowGuest = false
-	} else {
-		opts.AllowGuest = true
-	}
-	if cfgAllow := config.GateAllowGuest(); cfgAllow != nil {
-		opts.AllowGuest = *cfgAllow
-	}
-	if raw, ok := os.LookupEnv("GRAIN_GATE_ALLOW_GUEST"); ok {
-		if b, err := strconv.ParseBool(raw); err == nil {
-			opts.AllowGuest = b
+		// Enabling formal Auth disables guest access unless explicitly overridden by GRAIN_GATE_ALLOW_GUEST.
+		if _, explicit := os.LookupEnv("GRAIN_GATE_ALLOW_GUEST"); !explicit {
+			opts.AllowGuest = false
 		}
 	}
 	return opts

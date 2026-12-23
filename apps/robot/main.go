@@ -9,15 +9,19 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/netframe"
 	"grain_game/proto/gen/ret"
 	"log"
-	"net"
 	"os"
 	"time"
 )
 
 func main() {
-	endpoint := flag.String("url", "ws://127.0.0.1:8080/ws", "Gate websocket URL")
+	endpoint := flag.String("url", "", "Gate websocket URL (default ws://127.0.0.1:8080/ws in guest mode, or auto from Auth)")
+	transport := flag.String("transport", "ws", "formal Gate transport: ws | tcp | kcp")
+	tcpAddr := flag.String("tcp-addr", "", "optional Gate TCP/TLS address override (e.g. tls://127.0.0.1:8445)")
+	kcpAddr := flag.String("kcp-addr", "", "optional Gate KCP/UDP address override (e.g. 127.0.0.1:8446)")
+	kcpKey := flag.String("kcp-key", "", "optional Gate KCP AES-256 pre-shared key (fallback: GRAIN_GATE_KCP_KEY)")
 	authURL := flag.String("auth", "", "Auth HTTPS base URL for formal login/ticket flow")
 	authCA := flag.String("auth-ca", "", "optional CA PEM file for Auth/Gate TLS")
 	insecureTLS := flag.Bool("insecure-tls", false, "skip TLS verification for local self-signed certs")
@@ -33,20 +37,26 @@ func main() {
 	ramp := flag.String("ramp", "", "comma-separated staged player counts (e.g. 16,64,256,1000)")
 	flag.Parse()
 
+	guestURL := *endpoint
+	if guestURL == "" {
+		guestURL = "ws://127.0.0.1:8080/ws"
+	}
+
 	if *ramp != "" {
 		stages, err := ParseRampStages(*ramp)
 		if err != nil {
 			log.Fatal(err)
 		}
 		for _, n := range stages {
-			fmt.Printf("=== load stage players=%d steps=%d ===\n", n, *steps)
+			fmt.Printf("=== load stage players=%d steps=%d transport=%s ===\n", n, *steps, *transport)
 			if *authURL != "" {
 				gameplayFormal(formalOptions{
 					AuthURL: *authURL, CACert: *authCA, InsecureTLS: *insecureTLS,
-					ServerID: *serverID, GateURL: *endpoint,
+					ServerID: *serverID, Transport: *transport, GateURL: *endpoint,
+					TCPAddr: *tcpAddr, KCPAddr: *kcpAddr, KCPKey: *kcpKey,
 				}, n, *steps)
 			} else {
-				gameplay(*endpoint, n, *steps)
+				gameplay(guestURL, n, *steps)
 			}
 		}
 		return
@@ -58,7 +68,11 @@ func main() {
 			CACert:      *authCA,
 			InsecureTLS: *insecureTLS,
 			ServerID:    *serverID,
+			Transport:   *transport,
 			GateURL:     *endpoint,
+			TCPAddr:     *tcpAddr,
+			KCPAddr:     *kcpAddr,
+			KCPKey:      *kcpKey,
 			Username:    *username,
 			Password:    *password,
 			CharName:    *charName,
@@ -71,11 +85,11 @@ func main() {
 		return
 	}
 	if *players != 0 {
-		gameplay(*endpoint, *players, *steps)
+		gameplay(guestURL, *players, *steps)
 		return
 	}
 	if *connections != 0 {
-		heartbeatLoad(*endpoint, *connections)
+		heartbeatLoad(guestURL, *connections)
 		return
 	}
 	key := make([]byte, 32)
@@ -89,7 +103,7 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, _, _, err := ws.Dial(ctx, *endpoint+"?token="+hex.EncodeToString(key))
+	conn, _, _, err := ws.Dial(ctx, guestURL+"?token="+hex.EncodeToString(key))
 	if err != nil {
 		log.Fatal("gate connection failed")
 	}
@@ -123,7 +137,7 @@ func main() {
 	}
 	if *watch {
 		call(ret.Rpc_WatchArea, new(ret.WatchArea_Reply), &ret.WatchArea_Request{Enabled: true})
-		verifyPatrol(conn)
+		verifyPatrol(&wsClientPacketConn{conn: conn})
 		return
 	}
 	if *cross {
@@ -211,13 +225,13 @@ func runFormal(opt formalOptions, cross, watch bool) {
 	if err := fc.call(ret.Rpc_GetUserInfo, info); err != nil {
 		log.Fatalf("get user info failed: %v", err)
 	}
-	fmt.Printf("account=%d char=%d name=%s\n", fc.auth.AccountId, info.Base.Uid, info.Base.Name)
+	fmt.Printf("transport=%s account=%d char=%d name=%s\n", fc.conn.Transport(), fc.auth.AccountId, info.Base.Uid, info.Base.Name)
 }
 
-func verifyPatrol(conn net.Conn) {
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+func verifyPatrol(pkt netframe.PacketConn) {
+	deadline := time.Now().Add(10 * time.Second)
 	for seq := uint64(1); ; seq++ {
-		data, _, err := wsutil.ReadServerData(conn)
+		data, err := pkt.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
 		r := new(ret.ReplyPack)
 		d := new(ret.AreaDelta)
 		if err != nil || proto.Unmarshal(data, r) != nil || r.Sn != 0 || r.RpcId != int32(ret.Rpc_AreaDelta) || proto.Unmarshal(r.Data, d) != nil || d.Sequence != seq || d.Initial != (seq == 1) {

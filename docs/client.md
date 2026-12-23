@@ -6,6 +6,14 @@
 
 启动时传入 `--formal` 或 `--auth=https://127.0.0.1:8443` 会显示登录/选服/选角覆盖层，所有 HTTP 与协议错误（如凭据错误、限流、封禁、创角冲突或服务不可用）均在红色提示栏展示，密码框开启 `secret = true` 且不会写入 URL。按 `ESC` 可发送 `LeaveWorld (10013)` 返回选角界面。自动联调可附加 `--user=... --pass=... --server=... --char=... --insecure-tls`（仅限本地自签证书）。
 
+### PC 端 TCP+TLS 与 Web 端 WSS 传输切换
+
+`client/network.gd` 支持按需请求传输协议，并配合 Auth 的最小暴露面票据机制：
+- `GET /v1/servers` 仅拉取区服状态与支持的协议标签（不含网关地址）；选服请求 `POST /v1/tickets` 时提交客户端期望的 `transport`（`ws` 或 `tcp`），仅获取 Auth 分配的单一 `endpoint` 并按返回的 `transport` 建连（若服务端降级为 `ws` 会自动跟随）。
+- **WSS（默认 / Web 导出强制）**：使用 `WebSocketPeer` 连接 Auth 分配的 WSS `endpoint`。
+- **TCP+TLS（PC 桌面端可选）**：传入 `--transport=tcp`（可选 `--tcp=tls://127.0.0.1:8445` 覆盖），使用 Godot 4 原生 `StreamPeerTCP` + `StreamPeerTLS`（关闭 Nagle）并按 4 字节大端长度前缀 + Protobuf 与 Gate 通信，上层 RPC、心跳、AOI 与推送逻辑完全一致。
+- 移动端原生客户端可请求 `transport: "kcp"` 获取 KCP/UDP 端点并采用相同 4 字节大端长度帧 + `kcp-go` 极速参数对接。
+
 ![两个远端玩家和一个 NPC 的真实联机截图](images/frontier.png)
 
 ## 启动
@@ -40,6 +48,8 @@ bash tools/small-world.sh
 | 按住右键拖动、滚轮 | 环绕相机、缩放 |
 | F | 开关 10 米 AOI 圈，脚下小圈为 40 cm 半径 |
 | F3 | 开关调试层，显示地块归属、东/西区、节点、实体构成、非战斗/战斗区容量与 80% 恢复阈值、热点/限入原因和最近 6 条迁移事件 |
+| M | 开关正式版邮箱面板（支持未读/附件红点、读取详情、单封领取、一键全领、安全删除与清理已读） |
+| Space / Q / G / B | 攻击目标 NPC（Slash）、接取任务、上下坐骑、开关建造预览并认领默认地块 |
 | 从出生点朝西移动 | 跨金色边界，Region X 变成 -1，Node 切换，Epoch 增长 |
 | 跨南北边界 | Region Y 变化，同一侧可继续由相同节点执行 |
 | 再开一个窗口 | 附近出现紫色角色，头顶仅显示 ID 末三位，橙色为 NPC |

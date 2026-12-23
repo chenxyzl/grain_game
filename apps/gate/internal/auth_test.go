@@ -32,6 +32,7 @@ type stubTicket struct {
 	accountID identity.AccountID
 	sessionID identity.SessionID
 	serverID  string
+	transport string
 	expiresAt time.Time
 }
 
@@ -45,7 +46,7 @@ func (s *stubTicketVerifier) add(ticket string, st stubTicket) {
 	s.tickets[ticket] = st
 }
 
-func (s *stubTicketVerifier) ConsumeTicket(_ context.Context, ticket, serverID string) (*authclient.ConsumedTicket, error) {
+func (s *stubTicketVerifier) ConsumeTicket(_ context.Context, ticket, serverID, transport string) (*authclient.ConsumedTicket, error) {
 	if s.unavailable.Load() {
 		return nil, authclient.ErrUnavailable
 	}
@@ -60,6 +61,9 @@ func (s *stubTicketVerifier) ConsumeTicket(_ context.Context, ticket, serverID s
 		return nil, authclient.ErrUnauthorized
 	}
 	if st.serverID != serverID {
+		return nil, authclient.ErrForbidden
+	}
+	if st.transport != "" && transport != "" && st.transport != transport {
 		return nil, authclient.ErrForbidden
 	}
 	s.nextGen++
@@ -428,5 +432,96 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 	}
 	if !delta.Initial || delta.Sequence != 1 || len(delta.Entered) != 1 || delta.Entered[0].Id != 8888 {
 		t.Fatalf("expected full initial AOI snapshot with peer 8888, got %+v", &delta)
+	}
+}
+
+type stubRevoker struct {
+	revoked atomic.Bool
+}
+
+func (r *stubRevoker) Revalidate(_ context.Context, _ *VerifiedSession) error {
+	if r.revoked.Load() {
+		return authclient.ErrUnauthorized
+	}
+	return nil
+}
+
+func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) {
+	verifier := newStubTicketVerifier()
+	revoker := &stubRevoker{}
+	_, wssURL := startWSSGate(t, WSOptions{
+		Verifier:           verifier,
+		Revalidator:        revoker,
+		LeaseCheckInterval: 40 * time.Millisecond,
+		ServerID:           "s1",
+		AllowGuest:         false,
+	})
+	verifier.add("t-rev", stubTicket{
+		accountID: 999,
+		sessionID: "sess_999",
+		serverID:  "s1",
+		expiresAt: time.Now().Add(time.Minute),
+	})
+	conn := dialWSS(t, wssURL)
+	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-rev"}); rep.Code != 0 {
+		t.Fatalf("handshake failed: %d", rep.Code)
+	}
+	// Session is healthy initially
+	if hb := sendRPC(t, conn, 2, ret.Rpc_Heartbeat, nil); hb.Code != 0 {
+		t.Fatalf("heartbeat failed: %d", hb.Code)
+	}
+	// Revoke session -> Gate lease monitor closes connection promptly!
+	revoker.revoked.Store(true)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	if _, _, err := wsutil.ReadServerData(conn); err == nil {
+		t.Fatal("expected Gate to close connection after session revocation")
+	}
+}
+
+func TestGateDirectPushDeliversNewMailAndChatInstantly(t *testing.T) {
+	verifier := newStubTicketVerifier()
+	local := &stubLocalAccount{}
+	gate := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{
+		Verifier:     verifier,
+		ServerID:     "s1",
+		AllowGuest:   false,
+		LocalHandler: local,
+	})
+	srv := httptest.NewUnstartedServer(gate.Handler())
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	defer srv.Close()
+	wssURL := "wss://" + srv.Listener.Addr().String() + "/ws"
+
+	verifier.add("t-push", stubTicket{accountID: 777, sessionID: "sess_push", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
+	conn := dialWSS(t, wssURL)
+	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-push"}); rep.Code != 0 {
+		t.Fatalf("handshake failed: %d", rep.Code)
+	}
+	if rep := sendRPC(t, conn, 2, ret.Rpc_SelectCharacter, &ret.SelectCharacter_Request{CharacterId: 9001}); rep.Code != 0 {
+		t.Fatalf("select failed: %d", rep.Code)
+	}
+
+	// Push NewMailNotify (10003) directly to character 9001 over WSS!
+	mailPayload, _ := proto.Marshal(&ret.NewMailNotify{
+		Header:         &ret.MailHeader{MailId: 42, Title: "Auction Sold", Gold: 500, HasAttachments: true},
+		UnreadCount:    1,
+		UnclaimedCount: 1,
+	})
+	if !gate.DeliverDirectPush(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailPayload}) {
+		t.Fatal("DeliverDirectPush returned false for active character 9001")
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	raw, _, err := wsutil.ReadServerData(conn)
+	if err != nil {
+		t.Fatalf("failed reading NewMail push: %v", err)
+	}
+	var push ret.ReplyPack
+	var notify ret.NewMailNotify
+	if proto.Unmarshal(raw, &push) != nil || push.Sn != 0 || push.RpcId != int32(ret.Rpc_NewMail) || proto.Unmarshal(push.Data, &notify) != nil {
+		t.Fatalf("invalid NewMail push packet: %+v", &push)
+	}
+	if notify.Header.MailId != 42 || notify.Header.Gold != 500 || notify.UnreadCount != 1 {
+		t.Fatalf("unexpected NewMailNotify content: %+v", &notify)
 	}
 }

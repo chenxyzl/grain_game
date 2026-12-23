@@ -3,24 +3,21 @@ package internal
 import (
 	"context"
 	"errors"
-	"io"
-	"net"
 	"time"
 
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/netframe"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
 const defaultHandshakeTimeout = 5 * time.Second
 
-// TicketVerifier consumes one-time admission tickets against Auth.
+// TicketVerifier consumes one-time admission tickets against Auth, binding serverID and transport.
 type TicketVerifier interface {
-	ConsumeTicket(ctx context.Context, ticket, serverID string) (*authclient.ConsumedTicket, error)
+	ConsumeTicket(ctx context.Context, ticket, serverID, transport string) (*authclient.ConsumedTicket, error)
 }
 
 // LocalAccountHandler optionally handles AccountRPC/CharacterRPC in standalone unit tests without Grain.
@@ -34,17 +31,32 @@ type LocalAvatarHandler interface {
 	HandleDirectMove(ctx context.Context, move *pbi.SceneMove) (*ret.Move_Reply, error)
 }
 
-// WSOptions configures WSS transport and formal first-frame ticket authentication on Gate.
+// SessionRevalidator periodically checks whether a verified login session is still active
+// (not revoked, banned, or lease-expired).
+type SessionRevalidator interface {
+	Revalidate(ctx context.Context, s *VerifiedSession) error
+}
+
+// WSOptions configures multi-transport listeners (WSS, TCP+TLS, KCP/UDP) and formal first-frame ticket auth on Gate.
 type WSOptions struct {
-	TLSCert          string
-	TLSKey           string
-	Verifier         TicketVerifier
-	ServerID         string
-	HandshakeTimeout time.Duration
-	AllowGuest       bool
-	DirectMove       bool
-	LocalHandler     LocalAccountHandler
-	LocalAvatar      LocalAvatarHandler
+	TLSCert            string
+	TLSKey             string
+	PublicHost         string
+	TCPPort            string
+	KCPPort            string
+	KCPKey             string
+	KCPDataShards      int
+	KCPParityShards    int
+	Verifier           TicketVerifier
+	Revalidator        SessionRevalidator
+	LeaseCheckInterval time.Duration
+	StatsLogInterval   time.Duration
+	ServerID           string
+	HandshakeTimeout   time.Duration
+	AllowGuest         bool
+	DirectMove         bool
+	LocalHandler       LocalAccountHandler
+	LocalAvatar        LocalAvatarHandler
 }
 
 // VerifiedSession holds server-verified identity bound to an authenticated Gate connection.
@@ -57,41 +69,43 @@ type VerifiedSession struct {
 	ExpiresAt   time.Time
 }
 
-func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, conn net.Conn, sock *socket) (*VerifiedSession, bool) {
+func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, pkt netframe.PacketConn, sock *socket) (*VerifiedSession, bool) {
 	timeout := wss.handshakeTimeout
 	if timeout <= 0 {
 		timeout = defaultHandshakeTimeout
 	}
 	deadline := time.Now().Add(timeout)
-	if conn.SetReadDeadline(deadline) != nil {
-		return nil, false
-	}
-	data, op, err := wsutil.ReadClientData(struct {
-		io.Reader
-		io.Writer
-	}{io.LimitReader(conn, 65537), sock})
-	if err != nil || op != ws.OpBinary || len(data) > 65536 {
+	data, err := pkt.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
+	if err != nil {
 		return nil, false
 	}
 	req := &ret.ReqPack{}
 	if proto.Unmarshal(data, req) != nil {
 		return nil, false
 	}
+	reject := func(code int32, msg string) {
+		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: code, Msg: msg})
+		// KCP flushes userspace ARQ packets on a 10ms timer; give the final rejection reply
+		// time to reach UDP before the caller immediately closes the session.
+		if pkt.Transport() == "kcp" {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
 	if req.RpcId != int32(ret.Rpc_AuthHandshake) {
-		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: 401, Msg: "authentication required"})
+		reject(401, "authentication required")
 		return nil, false
 	}
 	var body ret.AuthHandshake_Request
 	if proto.Unmarshal(req.Data, &body) != nil || body.Ticket == "" {
-		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: 400, Msg: "ticket required"})
+		reject(400, "ticket required")
 		return nil, false
 	}
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
-	consumed, err := wss.verifier.ConsumeTicket(ctx, body.Ticket, wss.serverID)
+	consumed, err := wss.verifier.ConsumeTicket(ctx, body.Ticket, wss.serverID, pkt.Transport())
 	if err != nil {
 		code, msg := mapAuthError(err)
-		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: code, Msg: msg})
+		reject(code, msg)
 		return nil, false
 	}
 	replyBody, err := proto.Marshal(&ret.AuthHandshake_Reply{
@@ -101,7 +115,7 @@ func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, conn 
 		ExpiresAtUnix: consumed.ExpiresAt.Unix(),
 	})
 	if err != nil {
-		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: 500, Msg: "encode error"})
+		reject(500, "encode error")
 		return nil, false
 	}
 	if sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: 0, Data: replyBody}) != nil {

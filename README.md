@@ -1,6 +1,6 @@
 # grain_game
 
-基于 Go 1.27 和 Grain v1.3.1 的多人开放世界服务端示例。Auth 提供 HTTPS 账号认证与一次性入服票据，Gate 处理 WSS 连接、首帧认证与视野订阅，Game 承载角色、背包、任务、成长与赛季榜，World 承载 Avatar、NPC、战斗、子弹与分区，Housing 承载开放世界地块与跨区庄园，另含 Social、Match、Trade 领域服务及 Godot 4 3D 客户端。默认开发配置仍保留游客快速体验，正式配置（`config/release.toml`）已关闭游客入口。
+基于 Go 1.27 和 Grain v1.3.1 的多人开放世界服务端示例。Auth 提供 HTTPS 账号认证、一次性入服票据与多协议端点下发，Gate 通过统一帧协议同时承载 WebSocket/WSS（Web）、TCP+TLS（PC）与 KCP/UDP+AES-256（移动端）接入、首帧认证与视野订阅，Game 承载角色、邮件、背包、任务、成长与赛季榜，World 承载 Avatar、NPC、战斗、子弹与分区，Housing 承载开放世界地块与跨区庄园，另含 Social、Match、Trade 领域服务及 Godot 4 3D 客户端。默认开发配置仍保留游客快速体验，正式配置（`config/release.toml`）已关闭游客入口。
 
 ## 运行 3D 小世界
 

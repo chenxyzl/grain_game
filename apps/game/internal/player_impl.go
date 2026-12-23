@@ -16,15 +16,27 @@ import (
 func (s *Services) NewPlayer() grain.Actor {
 	p := NewPlayer()
 	var syncer *AttrSyncer
+	var cache *CharacterCache
 	getSyncer := func(uid uint64) *AttrSyncer {
 		if syncer == nil {
 			syncer = NewAttrSyncer(uid, DefaultAttrProfile())
 		}
 		return syncer
 	}
+	p.onFlush = func(force bool) {
+		if cache == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = cache.FlushIfDue(ctx, time.Now().UTC(), force)
+	}
 	p.HandleAsk(func(_ grain.Context, pull *pbi.AttrPullRequest) (*pbi.AttrSnapshot, error) {
 		if pull == nil || pull.Uid == 0 {
 			return nil, nil
+		}
+		if s.gameplay != nil {
+			return s.gameplay.Runtime(identity.CharacterID(pull.Uid), "").Syncer.Snapshot(), nil
 		}
 		return getSyncer(pull.Uid).Snapshot(), nil
 	})
@@ -51,7 +63,10 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		c, err := s.charStore.FindOwned(reqCtx, identity.AccountID(env.AccountId), charID, "")
+		if cache == nil {
+			cache = NewCharacterCache(s.charStore, identity.AccountID(env.AccountId), charID, 5*time.Second)
+		}
+		c, err := cache.Load(reqCtx)
 		if err != nil {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character not found or forbidden"}, nil
 		}
@@ -65,32 +80,47 @@ func (s *Services) NewPlayer() grain.Actor {
 			if rep.Code == 0 && len(rep.Data) > 0 {
 				var mv ret.Move_Reply
 				if proto.Unmarshal(rep.Data, &mv) == nil && !mv.Blocked && !mv.EntryDenied {
-					saveCtx, saveCancel := context.WithTimeout(context.Background(), 2*time.Second)
-					_, _ = PersistCharacterLocation(saveCtx, s.charStore, identity.AccountID(env.AccountId), charID, c.GetSaveVersion(), c.GetMapId(), c.GetSceneId(), mv.X, mv.Y)
-					saveCancel()
+					cache.MarkLocationDirty(c.GetMapId(), c.GetSceneId(), mv.X, mv.Y)
 				}
 			}
 			return rep, nil
 		}
-		return s.dispatchFormal(c, env.Req), nil
+		pushAttr := func(pushCtx context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
+			ref, refErr := p.System().ClusterRef(common.AvatarKind, p.Self().Name())
+			if refErr != nil {
+				return nil, refErr
+			}
+			return p.AskContext[*pbi.AttrSyncReply](pushCtx, ref, snap)
+		}
+		return s.dispatchFormal(reqCtx, c, env.Req, pushAttr), nil
 	})
 	return p
 }
 
-func (s *Services) dispatchFormal(c interface {
+func (s *Services) dispatchFormal(ctx context.Context, c interface {
 	GetId() int64
 	GetName() string
-}, r *ret.ReqPack) *ret.ReplyPack {
+	GetServerId() string
+}, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
-	if len(r.Data) != 0 {
-		reply.Code = 400
-		return reply
-	}
-	var out proto.Message
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetUserInfo:
-		out = &ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uint64(c.GetId()), Name: c.GetName()}}
+		if len(r.Data) != 0 {
+			reply.Code = 400
+			return reply
+		}
+		raw, err := proto.Marshal(&ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uint64(c.GetId()), Name: c.GetName()}})
+		if err != nil {
+			reply.Code = 500
+			return reply
+		}
+		reply.Data = raw
+		return reply
 	case ret.Rpc_GetRank:
+		if len(r.Data) != 0 {
+			reply.Code = 400
+			return reply
+		}
 		if s.board == nil {
 			reply.Code = 503
 			return reply
@@ -104,18 +134,20 @@ func (s *Services) dispatchFormal(c interface {
 		for _, row := range rows {
 			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.Uid, Days: row.Score, Position: row.Rank})
 		}
-		out = list
+		raw, err := proto.Marshal(list)
+		if err != nil {
+			reply.Code = 500
+			return reply
+		}
+		reply.Data = raw
+		return reply
 	default:
+		if s.gameplay != nil {
+			return s.gameplay.HandleRPC(ctx, identity.CharacterID(c.GetId()), c.GetName(), c.GetServerId(), r, pushAttr)
+		}
 		reply.Code = 404
 		return reply
 	}
-	raw, err := proto.Marshal(out)
-	if err != nil {
-		reply.Code = 500
-		return reply
-	}
-	reply.Data = raw
-	return reply
 }
 
 func (s *Services) dispatch(uid uint64, r *ret.ReqPack) *ret.ReplyPack {

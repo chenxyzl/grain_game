@@ -248,3 +248,32 @@ func (m *OnlineSessionManager) State(accountID identity.AccountID) *AccountOnlin
 	}
 	return &cp
 }
+
+// StartSweeper launches a background goroutine that periodically releases expired
+// reconnect grace windows and expired session leases until ctx is canceled.
+func (m *OnlineSessionManager) StartSweeper(ctx context.Context, interval time.Duration, spawner WorldSpawner) func() {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	sweepCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sweepCtx.Done():
+				return
+			case <-ticker.C:
+				reqCtx, reqCancel := context.WithTimeout(sweepCtx, 4*time.Second)
+				m.SweepExpired(reqCtx, spawner)
+				reqCancel()
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}

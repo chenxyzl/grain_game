@@ -18,6 +18,7 @@ import (
 	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
+	"grain_game/apps/shared/netframe"
 	"grain_game/proto/gen/ret"
 )
 
@@ -26,7 +27,11 @@ type formalOptions struct {
 	CACert      string
 	InsecureTLS bool
 	ServerID    string
+	Transport   string // "ws" (default) | "tcp" | "kcp"
 	GateURL     string
+	TCPAddr     string
+	KCPAddr     string
+	KCPKey      string
 	Username    string
 	Password    string
 	CharName    string
@@ -34,13 +39,40 @@ type formalOptions struct {
 }
 
 type formalClient struct {
-	conn      net.Conn
+	conn      netframe.PacketConn
 	sn        uint64
 	seq       uint64
 	auth      *ret.AuthHandshake_Reply
 	character *ret.CharacterSummary
 	spawn     *ret.Move_Reply
 }
+
+type wsClientPacketConn struct {
+	conn net.Conn
+}
+
+func (w *wsClientPacketConn) ReadPacket(deadline time.Time, _ int) ([]byte, error) {
+	if !deadline.IsZero() {
+		if err := w.conn.SetReadDeadline(deadline); err != nil {
+			return nil, err
+		}
+	}
+	data, _, err := wsutil.ReadServerData(w.conn)
+	return data, err
+}
+
+func (w *wsClientPacketConn) WritePacket(payload []byte, deadline time.Time) error {
+	if !deadline.IsZero() {
+		if err := w.conn.SetWriteDeadline(deadline); err != nil {
+			return err
+		}
+	}
+	return wsutil.WriteClientBinary(w.conn, payload)
+}
+
+func (w *wsClientPacketConn) RemoteAddr() net.Addr { return w.conn.RemoteAddr() }
+func (w *wsClientPacketConn) Transport() string    { return "ws" }
+func (w *wsClientPacketConn) Close() error         { return w.conn.Close() }
 
 func randomHex(n int) string {
 	b := make([]byte, n)
@@ -115,41 +147,90 @@ func connectFormal(ctx context.Context, opt formalOptions) (*formalClient, error
 		return nil, fmt.Errorf("login: %w", err)
 	}
 	serverID := opt.ServerID
-	gateURL := opt.GateURL
 	if serverID == "" {
 		servers, err := ac.ListServers(ctx)
 		if err == nil && len(servers) > 0 {
 			serverID = servers[0].ServerID
-			if gateURL == "" {
-				gateURL = servers[0].GateURL
-			}
 		} else {
 			serverID = "grain_game_dev"
 		}
 	}
-	tk, err := ac.IssueTicket(ctx, login.SessionToken, serverID)
+	requestedTransport := strings.ToLower(strings.TrimSpace(opt.Transport))
+	if requestedTransport == "" {
+		requestedTransport = "ws"
+	}
+	tk, err := ac.IssueTicket(ctx, login.SessionToken, serverID, requestedTransport)
 	if err != nil {
 		return nil, fmt.Errorf("issue ticket: %w", err)
 	}
-	if gateURL == "" {
-		gateURL = tk.GateURL
+	transport := strings.ToLower(strings.TrimSpace(tk.Transport))
+	if transport == "" {
+		transport = requestedTransport
 	}
-	if gateURL == "" {
-		return nil, errors.New("gate URL required (either from Auth server list or -url)")
-	}
-	// Never attach credentials or tickets to URL query parameters.
-	gateURL = strings.SplitN(gateURL, "?", 2)[0]
 
-	dialer := ws.Dialer{TLSConfig: tlsCfg, Timeout: 10 * time.Second}
-	conn, _, _, err := dialer.Dial(ctx, gateURL)
-	if err != nil {
-		return nil, fmt.Errorf("dial gate %s: %w", gateURL, err)
+	var pktConn netframe.PacketConn
+	switch transport {
+	case "ws", "wss":
+		gateURL := opt.GateURL
+		if gateURL == "" {
+			gateURL = tk.Endpoint
+		}
+		if gateURL == "" {
+			return nil, errors.New("gate URL required (either from Auth ticket or -url)")
+		}
+		// Never attach credentials or tickets to URL query parameters.
+		gateURL = strings.SplitN(gateURL, "?", 2)[0]
+		dialer := ws.Dialer{TLSConfig: tlsCfg, Timeout: 10 * time.Second}
+		rawConn, _, _, err := dialer.Dial(ctx, gateURL)
+		if err != nil {
+			return nil, fmt.Errorf("dial gate ws %s: %w", gateURL, err)
+		}
+		pktConn = &wsClientPacketConn{conn: rawConn}
+	case "tcp", "tls":
+		tcpAddr := opt.TCPAddr
+		if tcpAddr == "" {
+			tcpAddr = tk.Endpoint
+		}
+		if tcpAddr == "" {
+			return nil, errors.New("gate TCP address required (either from Auth ticket or -tcp-addr)")
+		}
+		dialTLS := tlsCfg
+		addr := tcpAddr
+		if strings.HasPrefix(addr, "tcp://") {
+			addr = strings.TrimPrefix(addr, "tcp://")
+			dialTLS = nil
+		} else {
+			addr = strings.TrimPrefix(addr, "tls://")
+		}
+		pktConn, err = netframe.DialTCP(ctx, addr, dialTLS)
+		if err != nil {
+			return nil, fmt.Errorf("dial gate tcp %s: %w", tcpAddr, err)
+		}
+	case "kcp":
+		kcpAddr := opt.KCPAddr
+		if kcpAddr == "" {
+			kcpAddr = tk.Endpoint
+		}
+		if kcpAddr == "" {
+			return nil, errors.New("gate KCP address required (either from Auth ticket or -kcp-addr)")
+		}
+		addr := strings.TrimPrefix(kcpAddr, "kcp://")
+		kcpKey := opt.KCPKey
+		if kcpKey == "" {
+			kcpKey = os.Getenv("GRAIN_GATE_KCP_KEY")
+		}
+		pktConn, err = netframe.DialKCP(addr, kcpKey, 0, 0)
+		if err != nil {
+			return nil, fmt.Errorf("dial gate kcp %s: %w", kcpAddr, err)
+		}
+	default:
+		return nil, fmt.Errorf("unsupported transport %q (want ws, tcp, or kcp)", transport)
 	}
-	fc := &formalClient{conn: conn}
+	fc := &formalClient{conn: pktConn}
 	cleanup := true
 	defer func() {
 		if cleanup {
-			_ = conn.Close()
+			_ = pktConn.Close()
 		}
 	}()
 
@@ -221,14 +302,12 @@ func (f *formalClient) call(id ret.Rpc_Id, out proto.Message, in ...proto.Messag
 	if err != nil {
 		return err
 	}
-	if err := f.conn.SetDeadline(time.Now().Add(12 * time.Second)); err != nil {
-		return err
-	}
-	if err := wsutil.WriteClientBinary(f.conn, req); err != nil {
+	deadline := time.Now().Add(12 * time.Second)
+	if err := f.conn.WritePacket(req, deadline); err != nil {
 		return err
 	}
 	for {
-		raw, _, err := wsutil.ReadServerData(f.conn)
+		raw, err := f.conn.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
 		if err != nil {
 			return err
 		}

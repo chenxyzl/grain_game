@@ -76,6 +76,23 @@ message CharacterRPC {
   ret.ReqPack req = 5;
 }
 
+// Generic verified envelope for Gate -> Housing / Social / Match / Trade actors.
+message ServiceRPC {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+  string gate_id = 5;
+  ret.ReqPack req = 6;
+}
+
+// Server-to-client push routed via Grain EventStream to the recipient's Gate.
+message DirectPush {
+  int64 recipient_char_id = 1;
+  int32 rpc_id = 2;
+  bytes data = 3;
+}
+
 message SpatialBody {
   uint64 uid = 1;
   bool npc = 2;

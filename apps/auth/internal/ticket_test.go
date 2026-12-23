@@ -40,10 +40,13 @@ func TestTicketLifecycleConcurrentConsumeAndSecurity(t *testing.T) {
 	srv := startTLSHandler(t, NewHTTPServer(svc, adminSecret, logger).WithInternalToken(internalSecret).Handler())
 	client := srv.Client()
 
-	// List servers
+	// List servers (public metadata only, never raw Gate addresses)
 	resp, raw := doJSON(t, client, http.MethodGet, srv.URL+"/v1/servers", nil, nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"s1"`) || !strings.Contains(string(raw), `"s2"`) {
 		t.Fatalf("unexpected servers list: %d %s", resp.StatusCode, raw)
+	}
+	if strings.Contains(string(raw), "127.0.0.1") || strings.Contains(string(raw), "8444") {
+		t.Fatalf("servers list leaked raw Gate URL: %s", raw)
 	}
 
 	// Register + login
@@ -78,7 +81,7 @@ func TestTicketLifecycleConcurrentConsumeAndSecurity(t *testing.T) {
 	}
 
 	t1 := issue("s1")
-	if t1.Ticket == "" || t1.GateURL != "wss://127.0.0.1:8444/ws" {
+	if t1.Ticket == "" || t1.Transport != "ws" || t1.Endpoint != "wss://127.0.0.1:8444/ws" {
 		t.Fatalf("unexpected ticket result: %+v", t1)
 	}
 

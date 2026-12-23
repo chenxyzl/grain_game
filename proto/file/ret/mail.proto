@@ -1,0 +1,109 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/common.proto";
+
+message MailHeader {
+    uint64 mail_id = 1;
+    uint64 template_id = 2;
+    uint64 from_uid = 3;
+    string from_name = 4;
+    string title = 5;
+    int64 create_time = 6;
+    int64 expire_time = 7;
+    bool read = 8;
+    bool claimed = 9;
+    bool has_attachments = 10;
+    int64 gold = 11;
+    int64 gems = 12;
+    bool is_system = 13;
+}
+
+message MailDetail {
+    MailHeader header = 1;
+    string content = 2;
+    repeated Item items = 3;
+    map<string, string> params = 4;
+}
+
+message ListMailHeaders {
+    message Request {
+        int32 offset = 1;
+        int32 limit = 2;
+    }
+    message Reply {
+        repeated MailHeader headers = 1;
+        int32 total = 2;
+        int32 unread_count = 3;
+        int32 unclaimed_count = 4;
+    }
+}
+
+message ReadMail {
+    message Request {
+        uint64 mail_id = 1;
+    }
+    message Reply {
+        MailDetail mail = 1;
+    }
+}
+
+message ClaimMail {
+    message Request {
+        uint64 mail_id = 1;
+    }
+    message Reply {
+        uint64 mail_id = 1;
+        repeated Item items = 2;
+        int64 gold = 3;
+        int64 gems = 4;
+    }
+}
+
+message ClaimAllMails {
+    message Request {}
+    message Reply {
+        repeated uint64 claimed_mail_ids = 1;
+        repeated uint64 skipped_mail_ids = 2; // 背包满等原因跳过但未丢失
+        repeated Item total_items = 3;
+        int64 total_gold = 4;
+        int64 total_gems = 5;
+    }
+}
+
+message DeleteMail {
+    message Request {
+        uint64 mail_id = 1;
+    }
+    message Reply {
+        uint64 mail_id = 1;
+    }
+}
+
+message DeleteReadMails {
+    message Request {}
+    message Reply {
+        repeated uint64 deleted_mail_ids = 1;
+    }
+}
+
+message SendPlayerMail {
+    message Request {
+        uint64 to_uid = 1;
+        string title = 2;
+        string content = 3;
+        int64 gold = 4;
+        string request_id = 5; // 幂等键，防止重发重复扣款或双份邮件
+    }
+    message Reply {
+        uint64 mail_id = 1;
+    }
+}
+
+// 服务端主动推送新邮件红点通知 (Rpc_NewMail = 10003, sn = 0)
+message NewMailNotify {
+    MailHeader header = 1;
+    int32 unread_count = 2;
+    int32 unclaimed_count = 3;
+}

@@ -21,6 +21,7 @@ var _ iface.IPlayer = (*Player)(nil)
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
 	cancelTick context.CancelFunc
+	onFlush    func(force bool)
 }
 
 func NewPlayer() *Player {
@@ -57,6 +58,9 @@ func (p *Player) PreStop() {
 	if p.cancelTick != nil {
 		p.cancelTick()
 		p.cancelTick = nil
+	}
+	if p.onFlush != nil {
+		p.onFlush(true)
 	}
 	for m := range p.RangeModules() {
 		m.OnPreStop()

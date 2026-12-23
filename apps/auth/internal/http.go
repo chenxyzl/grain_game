@@ -171,9 +171,9 @@ func (h *HTTPServer) handleSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-func (h *HTTPServer) handleServers(w http.ResponseWriter, _ *http.Request) {
+func (h *HTTPServer) handleServers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"servers": h.svc.ListServers(),
+		"servers": h.svc.ListServers(r.Context()),
 	})
 }
 
@@ -184,13 +184,14 @@ func (h *HTTPServer) handleIssueTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ServerID string `json:"serverId"`
+		ServerID  string `json:"serverId"`
+		Transport string `json:"transport,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON request")
 		return
 	}
-	res, err := h.svc.IssueTicket(r.Context(), token, req.ServerID)
+	res, err := h.svc.IssueTicket(r.Context(), token, req.ServerID, req.Transport)
 	if err != nil {
 		h.writeServiceError(w, err)
 		return
@@ -216,14 +217,15 @@ func (h *HTTPServer) requireInternal(next http.HandlerFunc) http.HandlerFunc {
 
 func (h *HTTPServer) handleConsumeTicket(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Ticket   string `json:"ticket"`
-		ServerID string `json:"serverId"`
+		Ticket    string `json:"ticket"`
+		ServerID  string `json:"serverId"`
+		Transport string `json:"transport,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON request")
 		return
 	}
-	res, err := h.svc.ConsumeTicket(r.Context(), req.Ticket, req.ServerID)
+	res, err := h.svc.ConsumeTicket(r.Context(), req.Ticket, req.ServerID, req.Transport)
 	if err != nil {
 		h.writeServiceError(w, err)
 		return
@@ -346,6 +348,12 @@ func (h *HTTPServer) writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "ticket_expired", "ticket has expired")
 	case errors.Is(err, ErrTicketWrongServer):
 		writeError(w, http.StatusForbidden, "ticket_wrong_server", "ticket target server mismatch")
+	case errors.Is(err, ErrTicketWrongTransport):
+		writeError(w, http.StatusForbidden, "ticket_wrong_transport", "ticket transport protocol mismatch")
+	case errors.Is(err, ErrInvalidTransport):
+		writeError(w, http.StatusBadRequest, "invalid_transport", "transport must be ws, tcp, or kcp")
+	case errors.Is(err, ErrTransportUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "gate_unavailable", "no gate endpoint available for server")
 	case errors.Is(err, ErrServerNotFound):
 		writeError(w, http.StatusBadRequest, "server_not_found", "unknown target server")
 	case errors.Is(err, ErrAccountNotFound):

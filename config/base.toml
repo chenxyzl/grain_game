@@ -1,11 +1,51 @@
-#集群的名字
+# 集群的名字
 app = "grain_game"
-#集群的版本号
+# 集群的版本号
 version = "0.0.1"
-#集群的etcd地址
+# 集群的 etcd 地址
 etcd = ["127.0.0.1:2379"]
 
-#gate
+# 私有存储配置字段清单（真实地址与凭据一律通过 config/secret.toml 或环境变量注入，base 中保持空值）
+[mongo]
+uri = ""
+username = ""
+password = ""
+
+[redis]
+addr = ""
+username = "default"
+password = ""
+
+# Auth 认证服务配置（证书路径与 Token 保持空值占位，由 secret.toml 或环境变量注入）
+[auth]
+addr = "127.0.0.1:8443"
+# Gate 发现来源: "etcd" (默认，监听 etcd 中 Gate 注册地址并随机分配) 或 "static" (走 SLB/固定域名，读取 servers / GRAIN_AUTH_SERVERS)
+gateSource = "etcd"
+etcdPrefix = ""
+servers = ""
+tlsCert = ""
+tlsKey = ""
+adminToken = ""
+internalToken = ""
+
+# Gate 网关配置（证书路径与 kcpKey 保持空值占位，由 secret.toml 或环境变量注入）
 [gate]
 wsPath = "/ws"
 wsSubKey = "gate"
+host = "127.0.0.1"
+publicHost = ""
+port = "8080"
+tcpPort = ""
+kcpPort = ""
+kcpFec = "0,0"
+kcpKey = ""
+tlsCert = ""
+tlsKey = ""
+serverId = ""
+authUrl = ""
+authCaCert = ""
+allowGuest = false
+directMove = true
+handshakeTimeout = "5s"
+leaseInterval = "10s"
+statsInterval = "30s"

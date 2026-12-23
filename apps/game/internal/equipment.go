@@ -181,6 +181,29 @@ func (inv *InventoryState) TotalUniqueItems() int {
 	return len(inv.bag) + len(inv.equipped)
 }
 
+// HasFreeSlots reports whether the bag has room for at least need additional non-stackable slots.
+func (inv *InventoryState) HasFreeSlots(need int) bool {
+	inv.mu.Lock()
+	defer inv.mu.Unlock()
+	return len(inv.bag)+need <= inv.capacity
+}
+
+// ListBagAndEquipped returns snapshots of bag items and equipped items for RPC replies.
+func (inv *InventoryState) ListBagAndEquipped() (bag []BagItem, equipped map[EquipSlot]BagItem) {
+	inv.mu.Lock()
+	defer inv.mu.Unlock()
+	bag = make([]BagItem, 0, len(inv.bag))
+	for _, it := range inv.bag {
+		bag = append(bag, *it)
+	}
+	sort.Slice(bag, func(i, j int) bool { return bag[i].UID < bag[j].UID })
+	equipped = make(map[EquipSlot]BagItem, len(inv.equipped))
+	for slot, it := range inv.equipped {
+		equipped[slot] = *it
+	}
+	return bag, equipped
+}
+
 // MarshalSnapshot serializes bag & equipped state for persistence.
 func (inv *InventoryState) MarshalSnapshot() ([]byte, error) {
 	inv.mu.Lock()

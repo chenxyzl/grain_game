@@ -5,10 +5,16 @@ import (
 	"errors"
 	"time"
 
+	"github.com/chenxyzl/grain"
 	"github.com/gomodule/redigo/redis"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/identity"
+	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
 	"rank"
 )
 
@@ -20,6 +26,8 @@ type Services struct {
 	characters *mongo.Collection
 	charStore  CharacterStore
 	online     *OnlineSessionManager
+	gameplay   *GameplayHub
+	publish    func(msg proto.Message)
 }
 
 func OpenServices() (*Services, error) {
@@ -58,6 +66,26 @@ func OpenServices() (*Services, error) {
 		s.Close()
 		return nil, err
 	}
+	mailStore, err := NewMongoMailStore(ctx, client.Database(app))
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	mailSvc := NewMailService(mailStore, MailServiceOptions{
+		OnNewMail: func(toUID uint64, notify *ret.NewMailNotify) {
+			if s.publish == nil {
+				return
+			}
+			if raw, mErr := proto.Marshal(notify); mErr == nil {
+				s.publish(&pbi.DirectPush{
+					RecipientCharId: int64(toUID),
+					RpcId:           int32(ret.Rpc_NewMail),
+					Data:            raw,
+				})
+			}
+		},
+	})
+	s.gameplay = NewGameplayHub(mailSvc)
 	s.board, err = newBoard(s.pool, app)
 	if err != nil {
 		s.Close()
@@ -79,4 +107,43 @@ func (s *Services) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = s.client.Disconnect(ctx)
+}
+
+// AttachSystem binds the Grain system so Mail/Gameplay services can publish DirectPush notifications.
+func (s *Services) AttachSystem(sys *grain.System) {
+	if sys == nil {
+		return
+	}
+	s.publish = func(msg proto.Message) {
+		sys.PublishGlobal(msg)
+	}
+}
+
+// StartOnlineSweeper periodically evicts expired reconnect grace windows and session leases from World.
+func (s *Services) StartOnlineSweeper(ctx context.Context, sys interface {
+	ClusterRef(kind, name string) (grain.ActorRef, error)
+}) func() {
+	if s.online == nil || sys == nil {
+		return func() {}
+	}
+	return s.online.StartSweeper(ctx, 5*time.Second, &systemLeaveSpawner{sys: sys})
+}
+
+type systemLeaveSpawner struct {
+	sys interface {
+		ClusterRef(kind, name string) (grain.ActorRef, error)
+	}
+}
+
+func (w *systemLeaveSpawner) EnterWorld(context.Context, identity.CharacterID, uint32, int64, SpawnTarget) (*ret.Move_Reply, error) {
+	return nil, errors.New("not supported")
+}
+
+func (w *systemLeaveSpawner) LeaveWorld(_ context.Context, charID identity.CharacterID, connGen int64) error {
+	ref, err := w.sys.ClusterRef(common.AvatarKind, FormalActorName(charID))
+	if err != nil {
+		return err
+	}
+	ref.Tell(&pbi.SceneLeave{Uid: uint64(charID), ConnGen: connGen})
+	return nil
 }

@@ -40,6 +40,57 @@ const (
 	Rpc_CreateCharacter Rpc_Id = 10011
 	Rpc_SelectCharacter Rpc_Id = 10012
 	Rpc_LeaveWorld      Rpc_Id = 10013
+	// 正式版邮件系统 (10020~10029)
+	Rpc_ListMailHeaders Rpc_Id = 10020
+	Rpc_ReadMail        Rpc_Id = 10021
+	Rpc_ClaimMail       Rpc_Id = 10022
+	Rpc_ClaimAllMails   Rpc_Id = 10023
+	Rpc_DeleteMail      Rpc_Id = 10024
+	Rpc_DeleteReadMails Rpc_Id = 10025
+	Rpc_SendPlayerMail  Rpc_Id = 10026
+	// 背包、装备、战斗、任务、成长与副本 (10030~10049)
+	Rpc_GetInventory      Rpc_Id = 10030
+	Rpc_EquipItem         Rpc_Id = 10031
+	Rpc_UnequipItem       Rpc_Id = 10032
+	Rpc_LearnSkill        Rpc_Id = 10033
+	Rpc_SelectTarget      Rpc_Id = 10034
+	Rpc_CastSkill         Rpc_Id = 10035
+	Rpc_Respawn           Rpc_Id = 10036
+	Rpc_ListQuests        Rpc_Id = 10037
+	Rpc_AcceptQuest       Rpc_Id = 10038
+	Rpc_ClaimQuestReward  Rpc_Id = 10039
+	Rpc_GetProgression    Rpc_Id = 10040
+	Rpc_ToggleMount       Rpc_Id = 10041
+	Rpc_GetSeasonRank     Rpc_Id = 10042
+	Rpc_ClaimSeasonReward Rpc_Id = 10043
+	Rpc_SwitchInstance    Rpc_Id = 10044
+	// 家园系统 (10050~10059)
+	Rpc_ClaimPlot         Rpc_Id = 10050
+	Rpc_VisitEstate       Rpc_Id = 10051
+	Rpc_GrantEstateAccess Rpc_Id = 10052
+	Rpc_PlaceStructure    Rpc_Id = 10053
+	Rpc_MoveStructure     Rpc_Id = 10054
+	Rpc_DemolishStructure Rpc_Id = 10055
+	Rpc_ApplyBlueprint    Rpc_Id = 10056
+	// 社交系统 (10060~10069)
+	Rpc_AddFriend    Rpc_Id = 10060
+	Rpc_RemoveFriend Rpc_Id = 10061
+	Rpc_SendChat     Rpc_Id = 10062
+	Rpc_ChatPush     Rpc_Id = 10063
+	Rpc_CreateParty  Rpc_Id = 10064
+	Rpc_JoinParty    Rpc_Id = 10065
+	Rpc_LeaveParty   Rpc_Id = 10066
+	Rpc_CreateGuild  Rpc_Id = 10067
+	Rpc_JoinGuild    Rpc_Id = 10068
+	Rpc_ManageGuild  Rpc_Id = 10069
+	// 匹配与交易系统 (10070~10079)
+	Rpc_EnqueueMatch  Rpc_Id = 10070
+	Rpc_CancelMatch   Rpc_Id = 10071
+	Rpc_SettleMatch   Rpc_Id = 10072
+	Rpc_ListAuction   Rpc_Id = 10073
+	Rpc_CancelAuction Rpc_Id = 10074
+	Rpc_BuyoutAuction Rpc_Id = 10075
+	Rpc_DirectTrade   Rpc_Id = 10076
 )
 
 // Enum value maps for Rpc_Id.
@@ -60,23 +111,115 @@ var (
 		10011: "CreateCharacter",
 		10012: "SelectCharacter",
 		10013: "LeaveWorld",
+		10020: "ListMailHeaders",
+		10021: "ReadMail",
+		10022: "ClaimMail",
+		10023: "ClaimAllMails",
+		10024: "DeleteMail",
+		10025: "DeleteReadMails",
+		10026: "SendPlayerMail",
+		10030: "GetInventory",
+		10031: "EquipItem",
+		10032: "UnequipItem",
+		10033: "LearnSkill",
+		10034: "SelectTarget",
+		10035: "CastSkill",
+		10036: "Respawn",
+		10037: "ListQuests",
+		10038: "AcceptQuest",
+		10039: "ClaimQuestReward",
+		10040: "GetProgression",
+		10041: "ToggleMount",
+		10042: "GetSeasonRank",
+		10043: "ClaimSeasonReward",
+		10044: "SwitchInstance",
+		10050: "ClaimPlot",
+		10051: "VisitEstate",
+		10052: "GrantEstateAccess",
+		10053: "PlaceStructure",
+		10054: "MoveStructure",
+		10055: "DemolishStructure",
+		10056: "ApplyBlueprint",
+		10060: "AddFriend",
+		10061: "RemoveFriend",
+		10062: "SendChat",
+		10063: "ChatPush",
+		10064: "CreateParty",
+		10065: "JoinParty",
+		10066: "LeaveParty",
+		10067: "CreateGuild",
+		10068: "JoinGuild",
+		10069: "ManageGuild",
+		10070: "EnqueueMatch",
+		10071: "CancelMatch",
+		10072: "SettleMatch",
+		10073: "ListAuction",
+		10074: "CancelAuction",
+		10075: "BuyoutAuction",
+		10076: "DirectTrade",
 	}
 	Rpc_Id_value = map[string]int32{
-		"Null":            0,
-		"Heartbeat":       10000,
-		"GetUserInfo":     10001,
-		"GetMails":        10002,
-		"NewMail":         10003,
-		"CheckIn":         10004,
-		"GetRank":         10005,
-		"Move":            10006,
-		"WatchArea":       10007,
-		"AreaDelta":       10008,
-		"AuthHandshake":   10009,
-		"ListCharacters":  10010,
-		"CreateCharacter": 10011,
-		"SelectCharacter": 10012,
-		"LeaveWorld":      10013,
+		"Null":              0,
+		"Heartbeat":         10000,
+		"GetUserInfo":       10001,
+		"GetMails":          10002,
+		"NewMail":           10003,
+		"CheckIn":           10004,
+		"GetRank":           10005,
+		"Move":              10006,
+		"WatchArea":         10007,
+		"AreaDelta":         10008,
+		"AuthHandshake":     10009,
+		"ListCharacters":    10010,
+		"CreateCharacter":   10011,
+		"SelectCharacter":   10012,
+		"LeaveWorld":        10013,
+		"ListMailHeaders":   10020,
+		"ReadMail":          10021,
+		"ClaimMail":         10022,
+		"ClaimAllMails":     10023,
+		"DeleteMail":        10024,
+		"DeleteReadMails":   10025,
+		"SendPlayerMail":    10026,
+		"GetInventory":      10030,
+		"EquipItem":         10031,
+		"UnequipItem":       10032,
+		"LearnSkill":        10033,
+		"SelectTarget":      10034,
+		"CastSkill":         10035,
+		"Respawn":           10036,
+		"ListQuests":        10037,
+		"AcceptQuest":       10038,
+		"ClaimQuestReward":  10039,
+		"GetProgression":    10040,
+		"ToggleMount":       10041,
+		"GetSeasonRank":     10042,
+		"ClaimSeasonReward": 10043,
+		"SwitchInstance":    10044,
+		"ClaimPlot":         10050,
+		"VisitEstate":       10051,
+		"GrantEstateAccess": 10052,
+		"PlaceStructure":    10053,
+		"MoveStructure":     10054,
+		"DemolishStructure": 10055,
+		"ApplyBlueprint":    10056,
+		"AddFriend":         10060,
+		"RemoveFriend":      10061,
+		"SendChat":          10062,
+		"ChatPush":          10063,
+		"CreateParty":       10064,
+		"JoinParty":         10065,
+		"LeaveParty":        10066,
+		"CreateGuild":       10067,
+		"JoinGuild":         10068,
+		"ManageGuild":       10069,
+		"EnqueueMatch":      10070,
+		"CancelMatch":       10071,
+		"SettleMatch":       10072,
+		"ListAuction":       10073,
+		"CancelAuction":     10074,
+		"BuyoutAuction":     10075,
+		"DirectTrade":       10076,
 	}
 )
 
@@ -286,8 +429,8 @@ var File_ret_1rpc_proto protoreflect.FileDescriptor
 
 const file_ret_1rpc_proto_rawDesc = "" +
 	"\n" +
-	"\x0eret/1rpc.proto\x12\x03ret\"\x82\x02\n" +
-	"\x03Rpc\"\xfa\x01\n" +
+	"\x0eret/1rpc.proto\x12\x03ret\"\xdb\b\n" +
+	"\x03Rpc\"\xd3\b\n" +
 	"\x02Id\x12\b\n" +
 	"\x04Null\x10\x00\x12\x0e\n" +
 	"\tHeartbeat\x10\x90N\x12\x10\n" +
@@ -304,7 +447,57 @@ const file_ret_1rpc_proto_rawDesc = "" +
 	"\x0fCreateCharacter\x10\x9bN\x12\x14\n" +
 	"\x0fSelectCharacter\x10\x9cN\x12\x0f\n" +
 	"\n" +
-	"LeaveWorld\x10\x9dN\"C\n" +
+	"LeaveWorld\x10\x9dN\x12\x14\n" +
+	"\x0fListMailHeaders\x10\xa4N\x12\r\n" +
+	"\bReadMail\x10\xa5N\x12\x0e\n" +
+	"\tClaimMail\x10\xa6N\x12\x12\n" +
+	"\rClaimAllMails\x10\xa7N\x12\x0f\n" +
+	"\n" +
+	"DeleteMail\x10\xa8N\x12\x14\n" +
+	"\x0fDeleteReadMails\x10\xa9N\x12\x13\n" +
+	"\x0eSendPlayerMail\x10\xaaN\x12\x11\n" +
+	"\fGetInventory\x10\xaeN\x12\x0e\n" +
+	"\tEquipItem\x10\xafN\x12\x10\n" +
+	"\vUnequipItem\x10\xb0N\x12\x0f\n" +
+	"\n" +
+	"LearnSkill\x10\xb1N\x12\x11\n" +
+	"\fSelectTarget\x10\xb2N\x12\x0e\n" +
+	"\tCastSkill\x10\xb3N\x12\f\n" +
+	"\aRespawn\x10\xb4N\x12\x0f\n" +
+	"\n" +
+	"ListQuests\x10\xb5N\x12\x10\n" +
+	"\vAcceptQuest\x10\xb6N\x12\x15\n" +
+	"\x10ClaimQuestReward\x10\xb7N\x12\x13\n" +
+	"\x0eGetProgression\x10\xb8N\x12\x10\n" +
+	"\vToggleMount\x10\xb9N\x12\x12\n" +
+	"\rGetSeasonRank\x10\xbaN\x12\x16\n" +
+	"\x11ClaimSeasonReward\x10\xbbN\x12\x13\n" +
+	"\x0eSwitchInstance\x10\xbcN\x12\x0e\n" +
+	"\tClaimPlot\x10\xc2N\x12\x10\n" +
+	"\vVisitEstate\x10\xc3N\x12\x16\n" +
+	"\x11GrantEstateAccess\x10\xc4N\x12\x13\n" +
+	"\x0ePlaceStructure\x10\xc5N\x12\x12\n" +
+	"\rMoveStructure\x10\xc6N\x12\x16\n" +
+	"\x11DemolishStructure\x10\xc7N\x12\x13\n" +
+	"\x0eApplyBlueprint\x10\xc8N\x12\x0e\n" +
+	"\tAddFriend\x10\xccN\x12\x11\n" +
+	"\fRemoveFriend\x10\xcdN\x12\r\n" +
+	"\bSendChat\x10\xceN\x12\r\n" +
+	"\bChatPush\x10\xcfN\x12\x10\n" +
+	"\vCreateParty\x10\xd0N\x12\x0e\n" +
+	"\tJoinParty\x10\xd1N\x12\x0f\n" +
+	"\n" +
+	"LeaveParty\x10\xd2N\x12\x10\n" +
+	"\vCreateGuild\x10\xd3N\x12\x0e\n" +
+	"\tJoinGuild\x10\xd4N\x12\x10\n" +
+	"\vManageGuild\x10\xd5N\x12\x11\n" +
+	"\fEnqueueMatch\x10\xd6N\x12\x10\n" +
+	"\vCancelMatch\x10\xd7N\x12\x10\n" +
+	"\vSettleMatch\x10\xd8N\x12\x10\n" +
+	"\vListAuction\x10\xd9N\x12\x12\n" +
+	"\rCancelAuction\x10\xdaN\x12\x12\n" +
+	"\rBuyoutAuction\x10\xdbN\x12\x10\n" +
+	"\vDirectTrade\x10\xdcN\"C\n" +
 	"\aReqPack\x12\x0e\n" +
 	"\x02sn\x18\x01 \x01(\x04R\x02sn\x12\x14\n" +
 	"\x05rpcId\x18\x02 \x01(\x05R\x05rpcId\x12\x12\n" +

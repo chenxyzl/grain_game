@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"grain_game/apps/auth/internal"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/runner"
 )
@@ -51,10 +52,35 @@ func main() {
 		defer limiter.Close()
 		defer tickets.Close()
 
+		gateSource := strings.ToLower(strings.TrimSpace(cfg.GateSource))
+		if gateSource == "" {
+			gateSource = "etcd"
+		}
+		var dir internal.GateDirectory
+		switch gateSource {
+		case "static":
+			dir = internal.NewStaticGateDirectory(parseServerMap(cfg.Servers))
+			safeLog.Warn("auth gate discovery configured", "source", "static")
+		case "etcd":
+			prefix := cfg.EtcdPrefix
+			if prefix == "" {
+				prefix = "/" + config.Get().GetApp() + "/member_ext/" + common.GateEndpointsExtKey + "/"
+			}
+			etcdDir, err := internal.NewEtcdGateDirectory(config.Get().GetEtcd().ToList(), prefix, safeLog)
+			if err != nil {
+				panic(err)
+			}
+			dir = etcdDir
+			safeLog.Warn("auth gate discovery configured", "source", "etcd", "prefix", prefix)
+		default:
+			panic("invalid auth.gateSource / GRAIN_AUTH_GATE_SOURCE (want etcd or static): " + gateSource)
+		}
+		defer dir.Close()
+
 		svc := internal.NewService(store, limiter, internal.ServiceOptions{
-			Tickets: tickets,
-			Servers: parseServerMap(os.Getenv("GRAIN_AUTH_SERVERS")),
-			Logger:  safeLog,
+			Tickets:   tickets,
+			Directory: dir,
+			Logger:    safeLog,
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
 		srv := internal.NewTLSHTTPServer(cfg.Addr, handler)

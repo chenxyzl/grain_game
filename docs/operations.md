@@ -220,3 +220,39 @@ Gate 默认开启 `GRAIN_GATE_DIRECT_MOVE=true`。需要回退时设置 `GRAIN_G
   2. 升级顺序：先 `Auth`（保持 HTTPS 会话与票据兼容），再 `Game` / `Housing`，再按东/西区轮替重启 `World`（等待租约收敛与 `/readyz` 返回 204），最后轮替 `Gate`。
   3. 回退时按逆序恢复旧版同协议二进制；若需恢复数据，停写后执行 `mongorestore --drop` 并核对 `account`/`character`/`player` 集合记录数与 `saveVersion`。
 - **未解决风险（待真机演练验证）**：跨物理机真实网络分区恢复耗时、万人持续压测下 GC 停顿与实际 `mongodump`/`mongorestore` RTO 尚未在多机生产拓扑实测。
+
+## 一键启动正式多协议完整集群（WSS + TCP+TLS + KCP）
+
+`tools/formal-world.sh` 自动在 `bin/tls/` 生成本地自签 TLS 证书（SAN 含 `127.0.0.1`、`localhost`），构建并启动全部 8 类服务端进程（Auth HTTPS、Game、东西 World 开启静态碰撞、Housing、Social、Match、Trade、Gate 同时监听 WSS `:8444`、TCP+TLS `:8445`、KCP/UDP `:8446` 并关闭游客入口），就绪后输出三协议联机命令：
+
+| Gate / Auth 多协议与发现参数 | 默认值（`base.toml`） | 说明 |
+|---|---|---|
+| `GRAIN_AUTH_ADDR` / `[auth].addr` | `base`/`dev`: `127.0.0.1:8443`，`release`: `0.0.0.0:8443` | Auth HTTPS 监听地址（非敏感，配在 `base`/`dev`/`release.toml`） |
+| `GRAIN_AUTH_GATE_SOURCE` / `[auth].gateSource` | `base`/`dev`: `etcd`，`release`: `static` | `etcd`：监听 etcd `/<app>/member_ext/gate_endpoints/` 发现存活 Gate 并随机分配；`static`：走 SLB/固定域名，读取 `[auth].servers` / `GRAIN_AUTH_SERVERS` |
+| `GRAIN_AUTH_ETCD_PREFIX` / `[auth].etcdPrefix` | 空（默认 `/<app>/member_ext/gate_endpoints/`） | `etcd` 模式下可选自定义监听前缀 |
+| `GRAIN_AUTH_SERVERS` / `[auth].servers` | 空 | `static` 模式下配置的固定入口，格式 `serverId=wss://...|tls://...|kcp://...`（多个静态 Gate 可用 `;` 分隔） |
+| `GRAIN_GATE_HOST` / `[gate].host` | `base`/`dev`: `127.0.0.1`，`release`: `0.0.0.0` | Gate 本地绑定地址 |
+| `GRAIN_GATE_PUBLIC_HOST` / `[gate].publicHost` | 空 | Gate 向 etcd 上报的公网/可达主机名 |
+| `GRAIN_GATE_PORT` / `[gate].port` | `8080`（`formal-world.sh` 为 `8444`） | WebSocket / WSS（Web）监听端口 |
+| `GRAIN_GATE_TCP_PORT` / `[gate].tcpPort` | 空（关闭；`formal-world.sh` 为 `8445`） | PC 端 TCP / TCP+TLS 监听端口（复用 `[gate].tlsCert`/`tlsKey`） |
+| `GRAIN_GATE_KCP_PORT` / `[gate].kcpPort` | 空（关闭；`formal-world.sh` 为 `8446`） | 移动端 KCP/UDP 监听端口 |
+| `GRAIN_GATE_KCP_KEY` / `[gate].kcpKey` | 空（明文） | KCP AES-256 预共享密钥（`base.toml` 仅作空值占位，真实密钥仅由 `secret.toml` 或环境变量注入） |
+| `GRAIN_GATE_KCP_FEC` / `[gate].kcpFec` | `0,0` | 可选 Reed-Solomon FEC 分片参数 `data,parity`（如 `10,3`） |
+| `GRAIN_GATE_STATS_INTERVAL` / `[gate].statsInterval` | `30s` | Gate 定时日志输出总连接数及 `ws`/`tcp`/`kcp` 各自连接数的周期 |
+
+所有配置键均先在 `config/base.toml` 中声明（敏感凭据与私有拓扑在 `base.toml` 中保持空字符串 `""` 占位），再由 `dev.toml`/`release.toml` 覆盖非敏感差异、`secret.toml`/环境变量注入凭据。`GET /v1/servers` 仅公开区服元数据（不含地址）；客户端在 `POST /v1/tickets` 提交 `{"serverId":"...","transport":"ws|tcp|kcp"}` 获取唯一绑定的 `endpoint`。
+
+```bash
+bash tools/formal-world.sh
+
+# Robot 分别测试三种接入协议（自动从 Auth 读取对应端点）
+go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport ws
+go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport tcp
+GRAIN_GATE_KCP_KEY=<your-kcp-key> go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport kcp
+```
+
+```bash
+# 全仓库构建与竞态验证（含 WS/TCP+TLS/KCP 多协议、跨协议顶号、正式版邮件、全玩法 RPC 与 Redis 集成）
+go build ./apps/...
+GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...
+```

@@ -200,3 +200,29 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 - **社交（Social）**：[apps/social/internal](../apps/social/internal/social.go) 实现双向好友、按在线 `gateID` 跨 Gate 投递的私聊/队伍/公会聊天、退队自动移交队长与即刻停投、公会权限分级校验。
 - **匹配（Match）**：[apps/match/internal](../apps/match/internal/match.go) 支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
 - **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/trade.go) 实现双人原子交易与拍卖行托管、撤单、并发一口价单赢家成交、投递失败自动退款与全局货币/物品严格守恒。
+
+## 正式版邮件系统与全链路服务接线
+
+- **正式版邮件系统**：[mail_service.go](../apps/game/internal/mail_service.go) 与 [mail_store_mongo.go](../apps/game/internal/mail_store_mongo.go)（以及 [impl/mail](../apps/game/internal/impl/mail/mail.go)）提供完整商业化邮件语义：
+  - 支持系统/GM 邮件、玩家间带金币原子转账邮件（频率限流、禁止自发、失败自动退款）、全服广播邮件（`global_mail` + 角色水位线 `lastGlobalMailId` 懒拉取、支持服 ID 与账号创建时间窗口筛选）。
+  - 幂等投递（`(toUid, idempotencyKey)` 唯一部分索引）、30 天默认 TTL 与到期清理、邮箱容量上限（默认 100 封，优先淘汰最旧已读无未领附件邮件，系统补偿不丢弃）。
+  - 原子附件领取（`ClaimMail` / `ClaimAllMails`：领取前校验背包空位，背包满跳过不丢件；并发领取借助每角色互斥 + 条件更新保证严格一次）、安全删除（禁止删除含未领附件的未过期邮件，`DeleteReadMails` 一键清理已读可删邮件）及在线红点推送（`DirectPush -> NewMail 10003`）。
+- **全链路协议与进程接线**：
+  - [mail.proto](../proto/file/ret/mail.proto)、[gameplay.proto](../proto/file/ret/gameplay.proto) 与 [services.proto](../proto/file/ret/services.proto) 定义全部外网 RPC，`PlayerActor` 集成写回缓存 [CharacterCache](../apps/game/internal/player_cache.go) 与 [GameplayHub](../apps/game/internal/gameplay_dispatch.go)，`Game` 启动周期清扫器自动释放超时宽限期/租约。
+  - `Housing`、`Social`、`Match`、`Trade` 均已提供独立 `cmd/main.go` 与 `ServiceRPC` 分发，Gate 按 RPC 范围自动路由并订阅 `DirectPush` 实现跨 Gate 实时推送（新邮件 `10003`、聊天 `10063`）与定期租约/撤销复核。
+  - World 在 `GRAIN_STATIC_COLLISION=1` 时自动挂载 `DefaultStaticMap()` 静态碰撞，并支持 `world:scene:x:y` 多实例区域地址解析。
+
+## Gate 多协议统一接入（WebSocket / TCP+TLS / KCP）
+
+为同时适配 Web（WSS）、PC 桌面端（TCP+TLS）与移动端弱网（KCP/UDP），单个 Gate 进程基于统一 `PacketConn` 抽象同时监听三类协议并复用同一套会话、首帧认证、AOI、顶号与推送逻辑：
+
+- **共享帧抽象**：[netframe](../apps/shared/netframe/frame.go) 定义 `PacketConn`（`ReadPacket`/`WritePacket`/`Transport`/`Close`）与 `LengthPrefixedConn`（4 字节大端 `uint32` 长度前缀 + 原生 Protobuf `ReqPack`/`ReplyPack`，单包上限 64 KiB，互斥锁串行化写与推送）。
+- **三协议适配**：
+  - **Web（WSS / WS）**：[wsPacketConn](../apps/gate/internal/transport.go) 适配 `gobwas/ws` 二进制帧，兼容浏览器及现有游客脚本。
+  - **PC（TCP+TLS）**：`listenTCP` + `ServeTCP` 启用 `TCP_NODELAY` 与 KeepAlive，配置 `GRAIN_GATE_TLS_CERT`/`GRAIN_GATE_TLS_KEY` 时自动包裹 TLS 1.2+，复用 4 字节大端长度帧。
+  - **移动端（KCP/UDP）**：基于 `github.com/xtaci/kcp-go/v5` 的 `listenKCP` + `ServeKCP`，启用低延迟极速参数（`NoDelay(1, 10, 2, 1)`、`WindowSize(128, 128)`、`MTU=1200`、`ACKNoDelay=true`），支持可选 Reed-Solomon FEC（`GRAIN_GATE_KCP_FEC`）与基于 SHA-256 派生密钥的 AES-256 加密（`GRAIN_GATE_KCP_KEY` / `[gate].kcpKey`，位于私有配置不进入 `config.Get()`）。
+- **跨协议一致性与连接数统计**：三种传输均进入同一 `serveFormalConn` 管道，共享首帧 `AuthHandshake (10009)`、单账号 `connGen` 跨协议顶号（如移动端 KCP 登录可即时踢下 PC TCP 连接，Web WSS 登录可即时踢下 KCP 连接）、周期租约与撤销复核、`WatchArea` AOI 增量与 `DirectPush`（新邮件 `10003`、聊天 `10063`）。Gate 内部按协议维护原子连接计数，定时输出 `gate connection stats` 日志（含 `total`、`ws`、`tcp`、`kcp`）。
+- **Gate 地址发现与最小暴露面下发**：
+  - Gate 启动后将其实际启用的协议对外地址（`GateEndpointRecord`，可选 `GRAIN_GATE_PUBLIC_HOST` 覆盖公网主机）写入 Grain `SetNodeExtData("gate_endpoints", ...)`，绑定节点 etcd 租约随节点退出自动失效。
+  - Auth 通过 [directory.go](../apps/auth/internal/directory.go) 支持两种来源（`auth.gateSource` / `GRAIN_AUTH_GATE_SOURCE`，默认 `etcd`）：`etcd` 模式监听 `/<app>/member_ext/gate_endpoints/` 动态发现存活 Gate 并**随机**选择；公网走 SLB / 固定入口域名时切换为 `static` 模式读取 `GRAIN_AUTH_SERVERS`。
+  - `GET /v1/servers` 仅返回区服元数据（`serverId`、`status`、`transports`），**不暴露任何 Gate IP/端口/URL**；登录鉴权后 `POST /v1/tickets` 按客户端请求的 `transport`（`ws`/`tcp`/`kcp`）仅下发唯一匹配的 `transport` + `endpoint`（不可用时自动降级并明示），并将 `transport` 绑定至一次性票据，Gate 消费时强校验协议一致（不匹配返回 403 且票据作废）。

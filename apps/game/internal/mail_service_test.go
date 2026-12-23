@@ -1,0 +1,248 @@
+package internal
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+	"google.golang.org/protobuf/proto"
+	"grain_game/proto/gen/ret"
+)
+
+func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	var pushMu sync.Mutex
+	var pushes []*ret.NewMailNotify
+
+	svc := NewMailService(NewMemoryMailStore(), MailServiceOptions{
+		MailboxCapacity: 3,
+		DefaultTTL:      24 * time.Hour,
+		PlayerRateMax:   2,
+		PlayerRateWin:   time.Minute,
+		Now:             func() time.Time { return now },
+		OnNewMail: func(_ uint64, notify *ret.NewMailNotify) {
+			pushMu.Lock()
+			pushes = append(pushes, notify)
+			pushMu.Unlock()
+		},
+	})
+	templates := map[uint64]ItemTemplate{
+		101: {TemplateID: 101, Name: "Iron Sword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
+		501: {TemplateID: 501, Name: "Potion", MaxStack: 1},
+	}
+	invA := NewInventoryState(2, templates) // small 2-slot bag to test bag-full protection!
+	walletA := NewWallet()
+	walletB := NewWallet()
+	_, _ = walletB.Credit("init", CurrencyGold, 500)
+
+	ctx := context.Background()
+	const uidA, uidB uint64 = 1001, 2002
+
+	// 1. System mail delivery with idempotency + push notification
+	m1, err := svc.SendSystemMail(ctx, &MailRecord{
+		ToUID:          uidA,
+		Title:          "Launch Gift",
+		Content:        "Welcome to Grain Frontier",
+		Gold:           300,
+		Gems:           50,
+		Items:          []MailAttachmentItem{{TemplateID: 101, Count: 1}},
+		IdempotencyKey: "launch-gift-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Duplicate idempotencyKey returns SAME mail without pushing twice
+	m1Dup, err := svc.SendSystemMail(ctx, &MailRecord{
+		ToUID:          uidA,
+		Title:          "Launch Gift",
+		Content:        "Welcome to Grain Frontier",
+		Gold:           300,
+		IdempotencyKey: "launch-gift-1",
+	})
+	if err != nil || m1Dup.ID != m1.ID {
+		t.Fatalf("idempotent mail failed: %d vs %d err=%v", m1.ID, m1Dup.ID, err)
+	}
+	pushMu.Lock()
+	if len(pushes) != 1 || pushes[0].UnreadCount != 1 || pushes[0].UnclaimedCount != 1 {
+		t.Fatalf("unexpected new mail push: %+v", pushes)
+	}
+	pushMu.Unlock()
+
+	// 2. Cross-player authorization: uidB CANNOT read, claim, get, or delete uidA's mail!
+	if _, err := svc.ReadMail(ctx, uidB, m1.ID); !errors.Is(err, ErrMailNotFound) {
+		t.Fatalf("expected ErrMailNotFound for cross-player read, got %v", err)
+	}
+	if _, err := svc.ClaimMail(ctx, uidB, m1.ID, invA, walletB); !errors.Is(err, ErrMailNotFound) {
+		t.Fatalf("expected ErrMailNotFound for cross-player claim, got %v", err)
+	}
+	if err := svc.DeleteMail(ctx, uidB, m1.ID); !errors.Is(err, ErrMailNotFound) {
+		t.Fatalf("expected ErrMailNotFound for cross-player delete, got %v", err)
+	}
+
+	// 3. Cannot delete mail with unclaimed attachments!
+	if err := svc.DeleteMail(ctx, uidA, m1.ID); !errors.Is(err, ErrMailUnclaimedAttachments) {
+		t.Fatalf("expected ErrMailUnclaimedAttachments, got %v", err)
+	}
+
+	// 4. 16-goroutine concurrent ClaimMail -> EXACTLY ONE succeeds, zero gold/gem/item duplication!
+	var claimOK atomic.Int32
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := svc.ClaimMail(ctx, uidA, m1.ID, invA, walletA); err == nil {
+				claimOK.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if claimOK.Load() != 1 || walletA.Balance(CurrencyGold) != 300 || walletA.Balance(CurrencyGems) != 50 || invA.TotalUniqueItems() != 1 {
+		t.Fatalf("concurrent claim violated once-only invariant: ok=%d gold=%d gems=%d items=%d",
+			claimOK.Load(), walletA.Balance(CurrencyGold), walletA.Balance(CurrencyGems), invA.TotalUniqueItems())
+	}
+
+	// 5. Global broadcast mail lazy pull + targeting filter + no duplicate on re-list
+	maxOld := now.Add(-time.Hour)
+	_, err = svc.PublishGlobalMail(ctx, &GlobalMailRecord{
+		Title:          "Old Veterans Only",
+		Content:        "Excluded for new accounts",
+		MaxAccountTime: &maxOld,
+		Gold:           999,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.PublishGlobalMail(ctx, &GlobalMailRecord{
+		Title:    "Maintenance Compensation",
+		Content:  "Sorry for downtime",
+		ServerID: "s1",
+		Gold:     100,
+		Items:    []MailAttachmentItem{{TemplateID: 501, Count: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdrs, err := svc.ListHeaders(ctx, uidA, 0, 20, now, "s1")
+	if err != nil || hdrs.Total != 2 || hdrs.UnclaimedCount != 1 {
+		t.Fatalf("global mail sync mismatch: %+v err=%v", hdrs, err)
+	}
+	// Re-listing does NOT duplicate global mail
+	hdrs2, err := svc.ListHeaders(ctx, uidA, 0, 20, now, "s1")
+	if err != nil || hdrs2.Total != 2 {
+		t.Fatalf("re-list duplicated global mail: %+v", hdrs2)
+	}
+
+	// 6. Bag-full protection on ClaimAllMails: add 2 more mails with items (bag capacity=2, already 1 item in bag -> only 1 more fits!)
+	_, err = svc.SendSystemMail(ctx, &MailRecord{
+		ToUID: uidA, Title: "Reward 2", Content: "Item 2", Items: []MailAttachmentItem{{TemplateID: 501, Count: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batchRep, err := svc.ClaimAllMails(ctx, uidA, invA, walletA)
+	if err != nil || len(batchRep.ClaimedMailIds) != 1 || len(batchRep.SkippedMailIds) != 1 {
+		t.Fatalf("expected 1 claimed and 1 skipped due to bag full, got %+v err=%v", batchRep, err)
+	}
+	// Skipped mail MUST still be unclaimed so freeing bag space lets player claim it cleanly!
+	invBig := NewInventoryState(10, templates)
+	if _, err := svc.ClaimMail(ctx, uidA, batchRep.SkippedMailIds[0], invBig, walletA); err != nil {
+		t.Fatalf("claiming previously skipped mail failed: %v", err)
+	}
+
+	// 7. DeleteReadMails removes all read+claimed mails while keeping unread ones
+	deletedIDs, err := svc.DeleteReadMails(ctx, uidA)
+	if err != nil || len(deletedIDs) != 3 {
+		t.Fatalf("expected 3 read+claimed mails deleted, got %v err=%v", deletedIDs, err)
+	}
+
+	// 8. Player-to-player mail: self-send rejected, gold transferred atomically, rate-limited after 2 sends
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidB, "Self", "No", 0, "r0", walletB); !errors.Is(err, ErrMailSelfSend) {
+		t.Fatalf("expected ErrMailSelfSend, got %v", err)
+	}
+	pm1, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 1", "Enjoy", 150, "pm-1", walletB)
+	if err != nil || walletB.Balance(CurrencyGold) != 350 {
+		t.Fatalf("player mail 1 failed: %v bal=%d", err, walletB.Balance(CurrencyGold))
+	}
+	_, err = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 2", "Enjoy", 50, "pm-2", walletB)
+	if err != nil || walletB.Balance(CurrencyGold) != 300 {
+		t.Fatalf("player mail 2 failed: %v", err)
+	}
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Spam", 10, "pm-3", walletB); !errors.Is(err, ErrMailRateLimited) {
+		t.Fatalf("expected ErrMailRateLimited on 3rd player mail, got %v", err)
+	}
+	if walletB.Balance(CurrencyGold) != 300 {
+		t.Fatalf("rate-limited mail must not debit gold: %d", walletB.Balance(CurrencyGold))
+	}
+
+	// 9. Mailbox capacity auto-eviction & full-box protection:
+	// uidA currently has 2 unread mails with gold (pm1, pm2). Fill 3rd slot with an unread mail with gold -> 4th player mail fails with ErrMailboxFull!
+	now = now.Add(2 * time.Minute) // reset player rate window
+	_, _ = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Full", 10, "pm-4", walletB)
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 4", "Overflow", 20, "pm-5", walletB); !errors.Is(err, ErrMailboxFull) {
+		t.Fatalf("expected ErrMailboxFull when all 3 slots have unclaimed gold, got %v", err)
+	}
+	if walletB.Balance(CurrencyGold) != 290 {
+		t.Fatalf("failed full-box mail must not lose sender gold: %d", walletB.Balance(CurrencyGold))
+	}
+
+	// 10. Protobuf HandleMailRPC round-trip (GetMails 10002, ListMailHeaders, ReadMail, ClaimMail)
+	getReq, _ := proto.Marshal(&ret.GetMails_Request{Uids: []uint64{pm1.ID}})
+	rep := svc.HandleMailRPC(ctx, uidA, "Alice", "s1", invBig, walletA, &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_GetMails), Data: getReq})
+	if rep.Code != 0 {
+		t.Fatalf("HandleMailRPC GetMails failed: %+v", rep)
+	}
+	var gmOut ret.GetMails_Reply
+	_ = proto.Unmarshal(rep.Data, &gmOut)
+	if len(gmOut.Mails) != 1 || gmOut.Mails[0].Title != "Gift 1" {
+		t.Fatalf("unexpected GetMails reply: %+v", &gmOut)
+	}
+
+	// 11. Expired mail cannot be claimed
+	now = now.Add(48 * time.Hour)
+	if _, err := svc.ClaimMail(ctx, uidA, pm1.ID, invBig, walletA); !errors.Is(err, ErrMailExpired) {
+		t.Fatalf("expected ErrMailExpired after 48h, got %v", err)
+	}
+}
+
+func TestMongoMailStoreIntegration(t *testing.T) {
+	uri := os.Getenv("GRAIN_TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("set GRAIN_TEST_MONGO_URI for isolated MongoDB mail store test")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect(context.Background())
+	db := client.Database("grain_test_mail_" + primitive.NewObjectID().Hex())
+	defer db.Drop(ctx)
+
+	store, err := NewMongoMailStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewMailService(store, MailServiceOptions{})
+	m, err := svc.SendSystemMail(ctx, &MailRecord{
+		ToUID: 777, Title: "Mongo Mail", Content: "Persisted", Gold: 250, IdempotencyKey: "m-idem-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := NewWallet()
+	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); err != nil || w.Balance(CurrencyGold) != 250 {
+		t.Fatalf("mongo mail claim failed: err=%v gold=%d", err, w.Balance(CurrencyGold))
+	}
+	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); !errors.Is(err, ErrMailAlreadyClaimed) {
+		t.Fatalf("expected ErrMailAlreadyClaimed on second mongo claim, got %v", err)
+	}
+}

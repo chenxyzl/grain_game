@@ -54,6 +54,15 @@ var build_mode := false
 var ghost_mesh: MeshInstance3D
 var placed_structures: Array[Node3D] = []
 var blueprint_cache: Array[Dictionary] = []
+var mail_panel: ColorRect
+var mail_list: ItemList
+var mail_body_label: Label
+var mail_visible := false
+var known_mails: Array = []
+var mail_unread := 0
+var mail_unclaimed := 0
+var last_notice := ""
+var mounted := false
 
 func mesh(parent: Node3D, shape: PrimitiveMesh, pos: Vector3, color: Color) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
@@ -182,13 +191,14 @@ func _ready():
 	hud.modulate = Color("eef8ed")
 	layer.add_child(hud)
 	var controls := Label.new()
-	controls.text = "WASD   Move   /   RMB   Orbit   /   Wheel   Zoom   /   F   AOI ring   /   F3   Debug   /   ESC   Char Select"
-	controls.position = Vector2(26,676)
+	controls.text = "WASD Move / RMB Orbit / F AOI / F3 Debug / M Mail / B Build / Space Attack / Q Quest / G Mount / ESC Char"
+	controls.position = Vector2(20,676)
 	controls.add_theme_constant_override("outline_size",5)
 	layer.add_child(controls)
 	minimap.position = Vector2(1060,20)
 	layer.add_child(minimap)
 	_build_debug_overlay(layer)
+	_build_mail_ui(layer)
 	_build_auth_ui(layer)
 	net.moved.connect(on_move)
 	net.area.connect(on_area)
@@ -198,7 +208,84 @@ func _ready():
 	net.characters_loaded.connect(_on_characters_loaded)
 	net.entered_world.connect(_on_entered_world)
 	net.auth_error.connect(_on_auth_error)
+	net.mails_loaded.connect(_on_mails_loaded)
+	net.mail_detail_loaded.connect(_on_mail_detail_loaded)
+	net.mail_badge_updated.connect(_on_mail_badge_updated)
+	net.gameplay_notice.connect(func(msg: String): last_notice = msg)
 	add_child(net)
+
+func _build_mail_ui(layer: CanvasLayer):
+	mail_panel = ColorRect.new()
+	mail_panel.color = Color(0.04, 0.07, 0.11, 0.93)
+	mail_panel.position = Vector2(440, 120)
+	mail_panel.size = Vector2(480, 440)
+	mail_panel.visible = false
+	layer.add_child(mail_panel)
+	var box_v := VBoxContainer.new()
+	box_v.position = Vector2(16, 14)
+	box_v.size = Vector2(448, 412)
+	mail_panel.add_child(box_v)
+	var hdr := Label.new()
+	hdr.text = "MAILBOX (M to close)"
+	hdr.add_theme_font_size_override("font_size", 18)
+	box_v.add_child(hdr)
+	mail_list = ItemList.new()
+	mail_list.custom_minimum_size = Vector2(440, 180)
+	mail_list.item_selected.connect(func(idx: int):
+		if idx >= 0 and idx < known_mails.size():
+			net.read_mail(int(known_mails[idx]["id"]))
+	)
+	box_v.add_child(mail_list)
+	mail_body_label = Label.new()
+	mail_body_label.custom_minimum_size = Vector2(440, 120)
+	mail_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	box_v.add_child(mail_body_label)
+	var btns := HBoxContainer.new()
+	box_v.add_child(btns)
+	var b_claim := Button.new()
+	b_claim.text = "Claim"
+	b_claim.pressed.connect(func():
+		var sel := mail_list.get_selected_items()
+		if not sel.is_empty():
+			net.claim_mail(int(known_mails[sel[0]]["id"]))
+	)
+	btns.add_child(b_claim)
+	var b_all := Button.new()
+	b_all.text = "Claim All"
+	b_all.pressed.connect(func(): net.claim_all_mails())
+	btns.add_child(b_all)
+	var b_del := Button.new()
+	b_del.text = "Delete"
+	b_del.pressed.connect(func():
+		var sel := mail_list.get_selected_items()
+		if not sel.is_empty():
+			net.delete_mail(int(known_mails[sel[0]]["id"]))
+	)
+	btns.add_child(b_del)
+	var b_clean := Button.new()
+	b_clean.text = "Clean Read"
+	b_clean.pressed.connect(func(): net.delete_read_mails())
+	btns.add_child(b_clean)
+
+func _on_mails_loaded(data: Dictionary):
+	known_mails = data.get("headers", [])
+	mail_list.clear()
+	for m in known_mails:
+		var flags := ""
+		if not m.get("read", false): flags += "[NEW] "
+		if m.get("has_attachments", false) and not m.get("claimed", false): flags += "[GIFT] "
+		mail_list.add_item("%s%s (%s)" % [flags, str(m.get("title", "")), str(m.get("from_name", ""))])
+
+func _on_mail_detail_loaded(detail: Dictionary):
+	var h: Dictionary = detail.get("header", {})
+	mail_body_label.text = "%s\nFrom: %s  Gold: %d  Gems: %d\n\n%s" % [
+		str(h.get("title", "")), str(h.get("from_name", "")),
+		int(h.get("gold", 0)), int(h.get("gems", 0)), str(detail.get("content", ""))
+	]
+
+func _on_mail_badge_updated(unread: int, unclaimed: int):
+	mail_unread = unread
+	mail_unclaimed = unclaimed
 
 func _build_debug_overlay(layer: CanvasLayer):
 	debug_panel = ColorRect.new()
@@ -286,7 +373,7 @@ func _build_auth_ui(layer: CanvasLayer):
 		var idx: int = sel[0]
 		var entry: Dictionary = known_servers[idx]
 		auth_err_label.text = ""
-		net.select_server(str(entry.get("serverId", "")), str(entry.get("gateUrl", "")))
+		net.select_server(str(entry.get("serverId", "")))
 	)
 	srv_btns.add_child(btn_conn)
 	var btn_logout := Button.new()
@@ -343,7 +430,9 @@ func _on_servers_loaded(servers: Array):
 	known_servers = servers
 	server_list.clear()
 	for s in servers:
-		server_list.add_item("%s  (%s)" % [str(s.get("serverId", "")), str(s.get("gateUrl", ""))])
+		var trs: Array = s.get("transports", [])
+		var tr_text := ",".join(PackedStringArray(trs)) if not trs.is_empty() else "ws"
+		server_list.add_item("%s  [%s | %s]" % [str(s.get("serverId", "")), str(s.get("status", "online")), tr_text])
 	if servers.size() > 0:
 		server_list.select(0)
 
@@ -452,8 +541,23 @@ func _unhandled_input(event):
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F3:
 		debug_visible = not debug_visible
 		debug_panel.visible = debug_visible
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_M:
+		if net.joined and net.formal_mode:
+			mail_visible = not mail_visible
+			mail_panel.visible = mail_visible
+			if mail_visible:
+				net.list_mails()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE:
+		net.cast_slash_npc(1)
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_Q:
+		net.accept_default_quest()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_G:
+		mounted = not mounted
+		net.toggle_mount(1 if mounted else 0)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_B:
 		build_mode = not build_mode
+		if build_mode and net.formal_mode and net.joined:
+			net.claim_default_plot()
 		if build_mode and ghost_mesh == null:
 			var shape := BoxMesh.new()
 			shape.size = Vector3(2.0, 2.0, 2.0)
@@ -518,7 +622,7 @@ func _process(dt):
 	if state.get(14,0): zone += " / HOT"
 	if state.get(9,0): zone += " / DENIED"
 	elif state.get(3,0): zone += " / BLOCKED"
-	hud.text = "G R A I N    /    FRONTIER     •     %s\n%s    %.0f m world\nPosition   %.2f, %.2f m\nRegion   %d, %d    Node   %d    Epoch   %d\nVisible   %d    AOI   #%d    Packets   %d\nHP   %d/%d (%s)   Target   %s   RTT   %d ms   FPS   %d" % [net.status,zone,last_bound/50.0,goal.x,goal.z,Wire.signed(state.get(5,0)),Wire.signed(state.get(6,0)),state.get(11,0),state.get(7,0),others.size(),net.sequence,net.packets,combat_hp,combat_max_hp,"DEAD" if combat_dead else "ALIVE",combat_target,net.rtt,Engine.get_frames_per_second()]
+	hud.text = "G R A I N    /    FRONTIER     •     %s\n%s    %.0f m world   Mail: %d new / %d gift\nPosition   %.2f, %.2f m   %s\nRegion   %d, %d    Node   %d    Epoch   %d\nVisible   %d    AOI   #%d    Packets   %d\nHP   %d/%d (%s)   RTT   %d ms   FPS   %d" % [net.status,zone,last_bound/50.0,mail_unread,mail_unclaimed,goal.x,goal.z,last_notice,Wire.signed(state.get(5,0)),Wire.signed(state.get(6,0)),state.get(11,0),state.get(7,0),others.size(),net.sequence,net.packets,combat_hp,combat_max_hp,"DEAD" if combat_dead else "ALIVE",net.rtt,Engine.get_frames_per_second()]
 	if debug_visible:
 		var rx := Wire.signed(state.get(5,0))
 		var ry := Wire.signed(state.get(6,0))

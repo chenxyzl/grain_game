@@ -11,6 +11,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
+	pbi "grain_game/proto/gen/inner"
 )
 
 type estateActor struct {
@@ -18,13 +19,19 @@ type estateActor struct {
 	svc *housing.HousingService
 }
 
-func (*estateActor) Started()           {}
-func (*estateActor) PreStop()           {}
-func (*estateActor) Receive(grain.Context) {}
+func (*estateActor) Started() {}
+func (*estateActor) PreStop() {}
+func (e *estateActor) Receive(ctx grain.Context) {
+	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
+		ctx.Reply(housing.HandleServiceRPC(e.svc, env))
+	}
+}
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
 		svc := housing.NewHousingService(nil)
+		svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_1", WorldID: "w1", SceneID: "overworld", MinX: -600, MinY: 200, MaxX: 600, MaxY: 1400})
+		svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_2", WorldID: "w1", SceneID: "overworld", MinX: 800, MinY: 200, MaxX: 2000, MaxY: 1400})
 		opts := []grain.Option{
 			grain.WithLogger(logger),
 			runner.MemberLease(),

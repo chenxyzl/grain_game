@@ -2,6 +2,7 @@ package scene
 
 import (
 	"fmt"
+	"grain_game/apps/shared/world"
 	"os"
 	"strconv"
 )
@@ -10,10 +11,14 @@ type policy struct {
 	half      int32
 	safe      int
 	low, high point
+	statics   *world.StaticMap
 }
 
 func policyFromEnv(capacity int) policy {
-	p := policy{limit, capacity * 2, point{X: -3200, Y: -3200}, point{X: 3200, Y: 3200}}
+	p := policy{half: limit, safe: capacity * 2, low: point{X: -3200, Y: -3200}, high: point{X: 3200, Y: 3200}}
+	if v := os.Getenv("GRAIN_STATIC_COLLISION"); v == "1" {
+		p.statics = world.DefaultStaticMap()
+	}
 	if v := os.Getenv("GRAIN_SMALL_WORLD"); v == "1" {
 		p.half = 6400
 	} else if v != "" && v != "0" {

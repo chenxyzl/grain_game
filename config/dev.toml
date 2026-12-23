@@ -1,2 +1,12 @@
-#集群的名字
+# 开发环境配置（覆盖 config/base.toml 中的非敏感项）
 app = "grain_game_dev"
+
+[auth]
+addr = "127.0.0.1:8443"
+gateSource = "etcd"
+
+[gate]
+host = "127.0.0.1"
+allowGuest = true
+directMove = true
+statsInterval = "30s"

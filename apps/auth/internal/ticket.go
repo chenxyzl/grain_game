@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	ErrTicketInvalid     = errors.New("ticket is invalid or already consumed")
-	ErrTicketExpired     = errors.New("ticket has expired")
-	ErrTicketWrongServer = errors.New("ticket target server mismatch")
-	ErrServerNotFound    = errors.New("target server not found")
+	ErrTicketInvalid        = errors.New("ticket is invalid or already consumed")
+	ErrTicketExpired        = errors.New("ticket has expired")
+	ErrTicketWrongServer    = errors.New("ticket target server mismatch")
+	ErrTicketWrongTransport = errors.New("ticket transport mismatch")
+	ErrServerNotFound       = errors.New("target server not found")
 )
 
 // Ticket represents a short-lived one-time gate admission ticket stored by SHA-256 hash.
@@ -27,12 +28,13 @@ type Ticket struct {
 	SessionID    identity.SessionID `json:"sessionId"`
 	TokenVersion int64              `json:"tokenVersion"`
 	ServerID     string             `json:"serverId"`
+	Transport    string             `json:"transport,omitempty"`
 	ExpiresAt    time.Time          `json:"expiresAt"`
 	CreatedAt    time.Time          `json:"createdAt"`
 }
 
 func (t Ticket) String() string {
-	return fmt.Sprintf("Ticket{AccountID:%d, SessionID:%q, ServerID:%q}", t.AccountID, t.SessionID, t.ServerID)
+	return fmt.Sprintf("Ticket{AccountID:%d, SessionID:%q, ServerID:%q, Transport:%q}", t.AccountID, t.SessionID, t.ServerID, t.Transport)
 }
 
 // TicketStore provides atomic single-use storage for admission tickets.

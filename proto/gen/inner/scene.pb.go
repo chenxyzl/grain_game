@@ -77,7 +77,7 @@ func (x RegionOp_Phase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RegionOp_Phase.Descriptor instead.
 func (RegionOp_Phase) EnumDescriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{15, 0}
+	return file_inner_scene_proto_rawDescGZIP(), []int{17, 0}
 }
 
 type SceneMove struct {
@@ -776,6 +776,152 @@ func (x *CharacterRPC) GetReq() *ret.ReqPack {
 	return nil
 }
 
+// Generic verified envelope for Gate -> Housing / Social / Match / Trade actors.
+type ServiceRPC struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ConnGen       int64                  `protobuf:"varint,4,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
+	GateId        string                 `protobuf:"bytes,5,opt,name=gate_id,json=gateId,proto3" json:"gate_id,omitempty"`
+	Req           *ret.ReqPack           `protobuf:"bytes,6,opt,name=req,proto3" json:"req,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceRPC) Reset() {
+	*x = ServiceRPC{}
+	mi := &file_inner_scene_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceRPC) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceRPC) ProtoMessage() {}
+
+func (x *ServiceRPC) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceRPC.ProtoReflect.Descriptor instead.
+func (*ServiceRPC) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ServiceRPC) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *ServiceRPC) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *ServiceRPC) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ServiceRPC) GetConnGen() int64 {
+	if x != nil {
+		return x.ConnGen
+	}
+	return 0
+}
+
+func (x *ServiceRPC) GetGateId() string {
+	if x != nil {
+		return x.GateId
+	}
+	return ""
+}
+
+func (x *ServiceRPC) GetReq() *ret.ReqPack {
+	if x != nil {
+		return x.Req
+	}
+	return nil
+}
+
+// Server-to-client push routed via Grain EventStream to the recipient's Gate.
+type DirectPush struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RecipientCharId int64                  `protobuf:"varint,1,opt,name=recipient_char_id,json=recipientCharId,proto3" json:"recipient_char_id,omitempty"`
+	RpcId           int32                  `protobuf:"varint,2,opt,name=rpc_id,json=rpcId,proto3" json:"rpc_id,omitempty"`
+	Data            []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DirectPush) Reset() {
+	*x = DirectPush{}
+	mi := &file_inner_scene_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DirectPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DirectPush) ProtoMessage() {}
+
+func (x *DirectPush) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DirectPush.ProtoReflect.Descriptor instead.
+func (*DirectPush) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DirectPush) GetRecipientCharId() int64 {
+	if x != nil {
+		return x.RecipientCharId
+	}
+	return 0
+}
+
+func (x *DirectPush) GetRpcId() int32 {
+	if x != nil {
+		return x.RpcId
+	}
+	return 0
+}
+
+func (x *DirectPush) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 type SpatialBody struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
@@ -794,7 +940,7 @@ type SpatialBody struct {
 
 func (x *SpatialBody) Reset() {
 	*x = SpatialBody{}
-	mi := &file_inner_scene_proto_msgTypes[10]
+	mi := &file_inner_scene_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -806,7 +952,7 @@ func (x *SpatialBody) String() string {
 func (*SpatialBody) ProtoMessage() {}
 
 func (x *SpatialBody) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[10]
+	mi := &file_inner_scene_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -819,7 +965,7 @@ func (x *SpatialBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpatialBody.ProtoReflect.Descriptor instead.
 func (*SpatialBody) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{10}
+	return file_inner_scene_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SpatialBody) GetUid() uint64 {
@@ -909,7 +1055,7 @@ type AttrSnapshot struct {
 
 func (x *AttrSnapshot) Reset() {
 	*x = AttrSnapshot{}
-	mi := &file_inner_scene_proto_msgTypes[11]
+	mi := &file_inner_scene_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1067,7 @@ func (x *AttrSnapshot) String() string {
 func (*AttrSnapshot) ProtoMessage() {}
 
 func (x *AttrSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[11]
+	mi := &file_inner_scene_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1080,7 @@ func (x *AttrSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttrSnapshot.ProtoReflect.Descriptor instead.
 func (*AttrSnapshot) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{11}
+	return file_inner_scene_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AttrSnapshot) GetUid() uint64 {
@@ -1012,7 +1158,7 @@ type AttrSyncReply struct {
 
 func (x *AttrSyncReply) Reset() {
 	*x = AttrSyncReply{}
-	mi := &file_inner_scene_proto_msgTypes[12]
+	mi := &file_inner_scene_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1170,7 @@ func (x *AttrSyncReply) String() string {
 func (*AttrSyncReply) ProtoMessage() {}
 
 func (x *AttrSyncReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[12]
+	mi := &file_inner_scene_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1183,7 @@ func (x *AttrSyncReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttrSyncReply.ProtoReflect.Descriptor instead.
 func (*AttrSyncReply) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{12}
+	return file_inner_scene_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AttrSyncReply) GetApplied() bool {
@@ -1077,7 +1223,7 @@ type AttrPullRequest struct {
 
 func (x *AttrPullRequest) Reset() {
 	*x = AttrPullRequest{}
-	mi := &file_inner_scene_proto_msgTypes[13]
+	mi := &file_inner_scene_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1089,7 +1235,7 @@ func (x *AttrPullRequest) String() string {
 func (*AttrPullRequest) ProtoMessage() {}
 
 func (x *AttrPullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[13]
+	mi := &file_inner_scene_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1102,7 +1248,7 @@ func (x *AttrPullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttrPullRequest.ProtoReflect.Descriptor instead.
 func (*AttrPullRequest) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{13}
+	return file_inner_scene_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AttrPullRequest) GetUid() uint64 {
@@ -1123,7 +1269,7 @@ type SpatialZone struct {
 
 func (x *SpatialZone) Reset() {
 	*x = SpatialZone{}
-	mi := &file_inner_scene_proto_msgTypes[14]
+	mi := &file_inner_scene_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1281,7 @@ func (x *SpatialZone) String() string {
 func (*SpatialZone) ProtoMessage() {}
 
 func (x *SpatialZone) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[14]
+	mi := &file_inner_scene_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1294,7 @@ func (x *SpatialZone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpatialZone.ProtoReflect.Descriptor instead.
 func (*SpatialZone) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{14}
+	return file_inner_scene_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SpatialZone) GetX() int32 {
@@ -1190,7 +1336,7 @@ type RegionOp struct {
 
 func (x *RegionOp) Reset() {
 	*x = RegionOp{}
-	mi := &file_inner_scene_proto_msgTypes[15]
+	mi := &file_inner_scene_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1348,7 @@ func (x *RegionOp) String() string {
 func (*RegionOp) ProtoMessage() {}
 
 func (x *RegionOp) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[15]
+	mi := &file_inner_scene_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1361,7 @@ func (x *RegionOp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionOp.ProtoReflect.Descriptor instead.
 func (*RegionOp) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{15}
+	return file_inner_scene_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RegionOp) GetToken() string {
@@ -1303,7 +1449,7 @@ type RegionView struct {
 
 func (x *RegionView) Reset() {
 	*x = RegionView{}
-	mi := &file_inner_scene_proto_msgTypes[16]
+	mi := &file_inner_scene_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1315,7 +1461,7 @@ func (x *RegionView) String() string {
 func (*RegionView) ProtoMessage() {}
 
 func (x *RegionView) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[16]
+	mi := &file_inner_scene_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1328,7 +1474,7 @@ func (x *RegionView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionView.ProtoReflect.Descriptor instead.
 func (*RegionView) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{16}
+	return file_inner_scene_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RegionView) GetOk() bool {
@@ -1392,7 +1538,7 @@ type RegionCursor struct {
 
 func (x *RegionCursor) Reset() {
 	*x = RegionCursor{}
-	mi := &file_inner_scene_proto_msgTypes[17]
+	mi := &file_inner_scene_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1404,7 +1550,7 @@ func (x *RegionCursor) String() string {
 func (*RegionCursor) ProtoMessage() {}
 
 func (x *RegionCursor) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[17]
+	mi := &file_inner_scene_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1417,7 +1563,7 @@ func (x *RegionCursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionCursor.ProtoReflect.Descriptor instead.
 func (*RegionCursor) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{17}
+	return file_inner_scene_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RegionCursor) GetX() int32 {
@@ -1460,7 +1606,7 @@ type RegionDelta struct {
 
 func (x *RegionDelta) Reset() {
 	*x = RegionDelta{}
-	mi := &file_inner_scene_proto_msgTypes[18]
+	mi := &file_inner_scene_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1472,7 +1618,7 @@ func (x *RegionDelta) String() string {
 func (*RegionDelta) ProtoMessage() {}
 
 func (x *RegionDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[18]
+	mi := &file_inner_scene_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1485,7 +1631,7 @@ func (x *RegionDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionDelta.ProtoReflect.Descriptor instead.
 func (*RegionDelta) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{18}
+	return file_inner_scene_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RegionDelta) GetCursor() *RegionCursor {
@@ -1524,7 +1670,7 @@ type FrameTick struct {
 
 func (x *FrameTick) Reset() {
 	*x = FrameTick{}
-	mi := &file_inner_scene_proto_msgTypes[19]
+	mi := &file_inner_scene_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +1682,7 @@ func (x *FrameTick) String() string {
 func (*FrameTick) ProtoMessage() {}
 
 func (x *FrameTick) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[19]
+	mi := &file_inner_scene_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +1695,7 @@ func (x *FrameTick) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FrameTick.ProtoReflect.Descriptor instead.
 func (*FrameTick) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{19}
+	return file_inner_scene_proto_rawDescGZIP(), []int{21}
 }
 
 type AreaQuery struct {
@@ -1563,7 +1709,7 @@ type AreaQuery struct {
 
 func (x *AreaQuery) Reset() {
 	*x = AreaQuery{}
-	mi := &file_inner_scene_proto_msgTypes[20]
+	mi := &file_inner_scene_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1575,7 +1721,7 @@ func (x *AreaQuery) String() string {
 func (*AreaQuery) ProtoMessage() {}
 
 func (x *AreaQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[20]
+	mi := &file_inner_scene_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1588,7 +1734,7 @@ func (x *AreaQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AreaQuery.ProtoReflect.Descriptor instead.
 func (*AreaQuery) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{20}
+	return file_inner_scene_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AreaQuery) GetUid() uint64 {
@@ -1622,7 +1768,7 @@ type Patrol struct {
 
 func (x *Patrol) Reset() {
 	*x = Patrol{}
-	mi := &file_inner_scene_proto_msgTypes[21]
+	mi := &file_inner_scene_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1634,7 +1780,7 @@ func (x *Patrol) String() string {
 func (*Patrol) ProtoMessage() {}
 
 func (x *Patrol) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[21]
+	mi := &file_inner_scene_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1647,7 +1793,7 @@ func (x *Patrol) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Patrol.ProtoReflect.Descriptor instead.
 func (*Patrol) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{21}
+	return file_inner_scene_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Patrol) GetUid() uint64 {
@@ -1672,7 +1818,7 @@ type AreaFlush struct {
 
 func (x *AreaFlush) Reset() {
 	*x = AreaFlush{}
-	mi := &file_inner_scene_proto_msgTypes[22]
+	mi := &file_inner_scene_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1684,7 +1830,7 @@ func (x *AreaFlush) String() string {
 func (*AreaFlush) ProtoMessage() {}
 
 func (x *AreaFlush) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[22]
+	mi := &file_inner_scene_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1697,7 +1843,7 @@ func (x *AreaFlush) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AreaFlush.ProtoReflect.Descriptor instead.
 func (*AreaFlush) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{22}
+	return file_inner_scene_proto_rawDescGZIP(), []int{24}
 }
 
 type RegionBatch struct {
@@ -1713,7 +1859,7 @@ type RegionBatch struct {
 
 func (x *RegionBatch) Reset() {
 	*x = RegionBatch{}
-	mi := &file_inner_scene_proto_msgTypes[23]
+	mi := &file_inner_scene_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1725,7 +1871,7 @@ func (x *RegionBatch) String() string {
 func (*RegionBatch) ProtoMessage() {}
 
 func (x *RegionBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[23]
+	mi := &file_inner_scene_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1738,7 +1884,7 @@ func (x *RegionBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegionBatch.ProtoReflect.Descriptor instead.
 func (*RegionBatch) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{23}
+	return file_inner_scene_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RegionBatch) GetX() int32 {
@@ -1784,7 +1930,7 @@ type LeaseWake struct {
 
 func (x *LeaseWake) Reset() {
 	*x = LeaseWake{}
-	mi := &file_inner_scene_proto_msgTypes[24]
+	mi := &file_inner_scene_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1796,7 +1942,7 @@ func (x *LeaseWake) String() string {
 func (*LeaseWake) ProtoMessage() {}
 
 func (x *LeaseWake) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[24]
+	mi := &file_inner_scene_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1809,7 +1955,7 @@ func (x *LeaseWake) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaseWake.ProtoReflect.Descriptor instead.
 func (*LeaseWake) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{24}
+	return file_inner_scene_proto_rawDescGZIP(), []int{26}
 }
 
 var File_inner_scene_proto protoreflect.FileDescriptor
@@ -1882,7 +2028,22 @@ const file_inner_scene_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x19\n" +
 	"\bconn_gen\x18\x04 \x01(\x03R\aconnGen\x12\x1e\n" +
-	"\x03req\x18\x05 \x01(\v2\f.ret.ReqPackR\x03req\"\xea\x01\n" +
+	"\x03req\x18\x05 \x01(\v2\f.ret.ReqPackR\x03req\"\xc1\x01\n" +
+	"\n" +
+	"ServiceRPC\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x19\n" +
+	"\bconn_gen\x18\x04 \x01(\x03R\aconnGen\x12\x17\n" +
+	"\agate_id\x18\x05 \x01(\tR\x06gateId\x12\x1e\n" +
+	"\x03req\x18\x06 \x01(\v2\f.ret.ReqPackR\x03req\"c\n" +
+	"\n" +
+	"DirectPush\x12*\n" +
+	"\x11recipient_char_id\x18\x01 \x01(\x03R\x0frecipientCharId\x12\x15\n" +
+	"\x06rpc_id\x18\x02 \x01(\x05R\x05rpcId\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"\xea\x01\n" +
 	"\vSpatialBody\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
@@ -1989,7 +2150,7 @@ func file_inner_scene_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_scene_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_inner_scene_proto_goTypes = []any{
 	(RegionOp_Phase)(0),       // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),         // 1: inner.SceneMove
@@ -2002,49 +2163,52 @@ var file_inner_scene_proto_goTypes = []any{
 	(*AccountRPC)(nil),        // 8: inner.AccountRPC
 	(*AccountRPCReply)(nil),   // 9: inner.AccountRPCReply
 	(*CharacterRPC)(nil),      // 10: inner.CharacterRPC
-	(*SpatialBody)(nil),       // 11: inner.SpatialBody
-	(*AttrSnapshot)(nil),      // 12: inner.AttrSnapshot
-	(*AttrSyncReply)(nil),     // 13: inner.AttrSyncReply
-	(*AttrPullRequest)(nil),   // 14: inner.AttrPullRequest
-	(*SpatialZone)(nil),       // 15: inner.SpatialZone
-	(*RegionOp)(nil),          // 16: inner.RegionOp
-	(*RegionView)(nil),        // 17: inner.RegionView
-	(*RegionCursor)(nil),      // 18: inner.RegionCursor
-	(*RegionDelta)(nil),       // 19: inner.RegionDelta
-	(*FrameTick)(nil),         // 20: inner.FrameTick
-	(*AreaQuery)(nil),         // 21: inner.AreaQuery
-	(*Patrol)(nil),            // 22: inner.Patrol
-	(*AreaFlush)(nil),         // 23: inner.AreaFlush
-	(*RegionBatch)(nil),       // 24: inner.RegionBatch
-	(*LeaseWake)(nil),         // 25: inner.LeaseWake
-	(*ret.Move_Request)(nil),  // 26: ret.Move.Request
-	(*ret.ReqPack)(nil),       // 27: ret.ReqPack
-	(*ret.ReplyPack)(nil),     // 28: ret.ReplyPack
-	(*ret.Move_Reply)(nil),    // 29: ret.Move.Reply
+	(*ServiceRPC)(nil),        // 11: inner.ServiceRPC
+	(*DirectPush)(nil),        // 12: inner.DirectPush
+	(*SpatialBody)(nil),       // 13: inner.SpatialBody
+	(*AttrSnapshot)(nil),      // 14: inner.AttrSnapshot
+	(*AttrSyncReply)(nil),     // 15: inner.AttrSyncReply
+	(*AttrPullRequest)(nil),   // 16: inner.AttrPullRequest
+	(*SpatialZone)(nil),       // 17: inner.SpatialZone
+	(*RegionOp)(nil),          // 18: inner.RegionOp
+	(*RegionView)(nil),        // 19: inner.RegionView
+	(*RegionCursor)(nil),      // 20: inner.RegionCursor
+	(*RegionDelta)(nil),       // 21: inner.RegionDelta
+	(*FrameTick)(nil),         // 22: inner.FrameTick
+	(*AreaQuery)(nil),         // 23: inner.AreaQuery
+	(*Patrol)(nil),            // 24: inner.Patrol
+	(*AreaFlush)(nil),         // 25: inner.AreaFlush
+	(*RegionBatch)(nil),       // 26: inner.RegionBatch
+	(*LeaseWake)(nil),         // 27: inner.LeaseWake
+	(*ret.Move_Request)(nil),  // 28: ret.Move.Request
+	(*ret.ReqPack)(nil),       // 29: ret.ReqPack
+	(*ret.ReplyPack)(nil),     // 30: ret.ReplyPack
+	(*ret.Move_Reply)(nil),    // 31: ret.Move.Reply
 }
 var file_inner_scene_proto_depIdxs = []int32{
-	26, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	27, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
-	28, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
-	27, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
-	0,  // 4: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
-	11, // 5: inner.RegionOp.body:type_name -> inner.SpatialBody
-	15, // 6: inner.RegionOp.closed:type_name -> inner.SpatialZone
-	1,  // 7: inner.RegionOp.input:type_name -> inner.SceneMove
-	18, // 8: inner.RegionOp.peers:type_name -> inner.RegionCursor
-	11, // 9: inner.RegionView.bodies:type_name -> inner.SpatialBody
-	15, // 10: inner.RegionView.closed:type_name -> inner.SpatialZone
-	29, // 11: inner.RegionView.result:type_name -> ret.Move.Reply
-	19, // 12: inner.RegionView.delta:type_name -> inner.RegionDelta
-	18, // 13: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
-	11, // 14: inner.RegionDelta.changed:type_name -> inner.SpatialBody
-	11, // 15: inner.RegionDelta.removed:type_name -> inner.SpatialBody
-	19, // 16: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	28, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	29, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
+	30, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
+	29, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
+	29, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
+	0,  // 5: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
+	13, // 6: inner.RegionOp.body:type_name -> inner.SpatialBody
+	17, // 7: inner.RegionOp.closed:type_name -> inner.SpatialZone
+	1,  // 8: inner.RegionOp.input:type_name -> inner.SceneMove
+	20, // 9: inner.RegionOp.peers:type_name -> inner.RegionCursor
+	13, // 10: inner.RegionView.bodies:type_name -> inner.SpatialBody
+	17, // 11: inner.RegionView.closed:type_name -> inner.SpatialZone
+	31, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
+	21, // 13: inner.RegionView.delta:type_name -> inner.RegionDelta
+	20, // 14: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
+	13, // 15: inner.RegionDelta.changed:type_name -> inner.SpatialBody
+	13, // 16: inner.RegionDelta.removed:type_name -> inner.SpatialBody
+	21, // 17: inner.RegionBatch.delta:type_name -> inner.RegionDelta
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_inner_scene_proto_init() }
@@ -2058,7 +2222,7 @@ func file_inner_scene_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_scene_proto_rawDesc), len(file_inner_scene_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   25,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

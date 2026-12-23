@@ -1,7 +1,13 @@
-#集群的名字
+# 生产环境配置（覆盖 config/base.toml 中的非敏感项；凭据与私有拓扑由 secret.toml 或环境变量注入）
 app = "grain_game"
-#集群的etcd地址
 etcd = ["127.0.0.1:2379"]
 
+[auth]
+addr = "0.0.0.0:8443"
+gateSource = "static"
+
 [gate]
+host = "0.0.0.0"
 allowGuest = false
+directMove = true
+statsInterval = "30s"

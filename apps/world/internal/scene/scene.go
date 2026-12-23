@@ -49,7 +49,11 @@ func (s *Scene) SetStatics(m *world.StaticMap) { s.statics = m }
 // Test the closest point on the entire segment, including both endpoints.
 // Exact contact is allowed, so adjacent players can move apart.
 func (s *Scene) free(uid world.ID, a, b point) bool {
-	if s.statics != nil && s.statics.SegmentBlocked(a, b, Radius) {
+	st := s.statics
+	if st == nil {
+		st = s.policy.statics
+	}
+	if st != nil && st.SegmentBlocked(a, b, Radius) {
 		return false
 	}
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)

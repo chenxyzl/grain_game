@@ -16,6 +16,10 @@
 
 修改协议先改 proto/file，再用 protoc 生成 proto/gen，勿手改生成文件。按变更范围运行测试和竞态检查。压测记录环境、负载模型、失败数和分位数，区分连接、场景模拟和端到端负载。禁止将真实凭据、私有配置或含凭据的日志提交到仓库。
 
+## 配置分层规范
+
+所有需要配置的项都必须先在 `config/base.toml` 中声明键与安全默认值，防止多环境维护时漏字段。敏感凭据、密钥、私有连接串与证书私钥路径在 `config/base.toml` 中一律留空字符串 `""` 仅作字段占位，严禁写入真实值；非敏感环境差异在 `config/dev.toml`、`config/release.toml` 分别覆盖；真实凭据与私有拓扑仅通过未入库的 `config/secret.toml`（参照 `config/secret.example.toml`）或环境变量注入，且凭据不得进入 `config.Get()`、`String()` 或日志。
+
 <!-- CODEGRAPH_START -->
 ## CodeGraph
 

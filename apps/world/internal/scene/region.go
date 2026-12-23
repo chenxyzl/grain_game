@@ -7,7 +7,6 @@ import (
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
-
 	"time"
 )
 
@@ -35,11 +34,11 @@ type regionActor struct {
 
 func (a *regionActor) Started() {
 	a.feed.started = time.Now().UnixNano()
-	key, err := world.ParseRegionName(a.Self().Name())
+	addr, err := world.ParseRegionAddress(a.Self().Name())
 	if err != nil {
 		panic(err)
 	}
-	a.feed.key = key
+	a.feed.key = addr.Coord
 }
 func (a *regionActor) PreStop() {
 	for _, w := range a.queue {

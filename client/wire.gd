@@ -58,6 +58,98 @@ static func select_character(char_id: int) -> PackedByteArray:
 	field(buf, 1, char_id)
 	return buf
 
+static func mail_id_req(mail_id: int) -> PackedByteArray:
+	var buf := PackedByteArray()
+	field(buf, 1, mail_id)
+	return buf
+
+static func list_mails_req(offset := 0, limit := 50) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if offset > 0:
+		field(buf, 1, offset)
+	if limit > 0:
+		field(buf, 2, limit)
+	return buf
+
+static func send_player_mail_req(to_uid: int, title: String, content: String, gold: int, req_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	field(buf, 1, to_uid)
+	str_field(buf, 2, title)
+	str_field(buf, 3, content)
+	if gold > 0:
+		field(buf, 4, gold)
+	str_field(buf, 5, req_id)
+	return buf
+
+static func equip_item_req(item_uid: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, item_uid)
+	return buf
+
+static func select_target_req(target_id: int, is_npc: bool) -> PackedByteArray:
+	var buf := PackedByteArray()
+	field(buf, 1, target_id)
+	if is_npc:
+		field(buf, 2, 1)
+	return buf
+
+static func cast_skill_req(skill_id: int, cast_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	field(buf, 1, skill_id)
+	str_field(buf, 2, cast_id)
+	return buf
+
+static func quest_id_req(quest_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, quest_id)
+	return buf
+
+static func toggle_mount_req(mount_id: int) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if mount_id > 0:
+		field(buf, 1, mount_id)
+	return buf
+
+static func claim_plot_req(plot_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, plot_id)
+	return buf
+
+static func decode_mail_header(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"id": f.get(1, 0),
+		"from_name": decode_string(f.get(4, PackedByteArray())),
+		"title": decode_string(f.get(5, PackedByteArray())),
+		"read": f.get(8, 0) == 1,
+		"claimed": f.get(9, 0) == 1,
+		"has_attachments": f.get(10, 0) == 1,
+		"gold": f.get(11, 0),
+		"gems": f.get(12, 0),
+		"is_system": f.get(13, 0) == 1,
+	}
+
+static func decode_mail_headers_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var list := []
+	for item in f.get(1, []):
+		list.append(decode_mail_header(item))
+	return {
+		"headers": list,
+		"total": f.get(2, 0),
+		"unread": f.get(3, 0),
+		"unclaimed": f.get(4, 0),
+	}
+
+static func decode_mail_detail_reply(payload: PackedByteArray) -> Dictionary:
+	var outer := new().decode(payload)
+	var detail_raw: PackedByteArray = outer.get(1, PackedByteArray())
+	var f := new().decode(detail_raw)
+	return {
+		"header": decode_mail_header(f.get(1, PackedByteArray())),
+		"content": decode_string(f.get(2, PackedByteArray())),
+	}
+
 static func move(delta: Vector2i, input_seq := 0) -> PackedByteArray:
 	var buf := PackedByteArray()
 	field(buf, 1, (delta.x << 1) ^ (delta.x >> 31))

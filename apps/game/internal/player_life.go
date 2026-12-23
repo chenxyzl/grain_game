@@ -16,6 +16,9 @@ func (p *Player) onTick() {
 		}
 	})
 	nowUnix := time.Now().Unix()
+	if p.onFlush != nil {
+		p.onFlush(false)
+	}
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
 	}

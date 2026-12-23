@@ -1,0 +1,248 @@
+// Package combat provides shared skill, buff, cooldown, damage, death, and respawn logic.
+package combat
+
+import (
+	"errors"
+	"math"
+	"sync"
+	"time"
+
+	"grain_game/apps/shared/world"
+)
+
+var (
+	ErrUnitNotFound    = errors.New("combat unit not found")
+	ErrSkillNotFound   = errors.New("skill not defined")
+	ErrSkillNotLearned = errors.New("skill not learned")
+	ErrCasterDead      = errors.New("caster is dead")
+	ErrInvalidTarget   = errors.New("invalid or dead target")
+	ErrOutOfRange      = errors.New("target out of skill range")
+	ErrOnCooldown      = errors.New("skill is on cooldown")
+	ErrDuplicateCast   = errors.New("duplicate cast request")
+	ErrNotDead         = errors.New("unit is not dead")
+)
+
+type UnitStats struct {
+	MaxHP     int32
+	CurrentHP int32
+	Attack    int32
+	Defense   int32
+}
+
+type SkillDef struct {
+	SkillID         uint32
+	Name            string
+	RangeCm         int32
+	Cooldown        time.Duration
+	BaseDamage      int32
+	HealAmount      int32
+	BuffAttackBonus int32
+	BuffDuration    time.Duration
+	SelfOnly        bool
+}
+
+type ActiveBuff struct {
+	SkillID     uint32
+	AttackBonus int32
+	ExpiresAt   time.Time
+}
+
+type Unit struct {
+	ID        world.ID
+	Pos       world.Point
+	Stats     UnitStats
+	Learned   map[uint32]bool
+	Target    *world.ID
+	Cooldowns map[uint32]time.Time
+	Buffs     []ActiveBuff
+	SeenCasts map[string]bool
+	Dead      bool
+}
+
+type CastResult struct {
+	CasterID    world.ID
+	TargetID    world.ID
+	SkillID     uint32
+	Damage      int32
+	Healed      int32
+	TargetHP    int32
+	TargetDead  bool
+	BuffApplied bool
+}
+
+type Engine struct {
+	mu     sync.Mutex
+	skills map[uint32]SkillDef
+	units  map[world.ID]*Unit
+}
+
+func NewEngine() *Engine {
+	return &Engine{
+		skills: make(map[uint32]SkillDef),
+		units:  make(map[world.ID]*Unit),
+	}
+}
+
+func (c *Engine) RegisterSkill(def SkillDef) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.skills[def.SkillID] = def
+}
+
+func (c *Engine) UpsertUnit(id world.ID, pos world.Point, maxHP, attack, defense int32) *Unit {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		u = &Unit{
+			ID:        id,
+			Stats:     UnitStats{MaxHP: maxHP, CurrentHP: maxHP, Attack: attack, Defense: defense},
+			Learned:   make(map[uint32]bool),
+			Cooldowns: make(map[uint32]time.Time),
+			SeenCasts: make(map[string]bool),
+		}
+		c.units[id] = u
+	} else {
+		u.Stats.MaxHP = maxHP
+		u.Stats.Attack = attack
+		u.Stats.Defense = defense
+		if u.Stats.CurrentHP > maxHP {
+			u.Stats.CurrentHP = maxHP
+		}
+	}
+	u.Pos = pos
+	return u
+}
+
+func (c *Engine) LearnSkill(id world.ID, skillID uint32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.skills[skillID]; !ok {
+		return ErrSkillNotFound
+	}
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
+	}
+	u.Learned[skillID] = true
+	return nil
+}
+
+func (c *Engine) SelectTarget(id, targetID world.ID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
+	}
+	if _, ok := c.units[targetID]; !ok {
+		return ErrInvalidTarget
+	}
+	t := targetID
+	u.Target = &t
+	return nil
+}
+
+func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now time.Time) (*CastResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	caster, ok := c.units[casterID]
+	if !ok {
+		return nil, ErrUnitNotFound
+	}
+	if caster.Dead {
+		return nil, ErrCasterDead
+	}
+	def, ok := c.skills[skillID]
+	if !ok {
+		return nil, ErrSkillNotFound
+	}
+	if !caster.Learned[skillID] {
+		return nil, ErrSkillNotLearned
+	}
+	if castID != "" && caster.SeenCasts[castID] {
+		return nil, ErrDuplicateCast
+	}
+	if readyAt, ok := caster.Cooldowns[skillID]; ok && now.Before(readyAt) {
+		return nil, ErrOnCooldown
+	}
+	var target *Unit
+	if def.SelfOnly {
+		target = caster
+	} else {
+		if caster.Target == nil {
+			return nil, ErrInvalidTarget
+		}
+		target = c.units[*caster.Target]
+		if target == nil || target.Dead {
+			return nil, ErrInvalidTarget
+		}
+		if math.Hypot(float64(target.Pos.X-caster.Pos.X), float64(target.Pos.Y-caster.Pos.Y)) > float64(def.RangeCm) {
+			return nil, ErrOutOfRange
+		}
+	}
+	if castID != "" {
+		caster.SeenCasts[castID] = true
+	}
+	if def.Cooldown > 0 {
+		caster.Cooldowns[skillID] = now.Add(def.Cooldown)
+	}
+	res := &CastResult{CasterID: casterID, TargetID: target.ID, SkillID: skillID}
+	effAtk := caster.Stats.Attack
+	kept := caster.Buffs[:0]
+	for _, b := range caster.Buffs {
+		if now.Before(b.ExpiresAt) {
+			kept = append(kept, b)
+			effAtk += b.AttackBonus
+		}
+	}
+	caster.Buffs = kept
+	if def.BuffDuration > 0 {
+		target.Buffs = append(target.Buffs, ActiveBuff{SkillID: skillID, AttackBonus: def.BuffAttackBonus, ExpiresAt: now.Add(def.BuffDuration)})
+		res.BuffApplied = true
+	}
+	if def.HealAmount > 0 {
+		before := target.Stats.CurrentHP
+		target.Stats.CurrentHP = min(target.Stats.MaxHP, target.Stats.CurrentHP+def.HealAmount)
+		res.Healed = target.Stats.CurrentHP - before
+	}
+	if def.BaseDamage > 0 {
+		dmg := max(int32(1), def.BaseDamage+effAtk-target.Stats.Defense)
+		target.Stats.CurrentHP -= dmg
+		if target.Stats.CurrentHP <= 0 {
+			target.Stats.CurrentHP = 0
+			target.Dead = true
+			res.TargetDead = true
+		}
+		res.Damage = dmg
+	}
+	res.TargetHP = target.Stats.CurrentHP
+	return res, nil
+}
+
+func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
+	}
+	if !u.Dead {
+		return ErrNotDead
+	}
+	u.Dead = false
+	u.Pos = spawnPos
+	u.Buffs = nil
+	u.Stats.CurrentHP = u.Stats.MaxHP
+	return nil
+}
+
+func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, exists := c.units[id]
+	if !exists {
+		return 0, 0, false, false
+	}
+	return u.Stats.CurrentHP, u.Stats.MaxHP, u.Dead, true
+}

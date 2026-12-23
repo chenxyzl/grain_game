@@ -27,7 +27,7 @@ BUILD_CMD=go build $(BUILD_FLAGS)
 #proto可执行文件位置
 export PATH := $(CURRENT_DIR)/tools/:$(PATH)
 
-all: auth gate game world housing
+all: auth gate game world housing social match trade
 
 version:
 	@echo CURRENT_DIR:$(CURRENT_DIR)
@@ -51,6 +51,15 @@ world: version
 
 housing: version
 	$(BUILD_CMD) -o ./bin/housing apps/housing/cmd/main.go
+
+social: version
+	$(BUILD_CMD) -o ./bin/social apps/social/cmd/main.go
+
+match: version
+	$(BUILD_CMD) -o ./bin/match apps/match/cmd/main.go
+
+trade: version
+	$(BUILD_CMD) -o ./bin/trade apps/trade/cmd/main.go
 
 clean:
 	cd bin && ./run.sh clean

@@ -9,8 +9,19 @@ signal servers_loaded(servers: Array)
 signal characters_loaded(characters: Array)
 signal entered_world(character: Dictionary)
 signal auth_error(message: String)
+signal mails_loaded(data: Dictionary)
+signal mail_detail_loaded(detail: Dictionary)
+signal mail_badge_updated(unread: int, unclaimed: int)
+signal gameplay_notice(message: String)
 
 var peer := WebSocketPeer.new()
+var tcp_peer := StreamPeerTCP.new()
+var tls_peer: StreamPeerTLS = null
+var tcp_rx_buf := PackedByteArray()
+var transport_mode := "ws" # ws | tcp (PC TCP+TLS with 4-byte BE length framing)
+var tcp_endpoint := ""
+var tcp_host := ""
+var tcp_use_tls := true
 var endpoint := "ws://127.0.0.1:8080/ws"
 var auth_url := ""
 var insecure_tls := false
@@ -62,6 +73,10 @@ func _ready():
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--url="):
 			endpoint = arg.trim_prefix("--url=")
+		elif arg.begins_with("--transport="):
+			transport_mode = arg.trim_prefix("--transport=").to_lower()
+		elif arg.begins_with("--tcp="):
+			tcp_endpoint = arg.trim_prefix("--tcp=")
 		elif arg.begins_with("--auth="):
 			auth_url = arg.trim_prefix("--auth=").trim_suffix("/")
 			formal_mode = true
@@ -77,6 +92,8 @@ func _ready():
 			cli_server = arg.trim_prefix("--server=")
 		elif arg.begins_with("--char="):
 			cli_char = arg.trim_prefix("--char=")
+	if OS.has_feature("web") or transport_mode != "tcp":
+		transport_mode = "ws"
 
 	if formal_mode:
 		stage = "login"
@@ -155,6 +172,7 @@ func select_server(server_id: String, fallback_gate_url := ""):
 	status = "Requesting admission ticket..."
 	_http_json("ticket", HTTPClient.METHOD_POST, "/v1/tickets", {
 		"serverId": server_id,
+		"transport": transport_mode,
 	}, PackedStringArray(["Authorization: Bearer " + session_token]))
 
 func logout_account():
@@ -207,24 +225,30 @@ func _on_http_completed(result: int, response_code: int, _headers: PackedStringA
 			if parsed is Dictionary and parsed.get("servers") is Array:
 				list = parsed["servers"]
 			if list.is_empty():
-				list = [{"serverId": "grain_game_dev", "gateUrl": endpoint}]
+				list = [{"serverId": "grain_game_dev", "status": "online", "transports": ["ws"]}]
 			servers_loaded.emit(list)
 			if not cli_user.is_empty():
 				var target_id := cli_server if not cli_server.is_empty() else str(list[0].get("serverId", "grain_game_dev"))
-				var target_url := endpoint
-				for s in list:
-					if str(s.get("serverId", "")) == target_id and not str(s.get("gateUrl", "")).is_empty():
-						target_url = str(s["gateUrl"])
-				select_server(target_id, target_url)
+				select_server(target_id)
 		"ticket":
 			if parsed is Dictionary:
 				pending_ticket = str(parsed.get("ticket", ""))
-				var gate_url := str(parsed.get("gateUrl", ""))
-				if not gate_url.is_empty():
-					endpoint = gate_url
+				var assigned_tr := str(parsed.get("transport", transport_mode)).to_lower()
+				var assigned_ep := str(parsed.get("endpoint", ""))
+				if OS.has_feature("web"):
+					assigned_tr = "ws"
+				if assigned_tr == "tcp":
+					transport_mode = "tcp"
+					if tcp_endpoint.is_empty() and not assigned_ep.is_empty():
+						tcp_endpoint = assigned_ep
+				elif assigned_tr == "ws":
+					transport_mode = "ws"
+					if not assigned_ep.is_empty():
+						endpoint = assigned_ep
 				connect_formal_gate()
 
 func connect_guest_gate():
+	transport_mode = "ws"
 	peer = WebSocketPeer.new()
 	opened = Time.get_ticks_msec()
 	status = "Connecting"
@@ -232,19 +256,52 @@ func connect_guest_gate():
 		disconnect_gate(true)
 
 func connect_formal_gate():
-	peer = WebSocketPeer.new()
 	opened = Time.get_ticks_msec()
 	authenticated = false
 	joined = false
-	status = "Connecting to Gate..."
+	if transport_mode == "tcp" and not tcp_endpoint.is_empty():
+		_connect_formal_tcp()
+		return
+	transport_mode = "ws"
+	peer = WebSocketPeer.new()
+	status = "Connecting to Gate (WSS)..."
 	var clean_url := endpoint.split("?")[0]
 	var err := peer.connect_to_url(clean_url, _tls_options()) if clean_url.begins_with("wss://") else peer.connect_to_url(clean_url)
 	if err != OK:
 		auth_error.emit("Failed to connect to Gate")
 		disconnect_gate(false)
 
+func _connect_formal_tcp():
+	tcp_peer = StreamPeerTCP.new()
+	tls_peer = null
+	tcp_rx_buf = PackedByteArray()
+	var raw := tcp_endpoint.strip_edges()
+	tcp_use_tls = true
+	if raw.begins_with("tcp://"):
+		tcp_use_tls = false
+		raw = raw.trim_prefix("tcp://")
+	elif raw.begins_with("tls://"):
+		raw = raw.trim_prefix("tls://")
+	var parts := raw.rsplit(":", false, 1)
+	if parts.size() != 2 or int(parts[1]) <= 0:
+		auth_error.emit("Invalid Gate TCP address: " + tcp_endpoint)
+		disconnect_gate(false)
+		return
+	tcp_host = parts[0]
+	var port := int(parts[1])
+	status = "Connecting to Gate (TCP+TLS)..." if tcp_use_tls else "Connecting to Gate (TCP)..."
+	var err := tcp_peer.connect_to_host(tcp_host, port)
+	if err != OK:
+		auth_error.emit("Failed to connect to Gate TCP (%d)" % err)
+		disconnect_gate(false)
+
 func disconnect_gate(auto_retry := true):
 	peer.close()
+	if tls_peer != null:
+		tls_peer.disconnect_from_stream()
+		tls_peer = null
+	tcp_peer.disconnect_from_host()
+	tcp_rx_buf = PackedByteArray()
 	online = false
 	authenticated = false
 	joined = false
@@ -263,9 +320,32 @@ func disconnect_gate(auto_retry := true):
 			auth_state_changed.emit(stage, status)
 	reset.emit()
 
+func _active_tcp_stream() -> StreamPeer:
+	if tcp_use_tls:
+		return tls_peer
+	return tcp_peer
+
 func send(rpc: int, body := PackedByteArray()):
 	sn += 1
-	if peer.send(Wire.request(sn, rpc, body)) != OK:
+	var packet := Wire.request(sn, rpc, body)
+	var err := OK
+	if transport_mode == "tcp":
+		var stream := _active_tcp_stream()
+		if stream == null:
+			disconnect_gate(false)
+			return
+		var n := packet.size()
+		var framed := PackedByteArray([
+			(n >> 24) & 0xFF,
+			(n >> 16) & 0xFF,
+			(n >> 8) & 0xFF,
+			n & 0xFF,
+		])
+		framed.append_array(packet)
+		err = stream.put_data(framed)
+	else:
+		err = peer.send(packet)
+	if err != OK:
 		disconnect_gate(not formal_mode)
 		return
 	sent[sn] = [rpc, Time.get_ticks_msec()]
@@ -287,6 +367,57 @@ func leave_world():
 	if not joined or not formal_mode:
 		return
 	send(10013)
+
+func list_mails():
+	if joined and formal_mode:
+		send(10020, Wire.list_mails_req(0, 50))
+
+func read_mail(mail_id: int):
+	if joined and formal_mode:
+		send(10021, Wire.mail_id_req(mail_id))
+
+func claim_mail(mail_id: int):
+	if joined and formal_mode:
+		send(10022, Wire.mail_id_req(mail_id))
+
+func claim_all_mails():
+	if joined and formal_mode:
+		send(10023)
+
+func delete_mail(mail_id: int):
+	if joined and formal_mode:
+		send(10024, Wire.mail_id_req(mail_id))
+
+func delete_read_mails():
+	if joined and formal_mode:
+		send(10025)
+
+func send_player_mail(to_uid: int, title: String, content: String, gold: int):
+	if joined and formal_mode:
+		var req_id := "pm-" + Crypto.new().generate_random_bytes(6).hex_encode()
+		send(10026, Wire.send_player_mail_req(to_uid, title, content, gold, req_id))
+
+func cast_slash_npc(npc_id := 1):
+	if joined and formal_mode:
+		send(10034, Wire.select_target_req(npc_id, true))
+		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
+		send(10035, Wire.cast_skill_req(1, cid))
+
+func accept_default_quest():
+	if joined and formal_mode:
+		send(10038, Wire.quest_id_req("q_frontier_hunt"))
+
+func claim_default_quest():
+	if joined and formal_mode:
+		send(10039, Wire.quest_id_req("q_frontier_hunt"))
+
+func toggle_mount(mount_id: int):
+	if joined and formal_mode:
+		send(10041, Wire.toggle_mount_req(mount_id))
+
+func claim_default_plot():
+	if joined and formal_mode:
+		send(10050, Wire.claim_plot_req("plot_frontier_1"))
 
 func step(delta: Vector2i):
 	if not online or inflight:
@@ -321,6 +452,15 @@ func receive(buf: PackedByteArray):
 			return
 		sequence += 1
 		area.emit(change)
+		return
+	if rpc == 10003 and id == 0:
+		var notify := wire.decode(payload)
+		mail_badge_updated.emit(int(notify.get(2, 0)), int(notify.get(3, 0)))
+		gameplay_notice.emit("New mail received!")
+		return
+	if rpc == 10063 and id == 0:
+		var chat := wire.decode(payload)
+		gameplay_notice.emit("[%s] %d: %s" % [Wire.decode_string(chat.get(1, PackedByteArray())), int(chat.get(2, 0)), Wire.decode_string(chat.get(5, PackedByteArray()))])
 		return
 	if not sent.has(id) or sent[id][0] != rpc:
 		disconnect_gate(not formal_mode)
@@ -368,6 +508,31 @@ func receive(buf: PackedByteArray):
 			if not spawn.is_empty():
 				moved.emit(spawn)
 			subscribe()
+			list_mails()
+		10020:
+			var mdata := Wire.decode_mail_headers_reply(payload)
+			mail_badge_updated.emit(int(mdata.get("unread", 0)), int(mdata.get("unclaimed", 0)))
+			mails_loaded.emit(mdata)
+		10021:
+			mail_detail_loaded.emit(Wire.decode_mail_detail_reply(payload))
+			list_mails()
+		10022, 10023, 10024, 10025:
+			gameplay_notice.emit("Mail action succeeded")
+			list_mails()
+		10026:
+			gameplay_notice.emit("Mail sent!")
+		10035:
+			var c := wire.decode(payload)
+			gameplay_notice.emit("Slash dealt %d dmg (target HP %d)" % [int(c.get(3, 0)), int(c.get(5, 0))])
+		10038:
+			gameplay_notice.emit("Quest accepted: Frontier Hunt")
+		10039:
+			gameplay_notice.emit("Quest reward claimed!")
+		10041:
+			var m := wire.decode(payload)
+			gameplay_notice.emit("Mount %d (speed %d cm/s)" % [int(m.get(1, 0)), int(m.get(2, 0))])
+		10050:
+			gameplay_notice.emit("Plot claimed!")
 		10013:
 			joined = false
 			stage = "character"
@@ -392,6 +557,60 @@ func receive(buf: PackedByteArray):
 				status = "Connected"
 				subscribe()
 
+func _poll_tcp(now: int) -> bool:
+	tcp_peer.poll()
+	var st := tcp_peer.get_status()
+	if st == StreamPeerTCP.STATUS_ERROR or st == StreamPeerTCP.STATUS_NONE:
+		if online or not pending_ticket.is_empty():
+			disconnect_gate(false)
+		return false
+	if st == StreamPeerTCP.STATUS_CONNECTING:
+		if opened > 0 and now - opened > 5000:
+			disconnect_gate(false)
+		return false
+	# TCP connected
+	tcp_peer.set_no_delay(true)
+	var stream: StreamPeer = tcp_peer
+	if tcp_use_tls:
+		if tls_peer == null:
+			tls_peer = StreamPeerTLS.new()
+			if tls_peer.connect_to_stream(tcp_peer, tcp_host, _tls_options()) != OK:
+				disconnect_gate(false)
+				return false
+		tls_peer.poll()
+		var tst := tls_peer.get_status()
+		if tst == StreamPeerTLS.STATUS_HANDSHAKING:
+			if opened > 0 and now - opened > 5000:
+				disconnect_gate(false)
+			return false
+		if tst != StreamPeerTLS.STATUS_CONNECTED:
+			disconnect_gate(false)
+			return false
+		stream = tls_peer
+	if not online:
+		online = true
+		send(10009, Wire.auth_handshake(pending_ticket))
+	var avail := stream.get_available_bytes()
+	if avail > 0:
+		var got := stream.get_partial_data(avail)
+		if got[0] != OK:
+			disconnect_gate(false)
+			return false
+		var chunk: PackedByteArray = got[1]
+		if chunk.size() > 0:
+			tcp_rx_buf.append_array(chunk)
+	while tcp_rx_buf.size() >= 4 and online:
+		var pkt_len := (int(tcp_rx_buf[0]) << 24) | (int(tcp_rx_buf[1]) << 16) | (int(tcp_rx_buf[2]) << 8) | int(tcp_rx_buf[3])
+		if pkt_len <= 0 or pkt_len > 65536:
+			disconnect_gate(false)
+			return false
+		if tcp_rx_buf.size() < 4 + pkt_len:
+			break
+		var payload := tcp_rx_buf.slice(4, 4 + pkt_len)
+		tcp_rx_buf = tcp_rx_buf.slice(4 + pkt_len)
+		receive(payload)
+	return online
+
 func _process(_dt):
 	var now := Time.get_ticks_msec()
 	if retry > 0:
@@ -401,20 +620,24 @@ func _process(_dt):
 		return
 	if formal_mode and stage in ["login", "server"] and pending_ticket.is_empty():
 		return
-	peer.poll()
-	if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		if online or peer.get_ready_state() == WebSocketPeer.STATE_CLOSED or (opened > 0 and now - opened > 5000):
-			if online or not pending_ticket.is_empty() or not formal_mode:
-				disconnect_gate(not formal_mode)
-		return
-	if not online:
-		online = true
-		if formal_mode:
-			send(10009, Wire.auth_handshake(pending_ticket))
-		else:
-			step(Vector2i.ZERO)
-	while peer.get_available_packet_count() > 0 and online:
-		receive(peer.get_packet())
+	if transport_mode == "tcp":
+		if not _poll_tcp(now):
+			return
+	else:
+		peer.poll()
+		if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
+			if online or peer.get_ready_state() == WebSocketPeer.STATE_CLOSED or (opened > 0 and now - opened > 5000):
+				if online or not pending_ticket.is_empty() or not formal_mode:
+					disconnect_gate(not formal_mode)
+			return
+		if not online:
+			online = true
+			if formal_mode:
+				send(10009, Wire.auth_handshake(pending_ticket))
+			else:
+				step(Vector2i.ZERO)
+		while peer.get_available_packet_count() > 0 and online:
+			receive(peer.get_packet())
 	if not online:
 		return
 	for record in sent.values():

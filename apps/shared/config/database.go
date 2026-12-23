@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 )
 
 // Keep credentials outside gsgen's String and JSON methods.
@@ -11,9 +12,12 @@ type snapshot struct {
 	private databases
 }
 
-// AuthSettings holds private Auth service configuration.
+// AuthSettings holds Auth service configuration merged from base/env/secret TOML and env vars.
 type AuthSettings struct {
 	Addr          string `json:"addr"`
+	GateSource    string `json:"gateSource"` // "etcd" | "static"
+	EtcdPrefix    string `json:"etcdPrefix"`
+	Servers       string `json:"servers"`
 	TLSCert       string `json:"tlsCert"`
 	TLSKey        string `json:"tlsKey"`
 	AdminToken    string `json:"adminToken"`
@@ -22,34 +26,88 @@ type AuthSettings struct {
 
 // String redacts secrets so accidental logging never leaks credentials.
 func (a AuthSettings) String() string {
-	return fmt.Sprintf("AuthSettings{Addr:%q, TLSCert:%q, TLSKey:%q, AdminToken:[REDACTED], InternalToken:[REDACTED]}", a.Addr, a.TLSCert, a.TLSKey)
+	return fmt.Sprintf("AuthSettings{Addr:%q, GateSource:%q, EtcdPrefix:%q, TLSCert:%q, TLSKey:%q, AdminToken:[REDACTED], InternalToken:[REDACTED]}",
+		a.Addr, a.GateSource, a.EtcdPrefix, a.TLSCert, a.TLSKey)
+}
+
+// GateSettings holds Gate service configuration merged from base/env/secret TOML and env vars.
+type GateSettings struct {
+	Host             string `json:"host"`
+	PublicHost       string `json:"publicHost"`
+	Port             string `json:"port"`
+	TCPPort          string `json:"tcpPort"`
+	KCPPort          string `json:"kcpPort"`
+	KCPFEC           string `json:"kcpFec"`
+	KCPKey           string `json:"kcpKey"`
+	TLSCert          string `json:"tlsCert"`
+	TLSKey           string `json:"tlsKey"`
+	ServerID         string `json:"serverId"`
+	AuthURL          string `json:"authUrl"`
+	AuthCACert       string `json:"authCaCert"`
+	AllowGuest       *bool  `json:"allowGuest"`
+	DirectMove       *bool  `json:"directMove"`
+	HandshakeTimeout string `json:"handshakeTimeout"`
+	LeaseInterval    string `json:"leaseInterval"`
+	StatsInterval    string `json:"statsInterval"`
+}
+
+// String redacts secrets so accidental logging never leaks KCP keys.
+func (g GateSettings) String() string {
+	return fmt.Sprintf("GateSettings{Host:%q, PublicHost:%q, Port:%q, TCPPort:%q, KCPPort:%q, KCPFEC:%q, KCPKey:[REDACTED], ServerID:%q, AuthURL:%q}",
+		g.Host, g.PublicHost, g.Port, g.TCPPort, g.KCPPort, g.KCPFEC, g.ServerID, g.AuthURL)
 }
 
 type databases struct {
 	Mongo struct{ URI, Username, Password string }
 	Redis struct{ Addr, Username, Password string }
 	Auth  AuthSettings
-	Gate  struct {
-		AllowGuest *bool `json:"allowGuest"`
-	}
+	Gate  GateSettings
 }
 
 func (d *databases) applyEnv() {
 	for name, dst := range map[string]*string{
-		"GRAIN_MONGO_URI":           &d.Mongo.URI,
-		"GRAIN_MONGO_USERNAME":      &d.Mongo.Username,
-		"GRAIN_MONGO_PASSWORD":      &d.Mongo.Password,
-		"GRAIN_REDIS_ADDR":          &d.Redis.Addr,
-		"GRAIN_REDIS_USERNAME":      &d.Redis.Username,
-		"GRAIN_REDIS_PASSWORD":      &d.Redis.Password,
-		"GRAIN_AUTH_ADDR":           &d.Auth.Addr,
-		"GRAIN_AUTH_TLS_CERT":       &d.Auth.TLSCert,
-		"GRAIN_AUTH_TLS_KEY":        &d.Auth.TLSKey,
-		"GRAIN_AUTH_ADMIN_TOKEN":    &d.Auth.AdminToken,
-		"GRAIN_AUTH_INTERNAL_TOKEN": &d.Auth.InternalToken,
+		"GRAIN_MONGO_URI":              &d.Mongo.URI,
+		"GRAIN_MONGO_USERNAME":         &d.Mongo.Username,
+		"GRAIN_MONGO_PASSWORD":         &d.Mongo.Password,
+		"GRAIN_REDIS_ADDR":             &d.Redis.Addr,
+		"GRAIN_REDIS_USERNAME":         &d.Redis.Username,
+		"GRAIN_REDIS_PASSWORD":         &d.Redis.Password,
+		"GRAIN_AUTH_ADDR":              &d.Auth.Addr,
+		"GRAIN_AUTH_GATE_SOURCE":       &d.Auth.GateSource,
+		"GRAIN_AUTH_ETCD_PREFIX":       &d.Auth.EtcdPrefix,
+		"GRAIN_AUTH_SERVERS":           &d.Auth.Servers,
+		"GRAIN_AUTH_TLS_CERT":          &d.Auth.TLSCert,
+		"GRAIN_AUTH_TLS_KEY":           &d.Auth.TLSKey,
+		"GRAIN_AUTH_ADMIN_TOKEN":       &d.Auth.AdminToken,
+		"GRAIN_AUTH_INTERNAL_TOKEN":    &d.Auth.InternalToken,
+		"GRAIN_GATE_HOST":              &d.Gate.Host,
+		"GRAIN_GATE_PUBLIC_HOST":       &d.Gate.PublicHost,
+		"GRAIN_GATE_PORT":              &d.Gate.Port,
+		"GRAIN_GATE_TCP_PORT":          &d.Gate.TCPPort,
+		"GRAIN_GATE_KCP_PORT":          &d.Gate.KCPPort,
+		"GRAIN_GATE_KCP_FEC":           &d.Gate.KCPFEC,
+		"GRAIN_GATE_KCP_KEY":           &d.Gate.KCPKey,
+		"GRAIN_GATE_TLS_CERT":          &d.Gate.TLSCert,
+		"GRAIN_GATE_TLS_KEY":           &d.Gate.TLSKey,
+		"GRAIN_GATE_SERVER_ID":         &d.Gate.ServerID,
+		"GRAIN_AUTH_URL":               &d.Gate.AuthURL,
+		"GRAIN_AUTH_CA_CERT":           &d.Gate.AuthCACert,
+		"GRAIN_GATE_HANDSHAKE_TIMEOUT": &d.Gate.HandshakeTimeout,
+		"GRAIN_GATE_LEASE_INTERVAL":    &d.Gate.LeaseInterval,
+		"GRAIN_GATE_STATS_INTERVAL":    &d.Gate.StatsInterval,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_GATE_ALLOW_GUEST"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.Gate.AllowGuest = &b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_GATE_DIRECT_MOVE"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.Gate.DirectMove = &b
 		}
 	}
 }
@@ -66,17 +124,35 @@ func Redis() (addr, username, password string) {
 	return r.Addr, r.Username, r.Password
 }
 
-// Auth returns private Auth service parameters after a successful Reload.
+// Auth returns Auth service parameters after a successful Reload.
 func Auth() AuthSettings {
 	return globalConfig.Load().private.Auth
 }
 
+// GateConfig returns Gate service parameters after a successful Reload.
+func GateConfig() GateSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return GateSettings{}
+	}
+	g := s.private.Gate
+	if g.AllowGuest != nil {
+		v := *g.AllowGuest
+		g.AllowGuest = &v
+	}
+	if g.DirectMove != nil {
+		v := *g.DirectMove
+		g.DirectMove = &v
+	}
+	return g
+}
+
 // GateAllowGuest returns the configured gate.allowGuest setting, or nil if unset.
 func GateAllowGuest() *bool {
-	s := globalConfig.Load()
-	if s == nil || s.private.Gate.AllowGuest == nil {
-		return nil
-	}
-	v := *s.private.Gate.AllowGuest
-	return &v
+	return GateConfig().AllowGuest
+}
+
+// GateKCPKey returns the private KCP pre-shared encryption key (never exposed in config.Get()).
+func GateKCPKey() string {
+	return GateConfig().KCPKey
 }
