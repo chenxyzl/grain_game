@@ -1,0 +1,65 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "ensure-dev-tls",
+			"type": "shell",
+			"command": "mkdir -p \"${workspaceFolder}/bin/tls\" && if [ ! -f \"${workspaceFolder}/bin/tls/dev.crt\" ] || [ ! -f \"${workspaceFolder}/bin/tls/dev.key\" ]; then openssl req -x509 -newkey rsa:2048 -nodes -keyout \"${workspaceFolder}/bin/tls/dev.key\" -out \"${workspaceFolder}/bin/tls/dev.crt\" -days 30 -subj \"/CN=127.0.0.1\" -addext \"subjectAltName=IP:127.0.0.1,DNS:localhost\" >/dev/null 2>&1 && chmod 600 \"${workspaceFolder}/bin/tls/dev.key\"; fi",
+			"presentation": {
+				"reveal": "silent",
+				"panel": "shared"
+			},
+			"problemMatcher": []
+		},
+		{
+			"label": "Godot 4.8 Client (PC TCP+TLS)",
+			"type": "shell",
+			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\" -- --auth=https://127.0.0.1:8443 --transport=tcp --insecure-tls",
+			"presentation": {
+				"reveal": "always",
+				"panel": "new"
+			},
+			"problemMatcher": []
+		},
+		{
+			"label": "Godot 4.8 Client (WSS)",
+			"type": "shell",
+			"command": "/mnt/d/apps/Godot/godot.exe --path \"$(wslpath -w \"${workspaceFolder}/client\")\" -- --auth=https://127.0.0.1:8443 --transport=ws --insecure-tls",
+			"presentation": {
+				"reveal": "always",
+				"panel": "new"
+			},
+			"problemMatcher": []
+		},
+		{
+			"label": "Godot 4.8 Editor",
+			"type": "shell",
+			"command": "/mnt/d/apps/Godot/godot.exe --editor --path \"$(wslpath -w \"${workspaceFolder}/client\")\"",
+			"presentation": {
+				"reveal": "silent",
+				"panel": "new"
+			},
+			"problemMatcher": []
+		},
+		{
+			"label": "Vue Admin Dev Server",
+			"type": "shell",
+			"command": "cd \"${workspaceFolder}/web/admin\" && npm run dev",
+			"presentation": {
+				"reveal": "always",
+				"panel": "dedicated"
+			},
+			"problemMatcher": []
+		},
+		{
+			"label": "Run Formal Cluster (formal-world.sh)",
+			"type": "shell",
+			"command": "bash \"${workspaceFolder}/tools/formal-world.sh\"",
+			"presentation": {
+				"reveal": "always",
+				"panel": "dedicated"
+			},
+			"problemMatcher": []
+		}
+	]
+}

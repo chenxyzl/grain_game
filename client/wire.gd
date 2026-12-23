@@ -150,12 +150,6 @@ static func decode_mail_detail_reply(payload: PackedByteArray) -> Dictionary:
 		"content": decode_string(f.get(2, PackedByteArray())),
 	}
 
-static func equip_item_req(item_uid: String) -> PackedByteArray:
-	var buf := PackedByteArray()
-	if not item_uid.is_empty():
-		bytes_field(buf, 1, item_uid.to_utf8_buffer())
-	return buf
-
 static func unequip_item_req(slot: String) -> PackedByteArray:
 	var buf := PackedByteArray()
 	if not slot.is_empty():

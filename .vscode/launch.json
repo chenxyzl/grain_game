@@ -2,38 +2,298 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
-			"name": "gate (dev)",
+			"name": "auth (formal dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/auth/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/auth_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml",
+				"-c",
+				"${workspaceFolder}/config/secret.toml"
+			],
+			"env": {
+				"GRAIN_AUTH_ADDR": "127.0.0.1:8443",
+				"GRAIN_AUTH_TLS_CERT": "${workspaceFolder}/bin/tls/dev.crt",
+				"GRAIN_AUTH_TLS_KEY": "${workspaceFolder}/bin/tls/dev.key",
+				"GRAIN_AUTH_GATE_SOURCE": "etcd"
+			}
+		},
+		{
+			"name": "game (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/game/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/game_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml",
+				"-c",
+				"${workspaceFolder}/config/secret.toml"
+			]
+		},
+		{
+			"name": "world-east (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/world/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/world_east_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			],
+			"env": {
+				"GRAIN_REGION_SIDE": "east",
+				"GRAIN_PATROL_COUNT": "1",
+				"GRAIN_SMALL_WORLD": "1",
+				"GRAIN_STATIC_COLLISION": "1"
+			}
+		},
+		{
+			"name": "world-west (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/world/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/world_west_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			],
+			"env": {
+				"GRAIN_REGION_SIDE": "west",
+				"GRAIN_PATROL_COUNT": "0",
+				"GRAIN_SMALL_WORLD": "1",
+				"GRAIN_STATIC_COLLISION": "1"
+			}
+		},
+		{
+			"name": "gate (formal multi-transport)",
 			"type": "go",
 			"request": "launch",
 			"mode": "debug",
 			"program": "${workspaceFolder}/apps/gate/cmd",
 			"cwd": "${workspaceFolder}/bin",
 			"output": "${workspaceFolder}/bin/gate_debug",
+			"preLaunchTask": "ensure-dev-tls",
 			"args": [
 				"-c",
-				"${workspaceFolder}/config/base.toml,${workspaceFolder}/config/dev.toml"
-			]
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml",
+				"-c",
+				"${workspaceFolder}/config/secret.toml"
+			],
+			"env": {
+				"GRAIN_GATE_PORT": "8444",
+				"GRAIN_GATE_TCP_PORT": "8445",
+				"GRAIN_GATE_KCP_PORT": "8446",
+				"GRAIN_GATE_TLS_CERT": "${workspaceFolder}/bin/tls/dev.crt",
+				"GRAIN_GATE_TLS_KEY": "${workspaceFolder}/bin/tls/dev.key",
+				"GRAIN_AUTH_URL": "https://127.0.0.1:8443",
+				"GRAIN_AUTH_CA_CERT": "${workspaceFolder}/bin/tls/dev.crt",
+				"GRAIN_GATE_ALLOW_GUEST": "false",
+				"GRAIN_GATE_DIRECT_MOVE": "true",
+				"GRAIN_GATE_STATS_INTERVAL": "30s"
+			}
 		},
 		{
-			"name": "home (dev)",
+			"name": "gate (guest dev)",
 			"type": "go",
 			"request": "launch",
 			"mode": "debug",
-			"program": "${workspaceFolder}/apps/home/cmd",
+			"program": "${workspaceFolder}/apps/gate/cmd",
 			"cwd": "${workspaceFolder}/bin",
-			"output": "${workspaceFolder}/bin/home_debug",
+			"output": "${workspaceFolder}/bin/gate_guest_debug",
+			"preLaunchTask": "ensure-dev-tls",
 			"args": [
 				"-c",
-				"${workspaceFolder}/config/base.toml,${workspaceFolder}/config/dev.toml"
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			],
+			"env": {
+				"GRAIN_GATE_PORT": "8080",
+				"GRAIN_GATE_ALLOW_GUEST": "true"
+			}
+		},
+		{
+			"name": "housing (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/housing/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/housing_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			]
+		},
+		{
+			"name": "social (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/social/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/social_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			]
+		},
+		{
+			"name": "match (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/match/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/match_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			]
+		},
+		{
+			"name": "trade (dev)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/trade/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/trade_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml"
+			]
+		},
+		{
+			"name": "admin (GM & Ops console)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/admin/cmd",
+			"cwd": "${workspaceFolder}/bin",
+			"output": "${workspaceFolder}/bin/admin_debug",
+			"preLaunchTask": "ensure-dev-tls",
+			"args": [
+				"-c",
+				"${workspaceFolder}/config/base.toml",
+				"-c",
+				"${workspaceFolder}/config/dev.toml",
+				"-c",
+				"${workspaceFolder}/config/secret.toml"
+			],
+			"env": {
+				"GRAIN_ADMIN_ADDR": "127.0.0.1:8450",
+				"GRAIN_ADMIN_AUTH_URL": "https://127.0.0.1:8443",
+				"GRAIN_ADMIN_AUTH_CA_CERT": "${workspaceFolder}/bin/tls/dev.crt"
+			}
+		},
+		{
+			"name": "robot (formal TCP+TLS)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/robot",
+			"cwd": "${workspaceFolder}",
+			"args": [
+				"-auth",
+				"https://127.0.0.1:8443",
+				"-auth-ca",
+				"${workspaceFolder}/bin/tls/dev.crt",
+				"-transport",
+				"tcp",
+				"-cross-node"
+			]
+		},
+		{
+			"name": "robot (formal WSS)",
+			"type": "go",
+			"request": "launch",
+			"mode": "debug",
+			"program": "${workspaceFolder}/apps/robot",
+			"cwd": "${workspaceFolder}",
+			"args": [
+				"-auth",
+				"https://127.0.0.1:8443",
+				"-auth-ca",
+				"${workspaceFolder}/bin/tls/dev.crt",
+				"-transport",
+				"ws",
+				"-cross-node"
 			]
 		}
 	],
 	"compounds": [
 		{
-			"name": "All Servers (dev)",
+			"name": "Formal Full Cluster (All 9 Servers)",
 			"configurations": [
-				"gate (dev)",
-				"home (dev)"
+				"auth (formal dev)",
+				"game (dev)",
+				"world-east (dev)",
+				"world-west (dev)",
+				"housing (dev)",
+				"social (dev)",
+				"match (dev)",
+				"trade (dev)",
+				"gate (formal multi-transport)",
+				"admin (GM & Ops console)"
+			],
+			"stopAll": true
+		},
+		{
+			"name": "Core Formal Cluster (Auth+Game+World+Gate)",
+			"configurations": [
+				"auth (formal dev)",
+				"game (dev)",
+				"world-east (dev)",
+				"world-west (dev)",
+				"gate (formal multi-transport)"
+			],
+			"stopAll": true
+		},
+		{
+			"name": "Guest Small World (Game+World+Gate)",
+			"configurations": [
+				"game (dev)",
+				"world-east (dev)",
+				"world-west (dev)",
+				"gate (guest dev)"
 			],
 			"stopAll": true
 		}

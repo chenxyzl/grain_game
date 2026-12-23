@@ -93,7 +93,7 @@ func mesh(parent: Node3D, shape: PrimitiveMesh, pos: Vector3, color: Color) -> M
 	inst.position = pos
 	return inst
 
-func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color):
+func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
 	var shape := BoxMesh.new()
 	shape.size = size
 	return mesh(parent, shape, pos, color)

@@ -34,7 +34,13 @@ bash tools/small-world.sh
 /mnt/d/apps/Godot/godot.exe --editor --path "$(wslpath -w "$PWD/client")"
 ```
 
-直接启动游戏窗口可去掉 --editor。在 Windows PowerShell 中也可直接运行下面的命令，路径按实际仓库位置修改。
+直接启动游戏窗口可去掉 --editor。正式多协议集群（`bash tools/formal-world.sh`）下，可在 Windows PowerShell 以 PC 端 TCP+TLS 登录（日志排查可换用 `godot_console.exe`，WSL 发行版名称按实际替换）：
+
+```powershell
+& 'D:\apps\Godot\godot.exe' --path '\\wsl.localhost\Ubuntu\home\shifang\wpace\gopoj\grain_game\client' -- --auth=https://127.0.0.1:8443 --transport=tcp --insecure-tls
+```
+
+VS Code 用户也可直接运行 [tasks.json](../.vscode/tasks.json) 中的 `Godot 4.8 Client (PC TCP+TLS)` 任务。在 Windows PowerShell 中也可直接运行下面的命令，路径按实际仓库位置修改。
 
 ```powershell
 & 'D:\apps\Godot\godot.exe' --path '\\wsl.localhost\Ubuntu\home\shifang\wpace\gopoj\grain_game\client' -- --url=ws://127.0.0.1:8080/ws

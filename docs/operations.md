@@ -258,6 +258,10 @@ go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -trans
 GRAIN_GATE_KCP_KEY=<your-kcp-key> go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport kcp
 ```
 
+### VS Code 调试入口
+
+[.vscode/launch.json](../.vscode/launch.json) 提供全部服务的 Go 调试配置（`auth`、`game`、`world-east/west`、`gate` 正式多协议/游客、`housing`、`social`、`match`、`trade`、`admin`、`robot` TCP/WSS）及三个组合：`Formal Full Cluster (All 9 Servers)`、`Core Formal Cluster (Auth+Game+World+Gate)`、`Guest Small World`。每个服务启动前执行 [tasks.json](../.vscode/tasks.json) 的 `ensure-dev-tls`，缺失时生成 `bin/tls/dev.crt`/`dev.key`。正式配置会读取 `config/secret.toml`，GM/Ops 令牌与 KCP 密钥需写入该文件或环境变量。`tasks.json` 另提供 Windows Godot 4.8 客户端（TCP+TLS / WSS / 编辑器，默认路径 `/mnt/d/apps/Godot/godot.exe`）、Vue 后台 `npm run dev` 与 `formal-world.sh` 任务（命令面板 → Tasks: Run Task）。
+
 ### GM 管理后台与 Ops 运维后台参数与前端构建
 
 前端工程位于 `web/admin`（Vue 3 + TypeScript + Vite + Element Plus），打包输出至 `apps/admin/internal/ui/dist` 由 Go `embed` 静态托管：
