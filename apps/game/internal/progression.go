@@ -81,6 +81,35 @@ func (w *Wallet) Debit(txID string, c CurrencyType, amount int64) (int64, error)
 	return w.balances[c], nil
 }
 
+// ExportState returns a thread-safe copy of balances and seen transaction IDs for persistence.
+func (w *Wallet) ExportState() (gold int64, gems int64, seenTx map[string]bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	seen := make(map[string]bool, len(w.seenTx))
+	for k, v := range w.seenTx {
+		if v {
+			seen[k] = true
+		}
+	}
+	return w.balances[CurrencyGold], w.balances[CurrencyGems], seen
+}
+
+// RestoreState replaces balances and seen transaction IDs from a persisted character model.
+func (w *Wallet) RestoreState(gold, gems int64, seenTx map[string]bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.balances = map[CurrencyType]int64{
+		CurrencyGold: gold,
+		CurrencyGems: gems,
+	}
+	w.seenTx = make(map[string]bool, len(seenTx))
+	for k, v := range seenTx {
+		if v {
+			w.seenTx[k] = true
+		}
+	}
+}
+
 type MountDef struct {
 	MountID      uint32
 	Name         string
@@ -143,6 +172,36 @@ func (m *MountManager) ActiveMount() uint32 {
 	return m.mounted
 }
 
+// ExportState returns unlocked mount IDs and the currently active mount ID.
+func (m *MountManager) ExportState() (owned map[uint32]bool, active uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[uint32]bool, len(m.owned))
+	for id, ok := range m.owned {
+		if ok {
+			out[id] = true
+		}
+	}
+	return out, m.mounted
+}
+
+// RestoreState restores unlocked mounts and the currently active mount from persistence.
+func (m *MountManager) RestoreState(owned map[uint32]bool, active uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.owned = make(map[uint32]bool, len(owned))
+	for id, ok := range owned {
+		if ok {
+			m.owned[id] = true
+		}
+	}
+	if active != 0 && m.owned[active] {
+		m.mounted = active
+	} else {
+		m.mounted = 0
+	}
+}
+
 type AchievementDef struct {
 	ID         string
 	Title      string
@@ -178,4 +237,25 @@ func (a *AchievementTracker) Unlock(id string, wallet *Wallet, now time.Time) (b
 		_, _ = wallet.Credit("ach:"+id, CurrencyGold, def.RewardGold)
 	}
 	return true, nil
+}
+
+// ExportState returns unlocked achievement IDs mapped to their unlock Unix timestamp.
+func (a *AchievementTracker) ExportState() map[string]int64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make(map[string]int64, len(a.unlocked))
+	for id, ts := range a.unlocked {
+		out[id] = ts.UTC().Unix()
+	}
+	return out
+}
+
+// RestoreState restores unlocked achievements from persistence.
+func (a *AchievementTracker) RestoreState(unlocked map[string]int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.unlocked = make(map[string]time.Time, len(unlocked))
+	for id, ts := range unlocked {
+		a.unlocked[id] = time.Unix(ts, 0).UTC()
+	}
 }

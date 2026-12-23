@@ -69,11 +69,15 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 		t.Fatalf("expected 3 items revoked, got %+v", rev)
 	}
 
-	// 3. Adjust gold (+500 then -200)
+	// 3. Adjust gold (+500 then -200) -> immediately persisted to CharacterStore!
 	adj1 := call("adjust_gold", "gold-1", map[string]any{"characterId": int64(charID), "delta": 500})
 	adj2 := call("adjust_gold", "gold-2", map[string]any{"characterId": int64(charID), "delta": -200})
 	if adj2["balance"].(float64) != adj1["balance"].(float64)-200 {
 		t.Fatalf("unexpected gold balance progression: %+v -> %+v", adj1, adj2)
+	}
+	persistedChar, err := store.FindByID(ctx, charID)
+	if err != nil || persistedChar.GetGold() != int64(adj2["balance"].(float64)) {
+		t.Fatalf("expected GM gold adjustment immediately persisted, store=%+v err=%v", persistedChar, err)
 	}
 
 	// 4. Targeted GM mail + Global mail + List & Delete mail
@@ -115,5 +119,63 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	}
 	if len(kickedAccs) != 1 || kickedAccs[0] != 1001 || len(leftChars) != 1 || leftChars[0] != charID {
 		t.Fatalf("expected kick+leave on character deletion, kicked=%v left=%v", kickedAccs, leftChars)
+	}
+}
+
+func TestAdminHandlerRoutesSingleCharacterOpsAndFlushesOnKick(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryCharacterStore()
+	online := NewOnlineSessionManager(OnlineOptions{})
+	ch, err := store.Create(ctx, 2002, "s1", "RoutedHero", "req-routed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	charID := identity.CharacterID(ch.GetId())
+	if err := online.CommitSelect(2002, charID, "sess-2", 1); err != nil {
+		t.Fatal(err)
+	}
+
+	var routedActions []string
+	var flushedChars []identity.CharacterID
+	h := NewAdminHandler(store, online, nil)
+	h.execPlayerOp = func(_ context.Context, target identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply {
+		if target != charID || op.CharacterId != int64(charID) {
+			t.Fatalf("unexpected route target: target=%d op=%+v", target, op)
+		}
+		routedActions = append(routedActions, op.Action)
+		return okReply(map[string]any{"characterId": int64(charID), "accountId": int64(2002), "routed": true})
+	}
+	h.flushPlayer = func(_ context.Context, target identity.CharacterID, _ string) {
+		flushedChars = append(flushedChars, target)
+	}
+
+	for _, tc := range []struct {
+		action string
+		body   any
+	}{
+		{"get_character", map[string]any{"characterId": int64(charID)}},
+		{"grant_item", map[string]any{"characterId": int64(charID), "templateId": 601, "count": 1}},
+		{"revoke_item", map[string]any{"characterId": int64(charID), "templateId": 601, "count": 1}},
+		{"adjust_gold", map[string]any{"characterId": int64(charID), "delta": 100}},
+		{"delete_character", map[string]any{"characterId": int64(charID)}},
+	} {
+		raw, _ := json.Marshal(tc.body)
+		rep := h.Handle(ctx, &pbi.AdminCommand{Action: tc.action, Payload: raw})
+		if rep.Code != 0 {
+			t.Fatalf("routed action %s failed: %+v", tc.action, rep)
+		}
+	}
+	if len(routedActions) != 5 {
+		t.Fatalf("expected all 5 single-character GM ops routed to PlayerActor, got %v", routedActions)
+	}
+
+	// Re-bind online session and verify kick_account flushes PlayerActor before eviction!
+	_ = online.CommitSelect(2002, charID, "sess-3", 2)
+	rawKick, _ := json.Marshal(map[string]any{"accountId": 2002, "reason": "test_kick"})
+	if rep := h.Handle(ctx, &pbi.AdminCommand{Action: "kick_account", Payload: rawKick}); rep.Code != 0 {
+		t.Fatalf("kick_account failed: %+v", rep)
+	}
+	if len(flushedChars) != 1 || flushedChars[0] != charID {
+		t.Fatalf("expected PlayerFlush before kick eviction, got %v", flushedChars)
 	}
 }

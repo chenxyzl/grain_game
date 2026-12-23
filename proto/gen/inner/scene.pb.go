@@ -2327,6 +2327,283 @@ func (x *AdminReply) GetPayload() []byte {
 	return nil
 }
 
+// PlayerFlush wakes the owning PlayerActor to immediately flush dirty character state.
+type PlayerFlush struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CharacterId   int64                  `protobuf:"varint,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerFlush) Reset() {
+	*x = PlayerFlush{}
+	mi := &file_inner_scene_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerFlush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerFlush) ProtoMessage() {}
+
+func (x *PlayerFlush) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerFlush.ProtoReflect.Descriptor instead.
+func (*PlayerFlush) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *PlayerFlush) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *PlayerFlush) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type PlayerFlushReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerFlushReply) Reset() {
+	*x = PlayerFlushReply{}
+	mi := &file_inner_scene_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerFlushReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerFlushReply) ProtoMessage() {}
+
+func (x *PlayerFlushReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerFlushReply.ProtoReflect.Descriptor instead.
+func (*PlayerFlushReply) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *PlayerFlushReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *PlayerFlushReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+// PlayerPrepare wakes the owning PlayerActor on character select to load persisted state
+// and return the authoritative attribute snapshot for World Avatar synchronization.
+type PlayerPrepare struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     int64                  `protobuf:"varint,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	CharacterId   int64                  `protobuf:"varint,2,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	ServerId      string                 `protobuf:"bytes,3,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	HasSpawn      bool                   `protobuf:"varint,4,opt,name=has_spawn,json=hasSpawn,proto3" json:"has_spawn,omitempty"`
+	SpawnX        int32                  `protobuf:"zigzag32,5,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
+	SpawnY        int32                  `protobuf:"zigzag32,6,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
+	NonCombat     bool                   `protobuf:"varint,7,opt,name=non_combat,json=nonCombat,proto3" json:"non_combat,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerPrepare) Reset() {
+	*x = PlayerPrepare{}
+	mi := &file_inner_scene_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerPrepare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerPrepare) ProtoMessage() {}
+
+func (x *PlayerPrepare) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerPrepare.ProtoReflect.Descriptor instead.
+func (*PlayerPrepare) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *PlayerPrepare) GetAccountId() int64 {
+	if x != nil {
+		return x.AccountId
+	}
+	return 0
+}
+
+func (x *PlayerPrepare) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *PlayerPrepare) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
+}
+
+func (x *PlayerPrepare) GetHasSpawn() bool {
+	if x != nil {
+		return x.HasSpawn
+	}
+	return false
+}
+
+func (x *PlayerPrepare) GetSpawnX() int32 {
+	if x != nil {
+		return x.SpawnX
+	}
+	return 0
+}
+
+func (x *PlayerPrepare) GetSpawnY() int32 {
+	if x != nil {
+		return x.SpawnY
+	}
+	return 0
+}
+
+func (x *PlayerPrepare) GetNonCombat() bool {
+	if x != nil {
+		return x.NonCombat
+	}
+	return false
+}
+
+// PlayerAdminOp routes single-character GM mutations/reads to the owning PlayerActor
+// so no external actor mutates character memory or MongoDB documents directly.
+type PlayerAdminOp struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CharacterId   int64                  `protobuf:"varint,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	Operator      string                 `protobuf:"bytes,3,opt,name=operator,proto3" json:"operator,omitempty"`
+	RequestId     string                 `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,5,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerAdminOp) Reset() {
+	*x = PlayerAdminOp{}
+	mi := &file_inner_scene_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerAdminOp) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerAdminOp) ProtoMessage() {}
+
+func (x *PlayerAdminOp) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_scene_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerAdminOp.ProtoReflect.Descriptor instead.
+func (*PlayerAdminOp) Descriptor() ([]byte, []int) {
+	return file_inner_scene_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *PlayerAdminOp) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
+func (x *PlayerAdminOp) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *PlayerAdminOp) GetOperator() string {
+	if x != nil {
+		return x.Operator
+	}
+	return ""
+}
+
+func (x *PlayerAdminOp) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *PlayerAdminOp) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
 // OpsRuntimeConfig broadcasts live operational parameter updates to Gate and World nodes.
 type OpsRuntimeConfig struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -2344,7 +2621,7 @@ type OpsRuntimeConfig struct {
 
 func (x *OpsRuntimeConfig) Reset() {
 	*x = OpsRuntimeConfig{}
-	mi := &file_inner_scene_proto_msgTypes[31]
+	mi := &file_inner_scene_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2356,7 +2633,7 @@ func (x *OpsRuntimeConfig) String() string {
 func (*OpsRuntimeConfig) ProtoMessage() {}
 
 func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_scene_proto_msgTypes[31]
+	mi := &file_inner_scene_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2369,7 +2646,7 @@ func (x *OpsRuntimeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpsRuntimeConfig.ProtoReflect.Descriptor instead.
 func (*OpsRuntimeConfig) Descriptor() ([]byte, []int) {
-	return file_inner_scene_proto_rawDescGZIP(), []int{31}
+	return file_inner_scene_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *OpsRuntimeConfig) GetTarget() string {
@@ -2643,7 +2920,30 @@ const file_inner_scene_proto_rawDesc = "" +
 	"AdminReply\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\x05R\x04code\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload\"\x98\x02\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"H\n" +
+	"\vPlayerFlush\x12!\n" +
+	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"4\n" +
+	"\x10PlayerFlushReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\"\xdc\x01\n" +
+	"\rPlayerPrepare\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
+	"\fcharacter_id\x18\x02 \x01(\x03R\vcharacterId\x12\x1b\n" +
+	"\tserver_id\x18\x03 \x01(\tR\bserverId\x12\x1b\n" +
+	"\thas_spawn\x18\x04 \x01(\bR\bhasSpawn\x12\x17\n" +
+	"\aspawn_x\x18\x05 \x01(\x11R\x06spawnX\x12\x17\n" +
+	"\aspawn_y\x18\x06 \x01(\x11R\x06spawnY\x12\x1d\n" +
+	"\n" +
+	"non_combat\x18\a \x01(\bR\tnonCombat\"\x9f\x01\n" +
+	"\rPlayerAdminOp\x12!\n" +
+	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x1a\n" +
+	"\boperator\x18\x03 \x01(\tR\boperator\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\x12\x18\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\"\x98\x02\n" +
 	"\x10OpsRuntimeConfig\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12&\n" +
 	"\x0fhas_allow_guest\x18\x02 \x01(\bR\rhasAllowGuest\x12\x1f\n" +
@@ -2670,7 +2970,7 @@ func file_inner_scene_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_scene_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_inner_scene_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_inner_scene_proto_goTypes = []any{
 	(RegionOp_Phase)(0),       // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),         // 1: inner.SceneMove
@@ -2704,18 +3004,22 @@ var file_inner_scene_proto_goTypes = []any{
 	(*LeaseWake)(nil),         // 29: inner.LeaseWake
 	(*AdminCommand)(nil),      // 30: inner.AdminCommand
 	(*AdminReply)(nil),        // 31: inner.AdminReply
-	(*OpsRuntimeConfig)(nil),  // 32: inner.OpsRuntimeConfig
-	(*ret.Move_Request)(nil),  // 33: ret.Move.Request
-	(*ret.ReqPack)(nil),       // 34: ret.ReqPack
-	(*ret.ReplyPack)(nil),     // 35: ret.ReplyPack
-	(*ret.Move_Reply)(nil),    // 36: ret.Move.Reply
+	(*PlayerFlush)(nil),       // 32: inner.PlayerFlush
+	(*PlayerFlushReply)(nil),  // 33: inner.PlayerFlushReply
+	(*PlayerPrepare)(nil),     // 34: inner.PlayerPrepare
+	(*PlayerAdminOp)(nil),     // 35: inner.PlayerAdminOp
+	(*OpsRuntimeConfig)(nil),  // 36: inner.OpsRuntimeConfig
+	(*ret.Move_Request)(nil),  // 37: ret.Move.Request
+	(*ret.ReqPack)(nil),       // 38: ret.ReqPack
+	(*ret.ReplyPack)(nil),     // 39: ret.ReplyPack
+	(*ret.Move_Reply)(nil),    // 40: ret.Move.Reply
 }
 var file_inner_scene_proto_depIdxs = []int32{
-	33, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	34, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
-	35, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
-	34, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
-	34, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
+	37, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	38, // 1: inner.AccountRPC.req:type_name -> ret.ReqPack
+	39, // 2: inner.AccountRPCReply.reply:type_name -> ret.ReplyPack
+	38, // 3: inner.CharacterRPC.req:type_name -> ret.ReqPack
+	38, // 4: inner.ServiceRPC.req:type_name -> ret.ReqPack
 	0,  // 5: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	13, // 6: inner.RegionOp.body:type_name -> inner.SpatialBody
 	17, // 7: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -2723,12 +3027,12 @@ var file_inner_scene_proto_depIdxs = []int32{
 	20, // 9: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	13, // 10: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	17, // 11: inner.RegionView.closed:type_name -> inner.SpatialZone
-	36, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
+	40, // 12: inner.RegionView.result:type_name -> ret.Move.Reply
 	21, // 13: inner.RegionView.delta:type_name -> inner.RegionDelta
 	20, // 14: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	13, // 15: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	13, // 16: inner.RegionDelta.removed:type_name -> inner.SpatialBody
-	36, // 17: inner.MoveSync.move:type_name -> ret.Move.Reply
+	40, // 17: inner.MoveSync.move:type_name -> ret.Move.Reply
 	21, // 18: inner.RegionBatch.delta:type_name -> inner.RegionDelta
 	19, // [19:19] is the sub-list for method output_type
 	19, // [19:19] is the sub-list for method input_type
@@ -2748,7 +3052,7 @@ func file_inner_scene_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_scene_proto_rawDesc), len(file_inner_scene_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   32,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -327,27 +327,39 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		spawner := &grainWorldSpawner{actor: a}
 		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.services.online)
 		rep := svc.HandleAccountRPC(reqCtx, msg)
-		if a.services.gameplay != nil && rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
+		if rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
 			switch ret.Rpc_Id(msg.GetReq().GetRpcId()) {
-			case ret.Rpc_CreateCharacter:
-				var out ret.CreateCharacter_Reply
-				if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Character != nil {
-					a.services.gameplay.ConfigureCharacter(identity.CharacterID(out.Character.CharacterId), out.Character.Name, out.Character.Faction)
-				}
 			case ret.Rpc_SelectCharacter:
 				if rep.BoundCharacterId > 0 {
+					charID := identity.CharacterID(rep.BoundCharacterId)
+					prep := &pbi.PlayerPrepare{
+						AccountId:   msg.AccountId,
+						CharacterId: rep.BoundCharacterId,
+						ServerId:    msg.ServerId,
+					}
 					var out ret.SelectCharacter_Reply
-					if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Character != nil {
-						charID := identity.CharacterID(rep.BoundCharacterId)
-						rt := a.services.gameplay.ConfigureCharacter(charID, out.Character.Name, out.Character.Faction)
-						if out.Spawn != nil {
-							a.services.gameplay.SyncMovement(charID, out.Spawn)
+					if proto.Unmarshal(rep.Reply.Data, &out) == nil && out.Spawn != nil {
+						prep.HasSpawn = true
+						prep.SpawnX = out.Spawn.X
+						prep.SpawnY = out.Spawn.Y
+						prep.NonCombat = out.Spawn.NonCombat
+					}
+					if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
+						if snap, sErr := a.AskContext[*pbi.AttrSnapshot](reqCtx, pRef, prep); sErr == nil && snap != nil {
+							if aRef, aErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
+								_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, aRef, snap)
+							}
 						}
-						if ref, refErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); refErr == nil {
-							_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, ref, rt.Syncer.Snapshot())
-						}
-					} else {
-						a.services.gameplay.Runtime(identity.CharacterID(rep.BoundCharacterId), "")
+					}
+				}
+			case ret.Rpc_LeaveWorld:
+				if rep.LeftWorld && msg.BoundCharacterId > 0 {
+					charID := identity.CharacterID(msg.BoundCharacterId)
+					if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
+						_, _ = a.AskContext[*pbi.PlayerFlushReply](reqCtx, pRef, &pbi.PlayerFlush{
+							CharacterId: msg.BoundCharacterId,
+							Reason:      "leave_world",
+						})
 					}
 				}
 			}

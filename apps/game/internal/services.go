@@ -189,7 +189,13 @@ func (w *systemLeaveSpawner) EnterWorld(context.Context, identity.CharacterID, u
 	return nil, errors.New("not supported")
 }
 
-func (w *systemLeaveSpawner) LeaveWorld(_ context.Context, charID identity.CharacterID, connGen int64) error {
+func (w *systemLeaveSpawner) LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error {
+	if pRef, pErr := w.sys.ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
+		_, _ = grain.Ask[*pbi.PlayerFlushReply](ctx, pRef, &pbi.PlayerFlush{
+			CharacterId: int64(charID),
+			Reason:      "session_expired",
+		})
+	}
 	ref, err := w.sys.ClusterRef(common.AvatarKind, FormalActorName(charID))
 	if err != nil {
 		return err

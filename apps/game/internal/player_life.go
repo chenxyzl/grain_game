@@ -16,11 +16,12 @@ func (p *Player) onTick() {
 		}
 	})
 	nowUnix := time.Now().Unix()
-	if p.onFlush != nil {
-		p.onFlush(false)
-	}
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
+	}
+	// Last step of every tick: check dirty character state and incrementally persist if due.
+	if p.onFlush != nil {
+		p.onFlush(false)
 	}
 	//todo check cross day?
 	//todo check cross week?

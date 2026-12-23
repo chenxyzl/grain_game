@@ -78,3 +78,68 @@ func TestCharacterFactionBSONRoundTrip(t *testing.T) {
 		t.Fatalf("expected faction=2 EmberHero, got faction=%d name=%q", loaded.GetFaction(), loaded.GetName())
 	}
 }
+
+func TestCharacterFullNestedBSONRoundTripAndDirtyDelta(t *testing.T) {
+	c := new(Character)
+	c.SetId(9002)
+	c.SetOwner(101)
+	c.SetSchema(1)
+	c.SetName("NestedHero")
+	c.SetGold(500)
+	c.SetGems(25)
+	c.SetStarterInit(true)
+
+	bag := gsmodel.NewDMap[string, *CharItem]()
+	sword := new(CharItem)
+	sword.SetUid("sword_1")
+	sword.SetTemplateId(101)
+	sword.SetCount(1)
+	bag.Set("sword_1", sword)
+	c.SetBag(bag)
+
+	quests := gsmodel.NewDMap[string, *CharQuest]()
+	q := new(CharQuest)
+	q.SetQuestId("q_frontier_hunt")
+	q.SetAccepted(true)
+	q.SetKills(1)
+	quests.Set("q_frontier_hunt", q)
+	c.SetQuests(quests)
+
+	mounts := gsmodel.NewDMap[uint32, bool]()
+	mounts.Set(1, true)
+	c.SetOwnedMounts(mounts)
+	c.SetActiveMount(1)
+
+	raw, err := bson.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded Character
+	if err := bson.Unmarshal(raw, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	loaded.CleanDirty()
+	if loaded.IsDirty() {
+		t.Fatal("expected clean after CleanDirty")
+	}
+	if loaded.GetGold() != 500 || loaded.GetGems() != 25 || loaded.GetActiveMount() != 1 || !loaded.GetStarterInit() {
+		t.Fatalf("scalar round-trip mismatch: %+v", loaded.String())
+	}
+	if got := loaded.GetBag().Get("sword_1"); got == nil || got.GetTemplateId() != 101 {
+		t.Fatalf("bag round-trip mismatch: %+v", got)
+	}
+	if !loaded.GetOwnedMounts().Get(1) {
+		t.Fatal("owned mount round-trip mismatch")
+	}
+
+	// Mutating only one nested map entry must generate a single targeted $set for that map entry
+	// without touching bag, gold, ownedMounts, or other entries.
+	loaded.GetQuests().Get("q_frontier_hunt").SetKills(2)
+	delta := bson.M{}
+	loaded.BuildBson(delta, "")
+	set, _ := delta["$set"].(bson.M)
+	gotQuest, ok := set["quests.q_frontier_hunt"].(*CharQuest)
+	if len(set) != 1 || !ok || gotQuest.GetKills() != 2 {
+		t.Fatalf("unexpected nested quest dirty delta: %#v", delta)
+	}
+}

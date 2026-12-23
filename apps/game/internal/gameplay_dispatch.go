@@ -284,6 +284,17 @@ func (h *GameplayHub) buildProfile(rt *CharacterRuntime, includeHP bool) AttrPro
 	return prof
 }
 
+// RefreshRuntimeStats recomputes derived stats from equipment, mount, and faction
+// (used after hydrating persisted character state on relog/restart).
+func (h *GameplayHub) RefreshRuntimeStats(rt *CharacterRuntime) *pbi.AttrSnapshot {
+	if rt == nil {
+		return nil
+	}
+	prof := h.buildProfile(rt, true)
+	h.combat.UpdateUnitStats(world.ID{Number: uint64(rt.CharID)}, prof.MaxHP, prof.Attack, prof.Defense)
+	return rt.Syncer.Update(prof)
+}
+
 // ConfigureCharacter updates runtime metadata (name & faction) and syncs combat/attr profiles only when changed.
 func (h *GameplayHub) ConfigureCharacter(charID identity.CharacterID, name string, faction uint32) *CharacterRuntime {
 	rt := h.Runtime(charID, name)

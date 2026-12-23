@@ -53,6 +53,7 @@ type CharacterStore interface {
 	FindByID(ctx context.Context, id identity.CharacterID) (*model.Character, error)
 	SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error)
 	SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error)
+	SaveCharacterDirty(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error)
 }
 
 func validateCharacterName(raw string) (string, error) {
@@ -243,6 +244,29 @@ func (m *MongoCharacterStore) SoftDelete(ctx context.Context, id identity.Charac
 	return c, nil
 }
 
+func (m *MongoCharacterStore) SaveCharacterDirty(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	if !doc.IsDirty() {
+		return expectedVersion, nil
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	filter := bson.M{"_id": doc.GetId(), "saveVersion": expectedVersion}
+	if expectedVersion == 0 {
+		filter["saveVersion"] = bson.M{"$in": bson.A{nil, int64(0)}}
+	}
+	if err := mongo_helper.SaveDirty(ctx, m.col, filter, doc); err != nil {
+		doc.SetSaveVersion(expectedVersion)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return 0, errSaveVersionConflict
+		}
+		return 0, err
+	}
+	return nextVer, nil
+}
+
 func (m *MongoCharacterStore) SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error) {
 	c, err := m.FindOwned(ctx, owner, id, "")
 	if err != nil {
@@ -252,23 +276,11 @@ func (m *MongoCharacterStore) SaveLocation(ctx context.Context, owner identity.A
 	if curVer != expectedVersion {
 		return 0, errSaveVersionConflict
 	}
-	nextVer := curVer + 1
 	c.SetMapId(mapID)
 	c.SetSceneId(sceneID)
 	c.SetPosX(x)
 	c.SetPosY(y)
-	c.SetSaveVersion(nextVer)
-	filter := bson.M{"_id": id, "accountId": owner, "saveVersion": expectedVersion}
-	if expectedVersion == 0 {
-		filter["saveVersion"] = bson.M{"$in": bson.A{nil, int64(0)}}
-	}
-	if err := mongo_helper.SaveDirty(ctx, m.col, filter, c); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return 0, errSaveVersionConflict
-		}
-		return 0, err
-	}
-	return nextVer, nil
+	return m.SaveCharacterDirty(ctx, c, expectedVersion)
 }
 
 // Legacy A06 internal helpers kept intact for existing tests.
@@ -328,22 +340,28 @@ func cloneChar(c *model.Character) *model.Character {
 	if c == nil {
 		return nil
 	}
-	cp := new(model.Character)
-	cp.SetId(c.GetId())
-	cp.SetOwner(c.GetOwner())
-	cp.SetSchema(c.GetSchema())
-	cp.SetName(c.GetName())
-	cp.SetServerId(c.GetServerId())
-	cp.SetRequestId(c.GetRequestId())
-	cp.SetMapId(c.GetMapId())
-	cp.SetSceneId(c.GetSceneId())
-	cp.SetPosX(c.GetPosX())
-	cp.SetPosY(c.GetPosY())
-	cp.SetSaveVersion(c.GetSaveVersion())
-	cp.SetDeleted(c.GetDeleted())
-	cp.SetDeletedAt(c.GetDeletedAt())
-	cp.SetGold(c.GetGold())
-	cp.SetFaction(c.GetFaction())
+	cp, err := c.Clone()
+	if err != nil || cp == nil {
+		cp = new(model.Character)
+		cp.SetId(c.GetId())
+		cp.SetOwner(c.GetOwner())
+		cp.SetSchema(c.GetSchema())
+		cp.SetName(c.GetName())
+		cp.SetServerId(c.GetServerId())
+		cp.SetRequestId(c.GetRequestId())
+		cp.SetMapId(c.GetMapId())
+		cp.SetSceneId(c.GetSceneId())
+		cp.SetPosX(c.GetPosX())
+		cp.SetPosY(c.GetPosY())
+		cp.SetSaveVersion(c.GetSaveVersion())
+		cp.SetDeleted(c.GetDeleted())
+		cp.SetDeletedAt(c.GetDeletedAt())
+		cp.SetGold(c.GetGold())
+		cp.SetFaction(c.GetFaction())
+		cp.SetGems(c.GetGems())
+		cp.SetActiveMount(c.GetActiveMount())
+		cp.SetStarterInit(c.GetStarterInit())
+	}
 	cp.CleanDirty()
 	return cp
 }
@@ -476,6 +494,36 @@ func (m *MemoryCharacterStore) SoftDelete(_ context.Context, id identity.Charact
 	c.SetDeletedAt(now.UTC().Unix())
 	c.CleanDirty()
 	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) SaveCharacterDirty(_ context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	if !doc.IsDirty() {
+		return expectedVersion, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := identity.CharacterID(doc.GetId())
+	existing, ok := m.byID[id]
+	if !ok {
+		return 0, mongo.ErrNoDocuments
+	}
+	if existing.GetSaveVersion() != expectedVersion {
+		return 0, errSaveVersionConflict
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	delta := bson.M{}
+	doc.BuildBson(delta, "")
+	if len(delta) == 0 {
+		doc.SetSaveVersion(expectedVersion)
+		return expectedVersion, nil
+	}
+	m.byID[id] = cloneChar(doc)
+	doc.CleanDirty()
+	return nextVer, nil
 }
 
 func (m *MemoryCharacterStore) SaveLocation(_ context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error) {

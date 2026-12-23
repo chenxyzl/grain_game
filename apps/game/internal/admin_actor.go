@@ -3,15 +3,13 @@ package internal
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
-	"go.mongodb.org/mongo-driver/mongo"
 	"google.golang.org/protobuf/proto"
+	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
@@ -20,13 +18,17 @@ import (
 
 // AdminHandler executes GM (player/character/item/mail) and Ops (kick/broadcast/online summary)
 // operations against Game's authoritative stores and services.
+// Single-character operations are routed through execPlayerOp (in production, via Grain RPC to
+// the owning PlayerActor) so no external actor mutates character state directly.
 type AdminHandler struct {
-	charStore CharacterStore
-	online    *OnlineSessionManager
-	gameplay  *GameplayHub
-	kick      func(accountID identity.AccountID, reason string)
-	leave     func(charID identity.CharacterID, connGen int64)
-	broadcast func(rpcID ret.Rpc_Id, data []byte)
+	charStore    CharacterStore
+	online       *OnlineSessionManager
+	gameplay     *GameplayHub
+	kick         func(accountID identity.AccountID, reason string)
+	leave        func(charID identity.CharacterID, connGen int64)
+	broadcast    func(rpcID ret.Rpc_Id, data []byte)
+	execPlayerOp func(ctx context.Context, charID identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply
+	flushPlayer  func(ctx context.Context, charID identity.CharacterID, reason string)
 }
 
 func NewAdminHandler(charStore CharacterStore, online *OnlineSessionManager, gameplay *GameplayHub) *AdminHandler {
@@ -58,15 +60,15 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 	case "list_characters":
 		return h.handleListCharacters(ctx, cmd.Payload)
 	case "get_character":
-		return h.handleGetCharacter(ctx, cmd.Payload)
+		return h.handleGetCharacter(ctx, cmd)
 	case "delete_character":
-		return h.handleDeleteCharacter(ctx, cmd.Payload)
+		return h.handleDeleteCharacter(ctx, cmd)
 	case "grant_item":
-		return h.handleGrantItem(ctx, cmd.RequestId, cmd.Payload)
+		return h.handleGrantItem(ctx, cmd)
 	case "revoke_item":
-		return h.handleRevokeItem(ctx, cmd.Payload)
+		return h.handleRevokeItem(ctx, cmd)
 	case "adjust_gold":
-		return h.handleAdjustGold(ctx, cmd.RequestId, cmd.Payload)
+		return h.handleAdjustGold(ctx, cmd)
 	case "send_mail":
 		return h.handleSendMail(ctx, cmd.RequestId, cmd.Payload)
 	case "send_global_mail":
@@ -78,14 +80,64 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 	case "online_summary":
 		return h.handleOnlineSummary()
 	case "kick_account":
-		return h.handleKickAccount(cmd.Payload)
+		return h.handleKickAccount(ctx, cmd.Payload)
 	case "kick_all":
-		return h.handleKickAll(cmd.Payload)
+		return h.handleKickAll(ctx, cmd.Payload)
 	case "broadcast_notice":
 		return h.handleBroadcastNotice(cmd.Payload)
 	default:
 		return errReply(404, "unknown admin action: "+cmd.Action)
 	}
+}
+
+func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.CharacterID, cmd *pbi.AdminCommand) *pbi.AdminReply {
+	op := &pbi.PlayerAdminOp{
+		CharacterId: int64(charID),
+		Action:      cmd.Action,
+		Operator:    cmd.Operator,
+		RequestId:   cmd.RequestId,
+		Payload:     cmd.Payload,
+	}
+	if h.execPlayerOp != nil {
+		return h.execPlayerOp(ctx, charID, op)
+	}
+	// Standalone fallback for unit tests without a running Grain system:
+	// executes the exact same PlayerActor handler against an ephemeral CharacterCache.
+	svc := &Services{
+		charStore: h.charStore,
+		online:    h.online,
+		gameplay:  h.gameplay,
+	}
+	cache := NewCharacterCache(h.charStore, 0, charID, 5*time.Second)
+	var activeRT *CharacterRuntime
+	ensureLoaded := func(lCtx context.Context, _ identity.AccountID, id identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error) {
+		var (
+			c   *model.Character
+			err error
+		)
+		if allowDeleted {
+			c, err = cache.LoadAllowDeleted(lCtx)
+		} else {
+			c, err = cache.Load(lCtx)
+		}
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if h.gameplay == nil {
+			return c, nil, false, nil
+		}
+		rt := h.gameplay.ConfigureCharacter(id, c.GetName(), c.GetFaction())
+		activeRT = rt
+		firstInit := cache.HydrateRuntime(rt)
+		return c, rt, firstInit, nil
+	}
+	flushCache := func(fCtx context.Context, force bool) error {
+		if activeRT != nil {
+			cache.SyncFromRuntime(activeRT)
+		}
+		return cache.FlushIfDue(fCtx, time.Now().UTC(), force)
+	}
+	return svc.execPlayerAdminOp(ctx, ensureLoaded, flushCache, op)
 }
 
 func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pbi.AdminReply {
@@ -115,11 +167,6 @@ func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pb
 	}
 	out := make([]charView, 0, len(chars))
 	for _, c := range chars {
-		gold := c.GetGold()
-		if h.gameplay != nil {
-			rt := h.gameplay.Runtime(identity.CharacterID(c.GetId()), c.GetName())
-			gold = rt.Wallet.Balance(CurrencyGold)
-		}
 		out = append(out, charView{
 			CharacterID: c.GetId(),
 			AccountID:   c.GetOwner(),
@@ -130,7 +177,7 @@ func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pb
 			PosX:        c.GetPosX(),
 			PosY:        c.GetPosY(),
 			SaveVersion: c.GetSaveVersion(),
-			Gold:        gold,
+			Gold:        c.GetGold(),
 			Deleted:     c.GetDeleted(),
 		})
 	}
@@ -142,79 +189,36 @@ func inventoryView(inv *InventoryState) InventorySnapshot {
 	return InventorySnapshot{Bag: bag, Equipped: eq}
 }
 
-func (h *AdminHandler) handleGetCharacter(ctx context.Context, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleGetCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
 		CharacterID int64 `json:"characterId"`
 	}
-	if err := json.Unmarshal(raw, &req); err != nil || req.CharacterID <= 0 {
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 {
 		return errReply(400, "valid characterId required")
 	}
-	charID := identity.CharacterID(req.CharacterID)
-	c, err := h.charStore.FindByID(ctx, charID)
-	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return errReply(404, "character not found")
-		}
-		return errReply(503, err.Error())
-	}
-	res := map[string]any{
-		"characterId": c.GetId(),
-		"accountId":   c.GetOwner(),
-		"name":        c.GetName(),
-		"serverId":    c.GetServerId(),
-		"mapId":       c.GetMapId(),
-		"sceneId":     c.GetSceneId(),
-		"posX":        c.GetPosX(),
-		"posY":        c.GetPosY(),
-		"saveVersion": c.GetSaveVersion(),
-		"deleted":     c.GetDeleted(),
-		"deletedAt":   c.GetDeletedAt(),
-	}
-	if h.online != nil {
-		isOnline := false
-		for _, st := range h.online.ListActive() {
-			if st.CharacterID == charID {
-				isOnline = true
-				res["connGen"] = st.ConnGen
-				res["sessionId"] = string(st.SessionID)
-				break
-			}
-		}
-		res["online"] = isOnline
-	}
-	if h.gameplay != nil {
-		rt := h.gameplay.Runtime(charID, c.GetName())
-		res["gold"] = rt.Wallet.Balance(CurrencyGold)
-		res["gems"] = rt.Wallet.Balance(CurrencyGems)
-		res["inventory"] = inventoryView(rt.Inventory)
-		if list, mErr := h.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, time.Time{}, c.GetServerId()); mErr == nil {
-			res["mailUnread"] = list.UnreadCount
-			res["mailUnclaimed"] = list.UnclaimedCount
-			res["mailTotal"] = list.Total
-		}
-	}
-	return okReply(res)
+	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
 }
 
-func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
 		CharacterID int64  `json:"characterId"`
 		Reason      string `json:"reason"`
 	}
-	if err := json.Unmarshal(raw, &req); err != nil || req.CharacterID <= 0 {
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 {
 		return errReply(400, "valid characterId required")
 	}
 	charID := identity.CharacterID(req.CharacterID)
-	c, err := h.charStore.SoftDelete(ctx, charID, time.Now().UTC())
-	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return errReply(404, "character not found")
-		}
-		return errReply(503, err.Error())
+	rep := h.routePlayerOp(ctx, charID, cmd)
+	if rep == nil || rep.Code != 0 {
+		return rep
 	}
-	owner := identity.AccountID(c.GetOwner())
+	var res struct {
+		AccountID int64 `json:"accountId"`
+	}
+	_ = json.Unmarshal(rep.Payload, &res)
+	owner := identity.AccountID(res.AccountID)
 	var connGen int64
-	if h.online != nil {
+	if h.online != nil && owner > 0 {
 		if st, ok := h.online.ForceEvict(owner); ok {
 			connGen = st.ConnGen
 		}
@@ -222,140 +226,47 @@ func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, raw []byte) *p
 	if h.leave != nil {
 		h.leave(charID, connGen)
 	}
-	if h.kick != nil {
+	if h.kick != nil && owner > 0 {
 		reason := strings.TrimSpace(req.Reason)
 		if reason == "" {
 			reason = "character_deleted"
 		}
 		h.kick(owner, reason)
 	}
-	return okReply(map[string]any{
-		"characterId": c.GetId(),
-		"accountId":   c.GetOwner(),
-		"deleted":     true,
-		"deletedAt":   c.GetDeletedAt(),
-	})
+	return rep
 }
 
-func (h *AdminHandler) handleGrantItem(ctx context.Context, reqID string, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleGrantItem(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
 		CharacterID int64  `json:"characterId"`
 		TemplateID  uint64 `json:"templateId"`
 		Count       int32  `json:"count"`
-		Reason      string `json:"reason"`
-		ViaMail     bool   `json:"viaMail"`
 	}
-	if err := json.Unmarshal(raw, &req); err != nil || req.CharacterID <= 0 || req.TemplateID == 0 || req.Count <= 0 {
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 || req.TemplateID == 0 || req.Count <= 0 {
 		return errReply(400, "characterId, templateId, and positive count required")
 	}
-	if h.gameplay == nil {
-		return errReply(503, "gameplay hub unavailable")
-	}
-	charID := identity.CharacterID(req.CharacterID)
-	rt := h.gameplay.Runtime(charID, "")
-	if reqID == "" {
-		reqID = fmt.Sprintf("gm_grant_%d_%d_%d", req.CharacterID, req.TemplateID, time.Now().UnixNano())
-	}
-	delivered := "bag"
-	if !req.ViaMail {
-		err := rt.Inventory.AddItem(BagItem{
-			UID:        reqID,
-			TemplateID: req.TemplateID,
-			Count:      req.Count,
-		})
-		if err != nil {
-			if errors.Is(err, ErrBagFull) {
-				req.ViaMail = true
-			} else {
-				return errReply(400, err.Error())
-			}
-		}
-	}
-	if req.ViaMail {
-		delivered = "mail"
-		title := "GM Item Grant"
-		content := strings.TrimSpace(req.Reason)
-		if content == "" {
-			content = "Items granted by Game Master."
-		}
-		if _, err := h.gameplay.Mail().SendSystemMail(ctx, &MailRecord{
-			ToUID:          uint64(charID),
-			Title:          title,
-			Content:        content,
-			Items:          []MailAttachmentItem{{TemplateID: req.TemplateID, Count: req.Count}},
-			IdempotencyKey: reqID,
-		}); err != nil {
-			return errReply(500, err.Error())
-		}
-	}
-	return okReply(map[string]any{
-		"characterId": req.CharacterID,
-		"templateId":  req.TemplateID,
-		"count":       req.Count,
-		"delivered":   delivered,
-		"inventory":   inventoryView(rt.Inventory),
-	})
+	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
 }
 
-func (h *AdminHandler) handleRevokeItem(_ context.Context, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleRevokeItem(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
-		CharacterID int64  `json:"characterId"`
-		ItemUID     string `json:"itemUid"`
-		TemplateID  uint64 `json:"templateId"`
-		Count       int32  `json:"count"`
-		Reason      string `json:"reason"`
+		CharacterID int64 `json:"characterId"`
 	}
-	if err := json.Unmarshal(raw, &req); err != nil || req.CharacterID <= 0 {
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 {
 		return errReply(400, "valid characterId required")
 	}
-	if h.gameplay == nil {
-		return errReply(503, "gameplay hub unavailable")
-	}
-	rt := h.gameplay.Runtime(identity.CharacterID(req.CharacterID), "")
-	removed, err := rt.Inventory.RemoveItem(strings.TrimSpace(req.ItemUID), req.TemplateID, req.Count)
-	if err != nil {
-		return errReply(404, err.Error())
-	}
-	return okReply(map[string]any{
-		"characterId": req.CharacterID,
-		"removed":     removed,
-		"inventory":   inventoryView(rt.Inventory),
-	})
+	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
 }
 
-func (h *AdminHandler) handleAdjustGold(_ context.Context, reqID string, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleAdjustGold(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
-		CharacterID int64  `json:"characterId"`
-		Delta       int64  `json:"delta"`
-		Reason      string `json:"reason"`
+		CharacterID int64 `json:"characterId"`
+		Delta       int64 `json:"delta"`
 	}
-	if err := json.Unmarshal(raw, &req); err != nil || req.CharacterID <= 0 || req.Delta == 0 {
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 || req.Delta == 0 {
 		return errReply(400, "characterId and non-zero delta required")
 	}
-	if h.gameplay == nil {
-		return errReply(503, "gameplay hub unavailable")
-	}
-	rt := h.gameplay.Runtime(identity.CharacterID(req.CharacterID), "")
-	if reqID == "" {
-		reqID = fmt.Sprintf("gm_gold_%d_%d", req.CharacterID, time.Now().UnixNano())
-	}
-	var (
-		bal int64
-		err error
-	)
-	if req.Delta > 0 {
-		bal, err = rt.Wallet.Credit(reqID, CurrencyGold, req.Delta)
-	} else {
-		bal, err = rt.Wallet.Debit(reqID, CurrencyGold, -req.Delta)
-	}
-	if err != nil {
-		return errReply(400, err.Error())
-	}
-	return okReply(map[string]any{
-		"characterId": req.CharacterID,
-		"delta":       req.Delta,
-		"balance":     bal,
-	})
+	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
 }
 
 func (h *AdminHandler) handleSendMail(ctx context.Context, reqID string, raw []byte) *pbi.AdminReply {
@@ -479,7 +390,7 @@ func (h *AdminHandler) handleOnlineSummary() *pbi.AdminReply {
 	})
 }
 
-func (h *AdminHandler) handleKickAccount(raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleKickAccount(ctx context.Context, raw []byte) *pbi.AdminReply {
 	var req struct {
 		AccountID int64  `json:"accountId"`
 		Reason    string `json:"reason"`
@@ -489,8 +400,13 @@ func (h *AdminHandler) handleKickAccount(raw []byte) *pbi.AdminReply {
 	}
 	accID := identity.AccountID(req.AccountID)
 	if h.online != nil {
-		if st, ok := h.online.ForceEvict(accID); ok && h.leave != nil {
-			h.leave(st.CharacterID, st.ConnGen)
+		if st, ok := h.online.ForceEvict(accID); ok {
+			if h.flushPlayer != nil && st.CharacterID > 0 {
+				h.flushPlayer(ctx, st.CharacterID, "gm_kick")
+			}
+			if h.leave != nil {
+				h.leave(st.CharacterID, st.ConnGen)
+			}
 		}
 	}
 	if h.kick != nil {
@@ -503,7 +419,7 @@ func (h *AdminHandler) handleKickAccount(raw []byte) *pbi.AdminReply {
 	return okReply(map[string]any{"kicked": true, "accountId": req.AccountID})
 }
 
-func (h *AdminHandler) handleKickAll(raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleKickAll(ctx context.Context, raw []byte) *pbi.AdminReply {
 	var req struct {
 		Reason string `json:"reason"`
 	}
@@ -516,8 +432,11 @@ func (h *AdminHandler) handleKickAll(raw []byte) *pbi.AdminReply {
 	if h.online != nil {
 		all := h.online.ForceEvictAll()
 		evicted = len(all)
-		if h.leave != nil {
-			for _, st := range all {
+		for _, st := range all {
+			if h.flushPlayer != nil && st.CharacterID > 0 {
+				h.flushPlayer(ctx, st.CharacterID, "kick_all")
+			}
+			if h.leave != nil {
 				h.leave(st.CharacterID, st.ConnGen)
 			}
 		}
@@ -600,6 +519,31 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 				RpcId:           int32(rpcID),
 				Data:            data,
 			})
+		}
+	}
+	h.execPlayerOp = func(opCtx context.Context, charID identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply {
+		sys := a.System()
+		if sys == nil {
+			return errReply(503, "grain system unavailable")
+		}
+		ref, err := sys.ClusterRef(common.PlayerKind, FormalActorName(charID))
+		if err != nil {
+			return errReply(503, err.Error())
+		}
+		rep, err := a.AskContext[*pbi.AdminReply](opCtx, ref, op)
+		if err != nil {
+			return errReply(503, err.Error())
+		}
+		return rep
+	}
+	h.flushPlayer = func(fCtx context.Context, charID identity.CharacterID, reason string) {
+		if sys := a.System(); sys != nil && charID > 0 {
+			if ref, err := sys.ClusterRef(common.PlayerKind, FormalActorName(charID)); err == nil {
+				_, _ = a.AskContext[*pbi.PlayerFlushReply](fCtx, ref, &pbi.PlayerFlush{
+					CharacterId: int64(charID),
+					Reason:      reason,
+				})
+			}
 		}
 	}
 	reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

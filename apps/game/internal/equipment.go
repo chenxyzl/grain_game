@@ -309,6 +309,22 @@ func (inv *InventoryState) UnmarshalSnapshot(raw []byte) error {
 	return nil
 }
 
+// RestoreFromItems replaces bag and equipped items directly from persisted model records.
+func (inv *InventoryState) RestoreFromItems(bag []BagItem, equipped map[EquipSlot]BagItem) {
+	inv.mu.Lock()
+	defer inv.mu.Unlock()
+	inv.bag = make(map[string]*BagItem, len(bag))
+	inv.equipped = make(map[EquipSlot]*BagItem, len(equipped))
+	for _, it := range bag {
+		cp := it
+		inv.bag[cp.UID] = &cp
+	}
+	for slot, it := range equipped {
+		cp := it
+		inv.equipped[slot] = &cp
+	}
+}
+
 // EquipAndSync equips an item, recomputes derived attributes, updates AttrSyncer, and pushes to World Avatar.
 func EquipAndSync(ctx context.Context, inv *InventoryState, base AttrProfile, itemUID string, syncer *AttrSyncer, push func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) (*pbi.AttrSyncReply, error) {
 	if _, err := inv.Equip(itemUID); err != nil {

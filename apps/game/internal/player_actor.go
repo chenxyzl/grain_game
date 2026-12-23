@@ -59,11 +59,11 @@ func (p *Player) PreStop() {
 		p.cancelTick()
 		p.cancelTick = nil
 	}
-	if p.onFlush != nil {
-		p.onFlush(true)
-	}
 	for m := range p.RangeModules() {
 		m.OnPreStop()
+	}
+	if p.onFlush != nil {
+		p.onFlush(true)
 	}
 }
 

@@ -168,3 +168,39 @@ func (q *QuestLog) UnmarshalSnapshot(raw []byte) error {
 	}
 	return nil
 }
+
+// ExportState returns a thread-safe snapshot of quest progress and seen kill event IDs.
+func (q *QuestLog) ExportState() (map[string]QuestProgress, map[string]bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	prog := make(map[string]QuestProgress, len(q.progress))
+	for id, p := range q.progress {
+		if p != nil {
+			prog[id] = *p
+		}
+	}
+	kills := make(map[string]bool, len(q.seenKills))
+	for k, v := range q.seenKills {
+		if v {
+			kills[k] = true
+		}
+	}
+	return prog, kills
+}
+
+// RestoreState restores quest progress and seen kill event IDs from persistence.
+func (q *QuestLog) RestoreState(progress map[string]QuestProgress, seenKills map[string]bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.progress = make(map[string]*QuestProgress, len(progress))
+	for id, p := range progress {
+		cp := p
+		q.progress[id] = &cp
+	}
+	q.seenKills = make(map[string]bool, len(seenKills))
+	for k, v := range seenKills {
+		if v {
+			q.seenKills[k] = true
+		}
+	}
+}
