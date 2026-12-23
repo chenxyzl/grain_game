@@ -15,13 +15,17 @@ func (p *Player) onTick() {
 			p.Logger().Error("tick unexpect panic", "err", e)
 		}
 	})
-	nowUnix := time.Now().Unix()
+	now := time.Now()
+	nowUnix := now.Unix()
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
 	}
-	// Last step of every tick: check dirty character state and incrementally persist if due.
-	if p.onFlush != nil {
-		p.onFlush(false)
+	// Last step of every tick: trigger incremental dirty save when saveInterval has elapsed.
+	// On error, lastSaveAt is not advanced so the next tick retries automatically.
+	if p.onFlush != nil && (p.saveInterval <= 0 || p.lastSaveAt.IsZero() || now.Sub(p.lastSaveAt) >= p.saveInterval) {
+		if err := p.onFlush(SaveDirty); err == nil {
+			p.lastSaveAt = now
+		}
 	}
 	//todo check cross day?
 	//todo check cross week?

@@ -43,7 +43,7 @@ func (s *Services) NewPlayer() grain.Actor {
 	}
 	ensureLoaded := func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error) {
 		if cache == nil {
-			cache = NewCharacterCache(s.charStore, owner, charID, 5*time.Second)
+			cache = NewCharacterCache(s.charStore, owner, charID)
 		}
 		var (
 			c   *model.Character
@@ -71,26 +71,28 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		return c, rt, firstInit, nil
 	}
-	flushCache := func(ctx context.Context, force bool) error {
+	saveCache := func(ctx context.Context, mode SaveMode) error {
 		if cache == nil {
 			return nil
 		}
 		if activeRT != nil {
 			cache.SyncFromRuntime(activeRT)
 		}
-		return cache.FlushIfDue(ctx, time.Now().UTC(), force)
+		return cache.Save(ctx, mode)
 	}
-	p.onFlush = func(force bool) {
+	p.onFlush = func(mode SaveMode) error {
 		if cache == nil {
-			return
+			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := flushCache(ctx, force); err != nil {
+		err := saveCache(ctx, mode)
+		if err != nil {
 			if logger := p.Logger(); logger != nil {
-				logger.Error("player incremental flush failed", "actor", p.Self().Name(), "force", force, "err", err)
+				logger.Error("player save failed", "actor", p.Self().Name(), "mode", mode, "err", err)
 			}
 		}
+		return err
 	}
 
 	// MoveSync receives periodic/throttled movement position updates from Gate/World.
@@ -140,8 +142,7 @@ func (s *Services) NewPlayer() grain.Actor {
 				})
 			}
 			if firstInit {
-				cache.SyncFromRuntime(rt)
-				if flushErr := cache.FlushNow(reqCtx); flushErr != nil && p.Logger() != nil {
+				if flushErr := saveCache(reqCtx, SaveDirty); flushErr != nil && p.Logger() != nil {
 					p.Logger().Error("initial character starter flush failed", "charId", charID, "err", flushErr)
 				}
 			}
@@ -150,14 +151,14 @@ func (s *Services) NewPlayer() grain.Actor {
 		return getSyncer(uint64(charID)).Snapshot(), nil
 	})
 
-	// PlayerFlush forces an immediate incremental flush (used on logout, grace expiry, and kick).
+	// PlayerFlush forces an immediate incremental save (used on logout, grace expiry, and kick).
 	p.HandleAsk(func(_ grain.Context, req *pbi.PlayerFlush) (*pbi.PlayerFlushReply, error) {
 		if req != nil && req.CharacterId > 0 && p.Self().Name() != FormalActorName(identity.CharacterID(req.CharacterId)) {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: "character actor mismatch"}, nil
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := flushCache(reqCtx, true); err != nil {
+		if err := saveCache(reqCtx, SaveDirty); err != nil {
 			return &pbi.PlayerFlushReply{Ok: false, Msg: err.Error()}, nil
 		}
 		return &pbi.PlayerFlushReply{Ok: true}, nil
@@ -174,7 +175,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		return s.execPlayerAdminOp(reqCtx, ensureLoaded, flushCache, op), nil
+		return s.execPlayerAdminOp(reqCtx, ensureLoaded, saveCache, op), nil
 	})
 
 	p.HandleAsk(func(_ grain.Context, pull *pbi.AttrPullRequest) (*pbi.AttrSnapshot, error) {
@@ -260,11 +261,11 @@ func (s *Services) NewPlayer() grain.Actor {
 			cache.SyncFromRuntime(rt)
 			goldAfter := rt.Wallet.Balance(CurrencyGold)
 			gemsAfter := rt.Wallet.Balance(CurrencyGems)
-			// Immediate synchronous flush for currency mutations & high-value asset RPCs;
-			// normal state changes wait for the tick-end incremental flush.
+			// Immediate synchronous incremental save for currency mutations & high-value asset RPCs;
+			// normal state changes wait for the tick-end incremental save.
 			if goldAfter != goldBefore || gemsAfter != gemsBefore || isImmediateFlushRPC(env.Req.RpcId) {
-				if flushErr := cache.FlushNow(reqCtx); flushErr != nil && p.Logger() != nil {
-					p.Logger().Error("immediate character flush failed", "charId", charID, "rpcId", env.Req.RpcId, "err", flushErr)
+				if flushErr := cache.Save(reqCtx, SaveDirty); flushErr != nil && p.Logger() != nil {
+					p.Logger().Error("immediate character save failed", "charId", charID, "rpcId", env.Req.RpcId, "err", flushErr)
 				}
 			}
 		}
@@ -276,7 +277,7 @@ func (s *Services) NewPlayer() grain.Actor {
 func (s *Services) execPlayerAdminOp(
 	ctx context.Context,
 	ensureLoaded func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error),
-	flushCache func(ctx context.Context, force bool) error,
+	saveCache func(ctx context.Context, mode SaveMode) error,
 	op *pbi.PlayerAdminOp,
 ) *pbi.AdminReply {
 	charID := identity.CharacterID(op.CharacterId)
@@ -336,7 +337,7 @@ func (s *Services) execPlayerAdminOp(
 		if !c.GetDeleted() {
 			c.SetDeleted(true)
 			c.SetDeletedAt(time.Now().UTC().Unix())
-			if err := flushCache(ctx, true); err != nil {
+			if err := saveCache(ctx, SaveDirty); err != nil {
 				return errReply(503, err.Error())
 			}
 		}
@@ -396,7 +397,7 @@ func (s *Services) execPlayerAdminOp(
 				return errReply(500, mailErr.Error())
 			}
 		} else {
-			if err := flushCache(ctx, true); err != nil {
+			if err := saveCache(ctx, SaveDirty); err != nil {
 				return errReply(503, err.Error())
 			}
 		}
@@ -426,7 +427,7 @@ func (s *Services) execPlayerAdminOp(
 		if remErr != nil {
 			return errReply(404, remErr.Error())
 		}
-		if err := flushCache(ctx, true); err != nil {
+		if err := saveCache(ctx, SaveDirty); err != nil {
 			return errReply(503, err.Error())
 		}
 		return okReply(map[string]any{
@@ -463,7 +464,7 @@ func (s *Services) execPlayerAdminOp(
 		if adjErr != nil {
 			return errReply(400, adjErr.Error())
 		}
-		if err := flushCache(ctx, true); err != nil {
+		if err := saveCache(ctx, SaveDirty); err != nil {
 			return errReply(503, err.Error())
 		}
 		return okReply(map[string]any{

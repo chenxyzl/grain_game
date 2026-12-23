@@ -15,9 +15,10 @@ import (
 
 type flakySaveStore struct {
 	CharacterStore
-	failNext  bool
-	saveCalls int
-	lastDelta bson.M
+	failNext      bool
+	saveCalls     int
+	fullSaveCalls int
+	lastDelta     bson.M
 }
 
 func (f *flakySaveStore) SaveCharacterDirty(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
@@ -31,7 +32,15 @@ func (f *flakySaveStore) SaveCharacterDirty(ctx context.Context, doc *model.Char
 	return f.CharacterStore.SaveCharacterDirty(ctx, doc, expectedVersion)
 }
 
-func TestCharacterCacheWriteBehindFlushAndErrorPreservation(t *testing.T) {
+func (f *flakySaveStore) SaveCharacterFull(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	f.fullSaveCalls++
+	if f.failNext {
+		return 0, errors.New("transient mongo timeout")
+	}
+	return f.CharacterStore.SaveCharacterFull(ctx, doc, expectedVersion)
+}
+
+func TestCharacterCacheSaveDirtyErrorPreservationAndCleanSkip(t *testing.T) {
 	base := NewMemoryCharacterStore()
 	flaky := &flakySaveStore{CharacterStore: base}
 	ctx := context.Background()
@@ -40,15 +49,14 @@ func TestCharacterCacheWriteBehindFlushAndErrorPreservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	charID := identity.CharacterID(c.GetId())
-	cache := NewCharacterCache(flaky, 55, charID, 5*time.Second)
+	cache := NewCharacterCache(flaky, 55, charID)
 
 	if _, err := cache.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Clean state must cause ZERO DB writes even on forced flush.
-	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	if err := cache.FlushIfDue(ctx, now, true); err != nil || flaky.saveCalls != 0 {
-		t.Fatalf("clean flush should skip DB write, err=%v calls=%d", err, flaky.saveCalls)
+	// Clean state must cause ZERO DB writes in SaveDirty mode.
+	if err := cache.Save(ctx, SaveDirty); err != nil || flaky.saveCalls != 0 {
+		t.Fatalf("clean SaveDirty should skip DB write, err=%v calls=%d", err, flaky.saveCalls)
 	}
 
 	cache.MarkLocationDirty(DefaultMapID, DefaultSceneID, -400, 300)
@@ -58,14 +66,14 @@ func TestCharacterCacheWriteBehindFlushAndErrorPreservation(t *testing.T) {
 
 	// Transient DB error MUST preserve dirty flag!
 	flaky.failNext = true
-	if err := cache.FlushIfDue(ctx, now, true); err == nil || !cache.IsDirty() {
+	if err := cache.Save(ctx, SaveDirty); err == nil || !cache.IsDirty() {
 		t.Fatalf("expected error and preserved dirty flag, err=%v dirty=%v", err, cache.IsDirty())
 	}
 
-	// Next tick succeeds and persists (-400, 300) with version 2!
+	// Next attempt succeeds and persists (-400, 300) with version 2!
 	flaky.failNext = false
-	if err := cache.FlushIfDue(ctx, now.Add(6*time.Second), false); err != nil || cache.IsDirty() {
-		t.Fatalf("flush retry failed: err=%v dirty=%v", err, cache.IsDirty())
+	if err := cache.Save(ctx, SaveDirty); err != nil || cache.IsDirty() {
+		t.Fatalf("save retry failed: err=%v dirty=%v", err, cache.IsDirty())
 	}
 	persisted, err := base.FindOwned(ctx, 55, charID, "s1")
 	if err != nil || persisted.GetPosX() != -400 || persisted.GetPosY() != 300 || persisted.GetSaveVersion() != 2 {
@@ -87,7 +95,7 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	// 1. First session: load, hydrate starter kit, mutate inventory/equipment/quest/wallet/mount/location
 	hub1 := NewGameplayHub(nil)
 	defer hub1.Close()
-	cache1 := NewCharacterCache(spy, 77, charID, 5*time.Second)
+	cache1 := NewCharacterCache(spy, 77, charID)
 	ch1, err := cache1.Load(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +104,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if !cache1.HydrateRuntime(rt1) {
 		t.Fatal("expected first hydration to capture starter kit")
 	}
-	if err := cache1.FlushNow(ctx); err != nil {
-		t.Fatalf("initial starter flush failed: %v", err)
+	if err := cache1.Save(ctx, SaveDirty); err != nil {
+		t.Fatalf("initial starter save failed: %v", err)
 	}
 
 	// Equip starter sword, unlock achievement, complete & claim quest, mount steed, move to (-800, 450)
@@ -138,8 +146,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	}
 	cache1.MarkLocationDirty(DefaultMapID, DefaultSceneID, -800, 450)
 	cache1.SyncFromRuntime(rt1)
-	if err := cache1.FlushNow(ctx); err != nil {
-		t.Fatalf("flush after gameplay mutations failed: %v", err)
+	if err := cache1.Save(ctx, SaveDirty); err != nil {
+		t.Fatalf("save after gameplay mutations failed: %v", err)
 	}
 
 	// 2. Single currency mutation must emit ONLY incremental gold & seenWalletTx delta (not posX/bag/quests!)
@@ -147,8 +155,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 		t.Fatal(err)
 	}
 	cache1.SyncFromRuntime(rt1)
-	if err := cache1.FlushNow(ctx); err != nil {
-		t.Fatalf("flush after gold credit failed: %v", err)
+	if err := cache1.Save(ctx, SaveDirty); err != nil {
+		t.Fatalf("save after gold credit failed: %v", err)
 	}
 	setOps, _ := spy.lastDelta["$set"].(bson.M)
 	if setOps["gold"] != int64(850) {
@@ -163,7 +171,7 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	// 3. Simulate full server restart -> brand new hub & cache restore every persisted field!
 	hub2 := NewGameplayHub(nil)
 	defer hub2.Close()
-	cache2 := NewCharacterCache(spy, 77, charID, 5*time.Second)
+	cache2 := NewCharacterCache(spy, 77, charID)
 	ch2, err := cache2.Load(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -192,11 +200,11 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 
 	// 4. Optimistic lock split-brain guard: stale cache1 cannot overwrite newer cache2!
 	cache2.MarkLocationDirty(DefaultMapID, DefaultSceneID, 1200, -300)
-	if err := cache2.FlushNow(ctx); err != nil {
+	if err := cache2.Save(ctx, SaveDirty); err != nil {
 		t.Fatalf("cache2 save failed: %v", err)
 	}
 	cache1.MarkLocationDirty(DefaultMapID, DefaultSceneID, 9999, 9999)
-	if err := cache1.FlushNow(ctx); !errors.Is(err, errSaveVersionConflict) {
+	if err := cache1.Save(ctx, SaveDirty); !errors.Is(err, errSaveVersionConflict) {
 		t.Fatalf("expected errSaveVersionConflict for stale writer, got %v", err)
 	}
 	finalDoc, _ := base.FindByID(ctx, charID)
@@ -218,22 +226,41 @@ func (m *orderProbeModule) OnPreStop() {
 	*m.events = append(*m.events, "module_prestop")
 }
 
-func TestPlayerTickFlushesLastAndPreStopForcesFlushLast(t *testing.T) {
+func TestPlayerTickSaveModeThrottleRetryAndPreStopSaveAll(t *testing.T) {
 	p := NewPlayer()
+	p.saveInterval = time.Minute // verify tick throttling after first success
 	var events []string
+	failFirst := true
 	p.RegisterModule[*orderProbeModule](&orderProbeModule{events: &events})
-	p.onFlush = func(force bool) {
-		if force {
-			events = append(events, "flush_force")
-		} else {
-			events = append(events, "flush_tick")
+	p.onFlush = func(mode SaveMode) error {
+		if mode == SaveAll {
+			events = append(events, "save_all")
+			return nil
 		}
+		if failFirst {
+			failFirst = false
+			events = append(events, "save_dirty_err")
+			return errors.New("transient error")
+		}
+		events = append(events, "save_dirty_ok")
+		return nil
 	}
 
+	// Tick 1: fails -> does NOT advance lastSaveAt
 	p.onTick()
+	// Tick 2: retries immediately and succeeds -> advances lastSaveAt
+	p.onTick()
+	// Tick 3: throttled within saveInterval -> only module_tick runs
+	p.onTick()
+	// PreStop: always invokes SaveAll (0) last
 	p.PreStop()
 
-	want := []string{"module_tick", "flush_tick", "module_prestop", "flush_force"}
+	want := []string{
+		"module_tick", "save_dirty_err",
+		"module_tick", "save_dirty_ok",
+		"module_tick",
+		"module_prestop", "save_all",
+	}
 	if len(events) != len(want) {
 		t.Fatalf("unexpected lifecycle order: got %v want %v", events, want)
 	}
@@ -241,5 +268,54 @@ func TestPlayerTickFlushesLastAndPreStopForcesFlushLast(t *testing.T) {
 		if events[i] != want[i] {
 			t.Fatalf("step %d mismatch: got %v want %v", i, events, want)
 		}
+	}
+}
+
+func TestCharacterCacheSaveAllEvenWhenCleanAndOptimisticLock(t *testing.T) {
+	base := NewMemoryCharacterStore()
+	spy := &flakySaveStore{CharacterStore: base}
+	ctx := context.Background()
+
+	c, err := base.Create(ctx, 88, "s1", "FullSaveHero", "req-full-save")
+	if err != nil {
+		t.Fatal(err)
+	}
+	charID := identity.CharacterID(c.GetId())
+
+	cache1 := NewCharacterCache(spy, 88, charID)
+	cache2 := NewCharacterCache(spy, 88, charID)
+	if _, err := cache1.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache2.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Zero value SaveAll (0) MUST perform full-document ReplaceOne even when clean!
+	if SaveAll != 0 {
+		t.Fatalf("expected SaveAll == 0, got %d", SaveAll)
+	}
+	if cache1.IsDirty() {
+		t.Fatal("expected clean cache right after load")
+	}
+	if err := cache1.Save(ctx, SaveAll); err != nil {
+		t.Fatalf("Save(SaveAll) failed: %v", err)
+	}
+	if spy.fullSaveCalls != 1 || spy.saveCalls != 0 {
+		t.Fatalf("expected 1 full save and 0 dirty saves, got full=%d dirty=%d", spy.fullSaveCalls, spy.saveCalls)
+	}
+	persisted, err := base.FindByID(ctx, charID)
+	if err != nil || persisted.GetSaveVersion() != 2 {
+		t.Fatalf("expected saveVersion=2 after SaveAll, got %+v %v", persisted, err)
+	}
+
+	// Stale cache2 (version=1) trying to Save(SaveAll) MUST be rejected by optimistic lock!
+	cache2.MarkLocationDirty(DefaultMapID, DefaultSceneID, 999, 999)
+	if err := cache2.Save(ctx, SaveAll); !errors.Is(err, errSaveVersionConflict) {
+		t.Fatalf("expected errSaveVersionConflict on stale SaveAll, got %v", err)
+	}
+	persisted2, _ := base.FindByID(ctx, charID)
+	if persisted2.GetPosX() != 0 || persisted2.GetPosY() != 0 || persisted2.GetSaveVersion() != 2 {
+		t.Fatalf("stale SaveAll corrupted persisted character: %+v", persisted2)
 	}
 }

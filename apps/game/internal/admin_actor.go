@@ -108,7 +108,7 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		online:    h.online,
 		gameplay:  h.gameplay,
 	}
-	cache := NewCharacterCache(h.charStore, 0, charID, 5*time.Second)
+	cache := NewCharacterCache(h.charStore, 0, charID)
 	var activeRT *CharacterRuntime
 	ensureLoaded := func(lCtx context.Context, _ identity.AccountID, id identity.CharacterID, allowDeleted bool) (*model.Character, *CharacterRuntime, bool, error) {
 		var (
@@ -131,13 +131,13 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		firstInit := cache.HydrateRuntime(rt)
 		return c, rt, firstInit, nil
 	}
-	flushCache := func(fCtx context.Context, force bool) error {
+	saveCache := func(fCtx context.Context, mode SaveMode) error {
 		if activeRT != nil {
 			cache.SyncFromRuntime(activeRT)
 		}
-		return cache.FlushIfDue(fCtx, time.Now().UTC(), force)
+		return cache.Save(fCtx, mode)
 	}
-	return svc.execPlayerAdminOp(ctx, ensureLoaded, flushCache, op)
+	return svc.execPlayerAdminOp(ctx, ensureLoaded, saveCache, op)
 }
 
 func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pbi.AdminReply {

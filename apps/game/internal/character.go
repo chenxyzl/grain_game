@@ -54,6 +54,7 @@ type CharacterStore interface {
 	SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error)
 	SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error)
 	SaveCharacterDirty(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error)
+	SaveCharacterFull(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error)
 }
 
 func validateCharacterName(raw string) (string, error) {
@@ -264,6 +265,31 @@ func (m *MongoCharacterStore) SaveCharacterDirty(ctx context.Context, doc *model
 		}
 		return 0, err
 	}
+	return nextVer, nil
+}
+
+// SaveCharacterFull replaces the entire character document in MongoDB guarded by saveVersion
+// optimistic concurrency control. Used on PlayerActor PreStop eviction as a full-state safety net.
+func (m *MongoCharacterStore) SaveCharacterFull(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	filter := bson.M{"_id": doc.GetId(), "saveVersion": expectedVersion}
+	if expectedVersion == 0 {
+		filter["saveVersion"] = bson.M{"$in": bson.A{nil, int64(0)}}
+	}
+	res, err := mongo_helper.WrapCollection[model.Character](m.col).ReplaceOne(ctx, filter, doc)
+	if err != nil {
+		doc.SetSaveVersion(expectedVersion)
+		return 0, err
+	}
+	if res.MatchedCount != 1 {
+		doc.SetSaveVersion(expectedVersion)
+		return 0, errSaveVersionConflict
+	}
+	doc.CleanDirty()
 	return nextVer, nil
 }
 
@@ -520,6 +546,31 @@ func (m *MemoryCharacterStore) SaveCharacterDirty(_ context.Context, doc *model.
 	if len(delta) == 0 {
 		doc.SetSaveVersion(expectedVersion)
 		return expectedVersion, nil
+	}
+	m.byID[id] = cloneChar(doc)
+	doc.CleanDirty()
+	return nextVer, nil
+}
+
+func (m *MemoryCharacterStore) SaveCharacterFull(_ context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := identity.CharacterID(doc.GetId())
+	existing, ok := m.byID[id]
+	if !ok {
+		return 0, mongo.ErrNoDocuments
+	}
+	if existing.GetSaveVersion() != expectedVersion {
+		return 0, errSaveVersionConflict
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	if _, err := bson.Marshal(doc); err != nil {
+		doc.SetSaveVersion(expectedVersion)
+		return 0, err
 	}
 	m.byID[id] = cloneChar(doc)
 	doc.CleanDirty()

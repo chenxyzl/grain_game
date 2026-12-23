@@ -20,12 +20,16 @@ var _ iface.IPlayer = (*Player)(nil)
 
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
-	cancelTick context.CancelFunc
-	onFlush    func(force bool)
+	cancelTick   context.CancelFunc
+	onFlush      func(mode SaveMode) error
+	saveInterval time.Duration
+	lastSaveAt   time.Time
 }
 
 func NewPlayer() *Player {
-	p := &Player{}
+	p := &Player{
+		saveInterval: 5 * time.Second,
+	}
 	p.BaseEntity = giface.NewBaseEntity[iface.IPlayer, iface.IPlayerModule](p)
 	p.RegisterModule[iface.IBase](&base.Base{})
 	p.RegisterModule[iface.IBag](&bag.Bag{})
@@ -63,7 +67,7 @@ func (p *Player) PreStop() {
 		m.OnPreStop()
 	}
 	if p.onFlush != nil {
-		p.onFlush(true)
+		_ = p.onFlush(SaveAll)
 	}
 }
 

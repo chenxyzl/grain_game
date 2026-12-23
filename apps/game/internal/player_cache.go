@@ -12,30 +12,34 @@ import (
 	"grain_game/apps/shared/identity"
 )
 
+// SaveMode defines how character persistence writes to MongoDB.
+// Zero value (SaveAll) performs a full-document ReplaceOne; any non-zero mode (SaveDirty)
+// performs an incremental dirty-field UpdateOne.
+type SaveMode uint8
+
+const (
+	SaveAll   SaveMode = iota // 0: full-document ReplaceOne guarded by saveVersion
+	SaveDirty                 // 1: incremental dirty-field UpdateOne guarded by saveVersion
+)
+
 // CharacterCache provides the single-writer in-memory persistence cache owned exclusively
 // by one PlayerActor. All character state mutations (location, inventory, equipment, wallet,
 // quests, mounts, achievements, soft-delete) mutate the same gsgen Character model and flow
-// through one dirty-tracking incremental MongoDB update path.
+// through one Save(ctx, mode) entry point.
 type CharacterCache struct {
-	mu          sync.Mutex
-	owner       identity.AccountID
-	charID      identity.CharacterID
-	store       CharacterStore
-	char        *model.Character
-	hydrated    bool
-	lastFlushed time.Time
-	flushEvery  time.Duration
+	mu       sync.Mutex
+	owner    identity.AccountID
+	charID   identity.CharacterID
+	store    CharacterStore
+	char     *model.Character
+	hydrated bool
 }
 
-func NewCharacterCache(store CharacterStore, owner identity.AccountID, charID identity.CharacterID, flushEvery time.Duration) *CharacterCache {
-	if flushEvery <= 0 {
-		flushEvery = 5 * time.Second
-	}
+func NewCharacterCache(store CharacterStore, owner identity.AccountID, charID identity.CharacterID) *CharacterCache {
 	return &CharacterCache{
-		owner:      owner,
-		charID:     charID,
-		store:      store,
-		flushEvery: flushEvery,
+		owner:  owner,
+		charID: charID,
+		store:  store,
 	}
 }
 
@@ -312,29 +316,26 @@ func (c *CharacterCache) syncRuntimeLocked(rt *CharacterRuntime) {
 	syncInt64Map(c.char.GetAchievements, c.char.SetAchievements, achs)
 }
 
-// FlushIfDue persists dirty fields if flushEvery has elapsed (or force == true).
-// If nothing is dirty, it returns nil without touching MongoDB.
-// On transient error, dirty flags remain set on c.char so the next tick retries safely.
-func (c *CharacterCache) FlushIfDue(ctx context.Context, now time.Time, force bool) error {
+// Save persists the cached character immediately according to mode:
+//   - SaveAll (0): full-document ReplaceOne guarded by saveVersion (used on PreStop).
+//   - SaveDirty (non-zero): incremental dirty-field UpdateOne guarded by saveVersion;
+//     skips DB I/O if no fields are dirty.
+// On transient error, dirty flags remain set on c.char so the next attempt retries safely.
+func (c *CharacterCache) Save(ctx context.Context, mode SaveMode) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.char == nil || c.store == nil || !c.char.IsDirty() {
+	if c.char == nil || c.store == nil {
 		return nil
 	}
-	if !force && !c.lastFlushed.IsZero() && now.Sub(c.lastFlushed) < c.flushEvery {
-		return nil
-	}
-	if _, err := c.store.SaveCharacterDirty(ctx, c.char, c.char.GetSaveVersion()); err != nil {
+	if mode == SaveAll {
+		_, err := c.store.SaveCharacterFull(ctx, c.char, c.char.GetSaveVersion())
 		return err
 	}
-	c.lastFlushed = now
-	return nil
-}
-
-// FlushNow immediately flushes all dirty fields to MongoDB synchronously.
-// Used for high-value asset mutations (gold/gems/rewards/GM changes), logout, and PreStop.
-func (c *CharacterCache) FlushNow(ctx context.Context) error {
-	return c.FlushIfDue(ctx, time.Now().UTC(), true)
+	if !c.char.IsDirty() {
+		return nil
+	}
+	_, err := c.store.SaveCharacterDirty(ctx, c.char, c.char.GetSaveVersion())
+	return err
 }
 
 func (c *CharacterCache) IsDirty() bool {
