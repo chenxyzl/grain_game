@@ -22,7 +22,29 @@ type socialActor struct {
 	svc *social.SocialService
 }
 
-func (*socialActor) Started() {}
+func (a *socialActor) Started() {
+	a.svc = social.NewSocialService(func(_ string, recipient identity.CharacterID, msg social.ChatMessage) {
+		sys := a.System()
+		if sys == nil {
+			return
+		}
+		raw, err := proto.Marshal(&ret.ChatPush{
+			Channel:    string(msg.Channel),
+			FromId:     int64(msg.From),
+			ToId:       int64(msg.To),
+			GroupId:    msg.GroupID,
+			Text:       msg.Text,
+			SentAtUnix: msg.SentAt.Unix(),
+		})
+		if err == nil {
+			sys.PublishGlobal(&pbi.DirectPush{
+				RecipientCharId: int64(recipient),
+				RpcId:           int32(ret.Rpc_ChatPush),
+				Data:            raw,
+			})
+		}
+	}, nil)
+}
 func (*socialActor) PreStop() {}
 func (a *socialActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
@@ -32,35 +54,13 @@ func (a *socialActor) Receive(ctx grain.Context) {
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
-		var system *grain.System
-		svc := social.NewSocialService(func(_ string, recipient identity.CharacterID, msg social.ChatMessage) {
-			if system == nil {
-				return
-			}
-			raw, err := proto.Marshal(&ret.ChatPush{
-				Channel:    string(msg.Channel),
-				FromId:     int64(msg.From),
-				ToId:       int64(msg.To),
-				GroupId:    msg.GroupID,
-				Text:       msg.Text,
-				SentAtUnix: msg.SentAt.Unix(),
-			})
-			if err == nil {
-				system.PublishGlobal(&pbi.DirectPush{
-					RecipientCharId: int64(recipient),
-					RpcId:           int32(ret.Rpc_ChatPush),
-					Data:            raw,
-				})
-			}
-		}, nil)
-		var err error
-		system, err = grain.NewSystem(
+		system, err := grain.NewSystem(
 			config.Get().GetApp(),
 			grain.WithLogger(logger),
 			runner.MemberLease(),
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-			grain.WithKind(common.SocialKind, func() grain.Actor { return &socialActor{svc: svc} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.SocialKind, func() grain.Actor { return &socialActor{} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
 			panic(err)

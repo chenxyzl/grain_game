@@ -380,14 +380,12 @@ func (o MailServiceOptions) withDefaults() MailServiceOptions {
 }
 
 // MailService implements production-grade personal & global mail, atomic attachment claiming,
-// bag-capacity protection, safe deletion, mailbox cap eviction, rate limiting, and push notifications.
-// Per-character attachment claiming runs serially inside the owning PlayerActor and is backed by
-// atomic store-level ClaimAttachments, so no per-user in-memory claim mutex is needed.
+// bag-capacity protection, safe deletion, mailbox cap eviction, and push notifications.
+// Per-character rate limiting and attachment claiming run serially inside the owning PlayerActor
+// (via IMails / IBag / IWallet), so MailService holds zero business mutexes.
 type MailService struct {
-	store    MailStore
-	opts     MailServiceOptions
-	rateMu   sync.Mutex
-	rateHits map[uint64][]time.Time
+	store MailStore
+	opts  MailServiceOptions
 }
 
 func NewMailService(store MailStore, opts MailServiceOptions) *MailService {
@@ -395,29 +393,9 @@ func NewMailService(store MailStore, opts MailServiceOptions) *MailService {
 		store = NewMemoryMailStore()
 	}
 	return &MailService{
-		store:    store,
-		opts:     opts.withDefaults(),
-		rateHits: make(map[uint64][]time.Time),
+		store: store,
+		opts:  opts.withDefaults(),
 	}
-}
-
-func (s *MailService) checkPlayerRate(fromUID uint64, now time.Time) error {
-	s.rateMu.Lock()
-	defer s.rateMu.Unlock()
-	cutoff := now.Add(-s.opts.PlayerRateWin)
-	list := s.rateHits[fromUID]
-	kept := list[:0]
-	for _, ts := range list {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
-	if len(kept) >= s.opts.PlayerRateMax {
-		s.rateHits[fromUID] = kept
-		return ErrMailRateLimited
-	}
-	s.rateHits[fromUID] = append(kept, now)
-	return nil
 }
 
 func validateMailText(title, content string) (string, string, error) {
@@ -501,8 +479,9 @@ func (s *MailService) SendSystemMail(ctx context.Context, req *MailRecord) (*Mai
 	return saved, nil
 }
 
-// SendPlayerMail sends a rate-limited player-to-player mail with optional atomic gold transfer.
-func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromName string, toUID uint64, title, content string, gold int64, requestID string, senderWallet iface.IWallet) (*MailRecord, error) {
+// SendPlayerMail sends a rate-limited player-to-player mail (rate window owned lock-free by sender's IMails)
+// with optional atomic gold transfer.
+func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromName string, toUID uint64, title, content string, gold int64, requestID string, senderWallet iface.IWallet, senderMail iface.IMails) (*MailRecord, error) {
 	if fromUID == 0 || toUID == 0 || gold < 0 {
 		return nil, ErrMailInvalidInput
 	}
@@ -514,8 +493,8 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 		return nil, err
 	}
 	now := s.opts.Now()
-	if err := s.checkPlayerRate(fromUID, now); err != nil {
-		return nil, err
+	if senderMail != nil && !senderMail.CheckSendRate(now, s.opts.PlayerRateMax, s.opts.PlayerRateWin) {
+		return nil, ErrMailRateLimited
 	}
 	if err := s.enforceMailboxCap(ctx, toUID, false, now); err != nil {
 		return nil, err
@@ -896,7 +875,7 @@ func toMailDetail(m *MailRecord) *ret.MailDetail {
 }
 
 // HandleMailRPC dispatches all external mail RPCs cleanly into Protobuf ReplyPacks.
-func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName string, serverID string, bag iface.IBag, wallet iface.IWallet, r *ret.ReqPack) *ret.ReplyPack {
+func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName string, serverID string, bag iface.IBag, wallet iface.IWallet, mailMod iface.IMails, r *ret.ReqPack) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	var out proto.Message
 	var err error
@@ -962,7 +941,7 @@ func (s *MailService) HandleMailRPC(ctx context.Context, uid uint64, senderName 
 			return reply
 		}
 		var saved *MailRecord
-		saved, err = s.SendPlayerMail(ctx, uid, senderName, req.ToUid, req.Title, req.Content, req.Gold, req.RequestId, wallet)
+		saved, err = s.SendPlayerMail(ctx, uid, senderName, req.ToUid, req.Title, req.Content, req.Gold, req.RequestId, wallet, mailMod)
 		if saved != nil {
 			out = &ret.SendPlayerMail_Reply{MailId: saved.ID}
 		}

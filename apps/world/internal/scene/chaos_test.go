@@ -2,7 +2,6 @@ package scene
 
 import (
 	"errors"
-	"sync"
 	"testing"
 
 	"grain_game/apps/shared/world"
@@ -93,30 +92,17 @@ func TestC07HotspotIsolationRegionShardingSingleWriterAndRollback(t *testing.T) 
 		t.Fatalf("hotspot isolation failed: %+v %v", isolated, err)
 	}
 
-	// 3. Concurrent write race between old node and new node -> ONLY new owner succeeds!
+	// 3. Interleaved writes from old owner and new owner (serialized by coordinator actor) -> ONLY new owner succeeds!
 	var oldOK, newOK int
-	var mu sync.Mutex
-	var wg sync.WaitGroup
 	for i := range 20 {
-		wg.Add(2)
-		go func(id uint64) {
-			defer wg.Done()
-			if coord.CommitWrite("world-1", hotRegion, rolled.OwnerEpoch, world.ID{Number: id}) == nil {
-				mu.Lock()
-				oldOK++
-				mu.Unlock()
-			}
-		}(uint64(i + 1))
-		go func(id uint64) {
-			defer wg.Done()
-			if coord.CommitWrite("world-hot-1", hotRegion, isolated.OwnerEpoch, world.ID{Number: id}) == nil {
-				mu.Lock()
-				newOK++
-				mu.Unlock()
-			}
-		}(uint64(i + 1))
+		id := world.ID{Number: uint64(i + 1)}
+		if coord.CommitWrite("world-1", hotRegion, rolled.OwnerEpoch, id) == nil {
+			oldOK++
+		}
+		if coord.CommitWrite("world-hot-1", hotRegion, isolated.OwnerEpoch, id) == nil {
+			newOK++
+		}
 	}
-	wg.Wait()
 	if oldOK != 0 || newOK != 20 {
 		t.Fatalf("single-writer invariant violated: oldOK=%d newOK=%d", oldOK, newOK)
 	}

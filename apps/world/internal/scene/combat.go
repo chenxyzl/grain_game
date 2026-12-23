@@ -3,7 +3,6 @@ package scene
 import (
 	"errors"
 	"math"
-	"sync"
 	"time"
 
 	"grain_game/apps/shared/world"
@@ -64,9 +63,8 @@ type CastResult struct {
 }
 
 // CombatEngine executes authoritative skill learning, targeting, casting, buffs,
-// cooldowns, damage, death, and respawn inside a Region/Scene.
+// cooldowns, damage, death, and respawn inside a single RegionActor (lock-free).
 type CombatEngine struct {
-	mu     sync.Mutex
 	skills map[uint32]SkillDef
 	units  map[world.ID]*CombatUnit
 }
@@ -79,14 +77,10 @@ func NewCombatEngine() *CombatEngine {
 }
 
 func (c *CombatEngine) RegisterSkill(def SkillDef) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.skills[def.SkillID] = def
 }
 
 func (c *CombatEngine) UpsertUnit(id world.ID, pos world.Point, snap *pbi.AttrSnapshot) *CombatUnit {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		u = &CombatUnit{
@@ -105,16 +99,12 @@ func (c *CombatEngine) UpsertUnit(id world.ID, pos world.Point, snap *pbi.AttrSn
 }
 
 func (c *CombatEngine) SetPosition(id world.ID, pos world.Point) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if u, ok := c.units[id]; ok {
 		u.Pos = pos
 	}
 }
 
 func (c *CombatEngine) LearnSkill(id world.ID, skillID uint32) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if _, ok := c.skills[skillID]; !ok {
 		return ErrSkillNotFound
 	}
@@ -127,8 +117,6 @@ func (c *CombatEngine) LearnSkill(id world.ID, skillID uint32) error {
 }
 
 func (c *CombatEngine) SelectTarget(id, targetID world.ID) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return ErrUnitNotFound
@@ -142,8 +130,6 @@ func (c *CombatEngine) SelectTarget(id, targetID world.ID) error {
 }
 
 func (c *CombatEngine) CastSkill(casterID world.ID, skillID uint32, castID string, now time.Time) (*CastResult, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	caster, ok := c.units[casterID]
 	if !ok {
 		return nil, ErrUnitNotFound
@@ -240,8 +226,6 @@ func (c *CombatEngine) CastSkill(casterID world.ID, skillID uint32, castID strin
 }
 
 func (c *CombatEngine) Respawn(id world.ID, spawnPos world.Point) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, ok := c.units[id]
 	if !ok {
 		return ErrUnitNotFound
@@ -257,8 +241,6 @@ func (c *CombatEngine) Respawn(id world.ID, spawnPos world.Point) error {
 }
 
 func (c *CombatEngine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	u, exists := c.units[id]
 	if !exists {
 		return 0, 0, false, false

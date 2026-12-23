@@ -5,8 +5,6 @@ package trade
 import (
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"grain_game/apps/shared/identity"
@@ -50,12 +48,12 @@ type Listing struct {
 	CreatedAt time.Time
 }
 
-// TradeService enforces atomic item + currency conservation across direct trades and auctions.
+// TradeService enforces atomic item + currency conservation across direct trades and auctions
+// serially inside its owning TradeActor (lock-free).
 type TradeService struct {
-	mu       sync.Mutex
 	accounts map[identity.CharacterID]*AccountLedger
 	listings map[string]*Listing
-	seq      atomic.Uint64
+	seq      uint64
 	now      func() time.Time
 	// Optional fault hook invoked after debiting buyer to verify atomic rollback & refund.
 	failBuyoutDelivery func(listingID string) error
@@ -73,8 +71,6 @@ func NewTradeService(now func() time.Time) *TradeService {
 }
 
 func (t *TradeService) InitAccount(id identity.CharacterID, gold int64, items ...Item) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	m := make(map[string]Item, len(items))
 	for _, it := range items {
 		m[it.UID] = it
@@ -87,8 +83,6 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []string, a
 	if a == b || aGold < 0 || bGold < 0 {
 		return ErrForbidden
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	la, okA := t.accounts[a]
 	lb, okB := t.accounts[b]
 	if !okA || !okB {
@@ -126,8 +120,6 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, 
 	if priceGold <= 0 {
 		return nil, ErrForbidden
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	acc, ok := t.accounts[seller]
 	if !ok {
 		return nil, ErrAccountNotFound
@@ -137,7 +129,8 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, 
 		return nil, ErrItemNotOwned
 	}
 	delete(acc.Items, itemUID) // Escrow item!
-	id := fmt.Sprintf("auc_%d", t.seq.Add(1))
+	t.seq++
+	id := fmt.Sprintf("auc_%d", t.seq)
 	l := &Listing{
 		ListingID: id,
 		Seller:    seller,
@@ -153,8 +146,6 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, 
 
 // CancelListing returns the escrowed item to seller if still open.
 func (t *TradeService) CancelListing(seller identity.CharacterID, listingID string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	l, ok := t.listings[listingID]
 	if !ok {
 		return ErrListingNotFound
@@ -170,10 +161,8 @@ func (t *TradeService) CancelListing(seller identity.CharacterID, listingID stri
 	return nil
 }
 
-// Buyout executes a concurrency-safe atomic purchase with automatic refund on failure.
+// Buyout executes an atomic purchase with automatic refund on failure (serialized in TradeActor).
 func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	l, ok := t.listings[listingID]
 	if !ok {
 		return ErrListingNotFound
@@ -192,11 +181,9 @@ func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) erro
 	if buyerAcc.Gold < l.PriceGold {
 		return ErrInsufficientGold
 	}
-	// Debit buyer first
 	buyerAcc.Gold -= l.PriceGold
 	if t.failBuyoutDelivery != nil {
 		if err := t.failBuyoutDelivery(listingID); err != nil {
-			// Atomic rollback & refund! Listing remains open and item stays safely escrowed.
 			buyerAcc.Gold += l.PriceGold
 			return err
 		}
@@ -210,8 +197,6 @@ func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) erro
 
 // TotalEconomy sums all gold and counts all unique items across accounts + open auction escrows.
 func (t *TradeService) TotalEconomy() (totalGold int64, totalItems int) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	for _, acc := range t.accounts {
 		totalGold += acc.Gold
 		totalItems += len(acc.Items)
@@ -225,8 +210,6 @@ func (t *TradeService) TotalEconomy() (totalGold int64, totalItems int) {
 }
 
 func (t *TradeService) AccountState(id identity.CharacterID) (gold int64, itemCount int) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	acc := t.accounts[id]
 	if acc == nil {
 		return 0, 0

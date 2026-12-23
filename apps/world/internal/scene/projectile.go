@@ -3,7 +3,6 @@ package scene
 import (
 	"errors"
 	"math"
-	"sync"
 	"time"
 
 	"grain_game/apps/shared/world"
@@ -55,11 +54,10 @@ type ProjectileHit struct {
 	Damage       int32
 }
 
-// RegionProjectileManager simulates projectiles and AoE volumes for a single Region instance.
+// RegionProjectileManager simulates projectiles and AoE volumes for a single RegionActor (lock-free).
 // It guarantees instance isolation, single-authority cross-region handoff, migration epoch
 // deduplication on retries, hit-record preservation, lifetime expiry, and cancellation.
 type RegionProjectileManager struct {
-	mu       sync.Mutex
 	addr     world.RegionAddress
 	active   map[string]*Projectile
 	seen     map[string]uint64 // projectile ID -> highest accepted MigrationEpoch
@@ -85,8 +83,6 @@ func (m *RegionProjectileManager) Spawn(p *Projectile, now time.Time) error {
 	if !now.Before(p.ExpiresAt) {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.canceled[p.ID] {
 		return nil
 	}
@@ -111,8 +107,6 @@ func (m *RegionProjectileManager) AcceptHandoff(p *Projectile, now time.Time) (a
 	if !now.Before(p.ExpiresAt) {
 		return false, nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.canceled[p.ID] {
 		return false, nil
 	}
@@ -126,23 +120,17 @@ func (m *RegionProjectileManager) AcceptHandoff(p *Projectile, now time.Time) (a
 }
 
 func (m *RegionProjectileManager) Cancel(id string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.canceled[id] = true
 	delete(m.active, id)
 }
 
 func (m *RegionProjectileManager) ActiveCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	return len(m.active)
 }
 
 // Step advances active projectiles by dt, settles hits exclusively while owned by this Region,
 // and hands off projectiles whose new position crosses into another Region.
 func (m *RegionProjectileManager) Step(dt time.Duration, now time.Time, targets []ProjectileTarget, handoff func(dest world.Point, p *Projectile) error) []ProjectileHit {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	var hits []ProjectileHit
 	sec := dt.Seconds()
 	for id, p := range m.active {

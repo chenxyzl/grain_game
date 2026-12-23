@@ -2,15 +2,13 @@ package housing
 
 import (
 	"errors"
-	"sync"
 
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/world"
 )
 
-// RegionProjection holds a Region's local collision & AOI view of committed estate structures.
+// RegionProjection holds a Region's local collision & AOI view of committed estate structures (lock-free inside RegionActor).
 type RegionProjection struct {
-	mu           sync.RWMutex
 	coord        world.Point
 	unavailable  bool
 	reserved     map[string]Placement // reservationToken -> footprint
@@ -30,14 +28,10 @@ func NewRegionProjection(coord world.Point) *RegionProjection {
 }
 
 func (r *RegionProjection) SetUnavailable(down bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.unavailable = down
 }
 
 func (r *RegionProjection) Reserve(token string, p Placement) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.unavailable {
 		return ErrReservationFailed
 	}
@@ -58,23 +52,17 @@ func (r *RegionProjection) Reserve(token string, p Placement) error {
 }
 
 func (r *RegionProjection) Release(token string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	delete(r.reserved, token)
 }
 
 // ApplyProjection updates this Region's collision & visible projection if version is newer.
-// Ignores stale versions cleanly; rebuilding after Region restart applies full committed state.
 func (r *RegionProjection) ApplyProjection(estateID string, version uint64, items []Placement) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.unavailable {
 		return ErrReservationFailed
 	}
 	if version < r.committedVer[estateID] {
 		return nil
 	}
-	// Remove previous static colliders for this estate
 	for _, prev := range r.estateItems[estateID] {
 		r.statics.RemoveByID(estateID + ":" + prev.ID)
 	}
@@ -98,33 +86,23 @@ func (r *RegionProjection) ApplyProjection(estateID string, version uint64, item
 }
 
 func (r *RegionProjection) SegmentBlocked(a, b world.Point, radius int32) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	return r.statics.SegmentBlocked(a, b, radius)
 }
 
 func (r *RegionProjection) VisibleStructures(estateID string) []Placement {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	return append([]Placement(nil), r.estateItems[estateID]...)
 }
 
 func (r *RegionProjection) ReservedCount() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	return len(r.reserved)
 }
 
 func (r *RegionProjection) VersionOf(estateID string) uint64 {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	return r.committedVer[estateID]
 }
 
 // ResetForRestart simulates a Region process restart losing all in-memory projections.
 func (r *RegionProjection) ResetForRestart() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.reserved = make(map[string]Placement)
 	r.committedVer = make(map[string]uint64)
 	r.estateItems = make(map[string][]Placement)
@@ -138,9 +116,6 @@ type CrossRegionHousingCoordinator struct {
 	Regions map[world.Point]*RegionProjection
 }
 
-// PlaceCrossRegion executes two-phase footprint reservation across all touched Regions,
-// commits the authoritative Estate record, projects collision/AOI to each Region, and
-// releases partial reservations on any failure!
 func (c *CrossRegionHousingCoordinator) PlaceCrossRegion(estateID string, actor identity.CharacterID, p Placement, token string) (uint64, error) {
 	if err := c.Housing.PreviewPlacement(estateID, actor, p); err != nil {
 		return 0, err
@@ -173,7 +148,6 @@ func (c *CrossRegionHousingCoordinator) PlaceCrossRegion(estateID string, actor 
 	return ver, nil
 }
 
-// DemolishCrossRegion deletes from the authoritative Estate and updates every affected Region projection.
 func (c *CrossRegionHousingCoordinator) DemolishCrossRegion(estateID string, actor identity.CharacterID, placementID string) (uint64, error) {
 	ver, err := c.Housing.Demolish(estateID, actor, placementID)
 	if err != nil {
@@ -183,19 +157,13 @@ func (c *CrossRegionHousingCoordinator) DemolishCrossRegion(estateID string, act
 	return ver, nil
 }
 
-// SyncEstateProjections pushes the latest committed Estate version to all Regions intersecting the Plot.
-// Safe to retry and used to rebuild a Region after restart.
 func (c *CrossRegionHousingCoordinator) SyncEstateProjections(estateID string) error {
 	est, err := c.Housing.VisitEstate(estateID, 0)
 	if errors.Is(err, ErrNoVisitPermission) {
-		// Internal projection sync reads authoritative estate directly.
-		c.Housing.mu.RLock()
-		rawEst, ok := c.Housing.estates[estateID]
-		if ok {
+		if rawEst, ok := c.Housing.estates[estateID]; ok {
 			est = cloneEstate(rawEst)
 			err = nil
 		}
-		c.Housing.mu.RUnlock()
 	}
 	if err != nil {
 		return err

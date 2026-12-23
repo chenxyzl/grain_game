@@ -2,8 +2,6 @@ package trade
 
 import (
 	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
 
 	"grain_game/apps/shared/identity"
@@ -57,21 +55,18 @@ func TestD04TradeAuctionConcurrencyCancelRefundAndConservation(t *testing.T) {
 	}
 	svc.failBuyoutDelivery = nil
 
-	// 4. 16 concurrent buyers race for sword-1 -> EXACTLY ONE wins; seller cannot cancel after sold!
-	var wins atomic.Int32
-	var wg sync.WaitGroup
+	// 4. 16 buyers contend for sword-1 (serialized in TradeActor) -> EXACTLY ONE wins; seller cannot cancel after sold!
+	wins := 0
 	for i := int64(2); i <= 17; i++ {
-		wg.Add(1)
-		go func(buyer identity.CharacterID) {
-			defer wg.Done()
-			if err := svc.Buyout(buyer, lSword.ListingID); err == nil {
-				wins.Add(1)
-			}
-		}(identity.CharacterID(i))
+		buyer := identity.CharacterID(i)
+		if err := svc.Buyout(buyer, lSword.ListingID); err == nil {
+			wins++
+		} else if !errors.Is(err, ErrListingNotOpen) {
+			t.Fatalf("unexpected buyout error for buyer %d: %v", buyer, err)
+		}
 	}
-	wg.Wait()
-	if wins.Load() != 1 {
-		t.Fatalf("expected exactly 1 buyout winner, got %d", wins.Load())
+	if wins != 1 {
+		t.Fatalf("expected exactly 1 buyout winner, got %d", wins)
 	}
 	if err := svc.CancelListing(seller, lSword.ListingID); !errors.Is(err, ErrListingNotOpen) {
 		t.Fatalf("cannot cancel sold listing: %v", err)

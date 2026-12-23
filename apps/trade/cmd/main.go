@@ -19,7 +19,9 @@ type tradeActor struct {
 	svc *trade.TradeService
 }
 
-func (*tradeActor) Started() {}
+func (a *tradeActor) Started() {
+	a.svc = trade.NewTradeService(nil)
+}
 func (*tradeActor) PreStop() {}
 func (a *tradeActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
@@ -29,14 +31,13 @@ func (a *tradeActor) Receive(ctx grain.Context) {
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
-		svc := trade.NewTradeService(nil)
 		system, err := grain.NewSystem(
 			config.Get().GetApp(),
 			grain.WithLogger(logger),
 			runner.MemberLease(),
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-			grain.WithKind(common.TradeKind, func() grain.Actor { return &tradeActor{svc: svc} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.TradeKind, func() grain.Actor { return &tradeActor{} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
 			panic(err)

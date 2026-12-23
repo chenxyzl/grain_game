@@ -244,7 +244,8 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 	attrMod := giface.GetMust[iface.IAttr](p)
 
 	if isMailRPC(r.RpcId) {
-		return h.mail.HandleMailRPC(ctx, uint64(charID), baseMod.GetName(), serverID, bagMod, walletMod, r)
+		mailMod := giface.GetMust[iface.IMails](p)
+		return h.mail.HandleMailRPC(ctx, uint64(charID), baseMod.GetName(), serverID, bagMod, walletMod, mailMod, r)
 	}
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	var out proto.Message

@@ -45,7 +45,9 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	pB := newCustomBagTestPlayer(2002, 10, templates)
 	invA := giface.GetMust[iface.IBag](pA)
 	walletA := giface.GetMust[iface.IWallet](pA)
+	mailA := giface.GetMust[iface.IMails](pA)
 	walletB := giface.GetMust[iface.IWallet](pB)
+	mailB := giface.GetMust[iface.IMails](pB)
 	_, _ = walletB.Credit("init", iface.CurrencyGold, 500)
 
 	ctx := context.Background()
@@ -190,18 +192,18 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	}
 
 	// 8. Player-to-player mail: self-send rejected, gold transferred atomically, rate-limited after 2 sends
-	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidB, "Self", "No", 0, "r0", walletB); !errors.Is(err, ErrMailSelfSend) {
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidB, "Self", "No", 0, "r0", walletB, mailB); !errors.Is(err, ErrMailSelfSend) {
 		t.Fatalf("expected ErrMailSelfSend, got %v", err)
 	}
-	pm1, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 1", "Enjoy", 150, "pm-1", walletB)
+	pm1, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 1", "Enjoy", 150, "pm-1", walletB, mailB)
 	if err != nil || walletB.Balance(iface.CurrencyGold) != 350 {
 		t.Fatalf("player mail 1 failed: %v bal=%d", err, walletB.Balance(iface.CurrencyGold))
 	}
-	_, err = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 2", "Enjoy", 50, "pm-2", walletB)
+	_, err = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 2", "Enjoy", 50, "pm-2", walletB, mailB)
 	if err != nil || walletB.Balance(iface.CurrencyGold) != 300 {
 		t.Fatalf("player mail 2 failed: %v", err)
 	}
-	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Spam", 10, "pm-3", walletB); !errors.Is(err, ErrMailRateLimited) {
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Spam", 10, "pm-3", walletB, mailB); !errors.Is(err, ErrMailRateLimited) {
 		t.Fatalf("expected ErrMailRateLimited on 3rd player mail, got %v", err)
 	}
 	if walletB.Balance(iface.CurrencyGold) != 300 {
@@ -211,8 +213,8 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	// 9. Mailbox capacity auto-eviction & full-box protection:
 	// uidA currently has 2 unread mails with gold (pm1, pm2). Fill 3rd slot with an unread mail with gold -> 4th player mail fails with ErrMailboxFull!
 	now = now.Add(2 * time.Minute) // reset player rate window
-	_, _ = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Full", 10, "pm-4", walletB)
-	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 4", "Overflow", 20, "pm-5", walletB); !errors.Is(err, ErrMailboxFull) {
+	_, _ = svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 3", "Full", 10, "pm-4", walletB, mailB)
+	if _, err := svc.SendPlayerMail(ctx, uidB, "Bob", uidA, "Gift 4", "Overflow", 20, "pm-5", walletB, mailB); !errors.Is(err, ErrMailboxFull) {
 		t.Fatalf("expected ErrMailboxFull when all 3 slots have unclaimed gold, got %v", err)
 	}
 	if walletB.Balance(iface.CurrencyGold) != 290 {
@@ -221,7 +223,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 
 	// 10. Protobuf HandleMailRPC round-trip (GetMails 10002, ListMailHeaders, ReadMail, ClaimMail)
 	getReq, _ := proto.Marshal(&ret.GetMails_Request{Uids: []uint64{pm1.ID}})
-	rep := svc.HandleMailRPC(ctx, uidA, "Alice", "s1", invBig, walletA, &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_GetMails), Data: getReq})
+	rep := svc.HandleMailRPC(ctx, uidA, "Alice", "s1", invBig, walletA, mailA, &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_GetMails), Data: getReq})
 	if rep.Code != 0 {
 		t.Fatalf("HandleMailRPC GetMails failed: %+v", rep)
 	}

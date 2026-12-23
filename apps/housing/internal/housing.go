@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"grain_game/apps/shared/identity"
@@ -71,25 +69,24 @@ type Blueprint struct {
 
 // Estate is the authoritative record for a claimed plot, existing independently of owner online status.
 type Estate struct {
-	EstateID     string                       `json:"estateId"`
-	Plot         Plot                         `json:"plot"`
-	Owner        identity.CharacterID         `json:"owner"`
-	OwnerOnline  bool                         `json:"-"`
-	PublicVisit  bool                         `json:"publicVisit"`
-	ACL          map[identity.CharacterID]AccessLevel `json:"acl"`
-	Version      uint64                       `json:"version"`
-	Placements   map[string]Placement         `json:"placements"`
-	UpdatedAt    time.Time                    `json:"updatedAt"`
+	EstateID    string                               `json:"estateId"`
+	Plot        Plot                                 `json:"plot"`
+	Owner       identity.CharacterID                 `json:"owner"`
+	OwnerOnline bool                                 `json:"-"`
+	PublicVisit bool                                 `json:"publicVisit"`
+	ACL         map[identity.CharacterID]AccessLevel `json:"acl"`
+	Version     uint64                               `json:"version"`
+	Placements  map[string]Placement                 `json:"placements"`
+	UpdatedAt   time.Time                            `json:"updatedAt"`
 }
 
-// HousingService manages Plot ownership index and EstateActor state.
+// HousingService manages Plot ownership index and Estate state serially inside its owning EstateActor (lock-free).
 type HousingService struct {
-	mu           sync.RWMutex
 	plots        map[string]Plot
 	plotToEstate map[string]string
 	estates      map[string]*Estate
 	ownerIndex   map[identity.CharacterID][]string
-	seq          atomic.Uint64
+	seq          uint64
 	now          func() time.Time
 }
 
@@ -107,18 +104,14 @@ func NewHousingService(now func() time.Time) *HousingService {
 }
 
 func (h *HousingService) RegisterPlot(p Plot) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.plots[p.PlotID] = p
 }
 
-// ClaimPlot atomically awards a plot to at most ONE claimant under concurrency.
+// ClaimPlot awards an unclaimed plot to at most ONE claimant (serialized in EstateActor).
 func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID) (*Estate, error) {
 	if claimant <= 0 {
 		return nil, ErrNoEditPermission
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	plot, ok := h.plots[plotID]
 	if !ok {
 		return nil, ErrPlotNotFound
@@ -126,7 +119,8 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 	if _, taken := h.plotToEstate[plotID]; taken {
 		return nil, ErrPlotAlreadyClaimed
 	}
-	estateID := fmt.Sprintf("estate_%d", h.seq.Add(1))
+	h.seq++
+	estateID := fmt.Sprintf("estate_%d", h.seq)
 	est := &Estate{
 		EstateID:    estateID,
 		Plot:        plot,
@@ -146,16 +140,12 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 
 // SetOwnerOnline simulates the estate owner going offline/online without unloading the estate.
 func (h *HousingService) SetOwnerOnline(estateID string, online bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if est, ok := h.estates[estateID]; ok {
 		est.OwnerOnline = online
 	}
 }
 
 func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.CharacterID, level AccessLevel) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return ErrEstateNotFound
@@ -172,8 +162,6 @@ func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.Ch
 }
 
 func (h *HousingService) SetPublicVisit(estateID string, actor identity.CharacterID, public bool) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return ErrEstateNotFound
@@ -187,8 +175,6 @@ func (h *HousingService) SetPublicVisit(estateID string, actor identity.Characte
 
 // VisitEstate works even when the estate owner is offline, enforcing visit permissions.
 func (h *HousingService) VisitEstate(estateID string, visitor identity.CharacterID) (*Estate, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return nil, ErrEstateNotFound
@@ -199,11 +185,11 @@ func (h *HousingService) VisitEstate(estateID string, visitor identity.Character
 	return cloneEstate(est), nil
 }
 
-func (h *HousingService) canEditLocked(est *Estate, actor identity.CharacterID) bool {
+func (h *HousingService) canEdit(est *Estate, actor identity.CharacterID) bool {
 	return est.Owner == actor || est.ACL[actor] >= AccessEdit
 }
 
-func (h *HousingService) validatePlacementLocked(est *Estate, p Placement, ignoreID string) error {
+func (h *HousingService) validatePlacement(est *Estate, p Placement, ignoreID string) error {
 	if p.MinX >= p.MaxX || p.MinY >= p.MaxY {
 		return ErrOutOfPlotBounds
 	}
@@ -227,33 +213,30 @@ func rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1 int32) bool {
 
 // PreviewPlacement checks bounds & overlap without mutating estate state.
 func (h *HousingService) PreviewPlacement(estateID string, actor identity.CharacterID, p Placement) error {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return ErrEstateNotFound
 	}
-	if !h.canEditLocked(est, actor) {
+	if !h.canEdit(est, actor) {
 		return ErrNoEditPermission
 	}
-	return h.validatePlacementLocked(est, p, p.ID)
+	return h.validatePlacement(est, p, p.ID)
 }
 
 // Place validates edit permission, plot bounds, and non-overlap, then commits the structure.
 func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEditLocked(est, actor) {
+	if !h.canEdit(est, actor) {
 		return 0, ErrNoEditPermission
 	}
 	if p.ID == "" {
-		p.ID = fmt.Sprintf("st_%d", h.seq.Add(1))
+		h.seq++
+		p.ID = fmt.Sprintf("st_%d", h.seq)
 	}
-	if err := h.validatePlacementLocked(est, p, ""); err != nil {
+	if err := h.validatePlacement(est, p, ""); err != nil {
 		return 0, err
 	}
 	est.Placements[p.ID] = p
@@ -262,21 +245,19 @@ func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Pl
 	return est.Version, nil
 }
 
-// Move relocates an existing structure atomically after checking bounds and overlap.
+// Move relocates an existing structure after checking bounds and overlap.
 func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEditLocked(est, actor) {
+	if !h.canEdit(est, actor) {
 		return 0, ErrNoEditPermission
 	}
 	if _, exists := est.Placements[p.ID]; !exists {
 		return 0, ErrStructureNotFound
 	}
-	if err := h.validatePlacementLocked(est, p, p.ID); err != nil {
+	if err := h.validatePlacement(est, p, p.ID); err != nil {
 		return 0, err
 	}
 	est.Placements[p.ID] = p
@@ -287,13 +268,11 @@ func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Pla
 
 // Demolish removes a structure and increments estate version.
 func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, placementID string) (uint64, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEditLocked(est, actor) {
+	if !h.canEdit(est, actor) {
 		return 0, ErrNoEditPermission
 	}
 	if _, exists := est.Placements[placementID]; !exists {
@@ -307,8 +286,6 @@ func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, p
 
 // ExportBlueprint exports the current layout relative to plot origin.
 func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return Blueprint{}, ErrEstateNotFound
@@ -327,19 +304,18 @@ func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, erro
 
 // ApplyBlueprint validates all blueprint items atomically before applying them.
 func (h *HousingService) ApplyBlueprint(estateID string, actor identity.CharacterID, bp Blueprint) (uint64, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEditLocked(est, actor) {
+	if !h.canEdit(est, actor) {
 		return 0, ErrNoEditPermission
 	}
 	next := make(map[string]Placement, len(bp.Items))
 	for i, rel := range bp.Items {
+		h.seq++
 		abs := rel
-		abs.ID = fmt.Sprintf("bp_%d_%d", h.seq.Add(1), i)
+		abs.ID = fmt.Sprintf("bp_%d_%d", h.seq, i)
 		abs.MinX += est.Plot.MinX
 		abs.MaxX += est.Plot.MinX
 		abs.MinY += est.Plot.MinY
@@ -363,8 +339,6 @@ func (h *HousingService) ApplyBlueprint(estateID string, actor identity.Characte
 }
 
 func (h *HousingService) MarshalEstate(estateID string) ([]byte, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
 	est, ok := h.estates[estateID]
 	if !ok {
 		return nil, ErrEstateNotFound
@@ -377,8 +351,6 @@ func (h *HousingService) RestoreEstate(raw []byte) (*Estate, error) {
 	if err := json.Unmarshal(raw, &est); err != nil {
 		return nil, err
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if est.ACL == nil {
 		est.ACL = make(map[identity.CharacterID]AccessLevel)
 	}

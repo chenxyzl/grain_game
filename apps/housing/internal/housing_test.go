@@ -2,8 +2,6 @@ package housing
 
 import (
 	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
 
 	"grain_game/apps/shared/identity"
@@ -14,29 +12,24 @@ func TestC01PlotContentionOfflineVisitAndEditPermissions(t *testing.T) {
 	svc := NewHousingService(nil)
 	svc.RegisterPlot(Plot{PlotID: "plot_frontier_1", WorldID: "w1", SceneID: "overworld", MinX: -500, MinY: 200, MaxX: 500, MaxY: 1200})
 
-	// 1. 16 characters race to claim the same plot -> EXACTLY ONE succeeds!
-	var winners atomic.Int32
-	var winnerID atomic.Int64
-	var estateID atomic.Value
-	var wg sync.WaitGroup
+	// 1. 16 characters contend to claim the same plot (serialized by EstateActor) -> EXACTLY ONE succeeds!
+	winners := 0
+	var owner identity.CharacterID
+	var eid string
 	for i := int64(1); i <= 16; i++ {
-		wg.Add(1)
-		go func(cid identity.CharacterID) {
-			defer wg.Done()
-			est, err := svc.ClaimPlot("plot_frontier_1", cid)
-			if err == nil {
-				winners.Add(1)
-				winnerID.Store(int64(cid))
-				estateID.Store(est.EstateID)
-			}
-		}(identity.CharacterID(i))
+		cid := identity.CharacterID(i)
+		est, err := svc.ClaimPlot("plot_frontier_1", cid)
+		if err == nil {
+			winners++
+			owner = cid
+			eid = est.EstateID
+		} else if !errors.Is(err, ErrPlotAlreadyClaimed) {
+			t.Fatalf("unexpected claim error for %d: %v", cid, err)
+		}
 	}
-	wg.Wait()
-	if winners.Load() != 1 {
-		t.Fatalf("expected exactly 1 plot winner, got %d", winners.Load())
+	if winners != 1 {
+		t.Fatalf("expected exactly 1 plot winner, got %d", winners)
 	}
-	owner := identity.CharacterID(winnerID.Load())
-	eid := estateID.Load().(string)
 	other := owner + 100
 	friend := owner + 200
 

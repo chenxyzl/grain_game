@@ -5,8 +5,6 @@ package match
 import (
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"grain_game/apps/shared/identity"
@@ -14,10 +12,10 @@ import (
 )
 
 var (
-	ErrAlreadyQueued    = errors.New("character already queued")
-	ErrNotQueued        = errors.New("character not queued")
-	ErrMatchNotFound    = errors.New("match not found")
-	ErrAlreadySettled   = errors.New("match already settled")
+	ErrAlreadyQueued  = errors.New("character already queued")
+	ErrNotQueued      = errors.New("character not queued")
+	ErrMatchNotFound  = errors.New("match not found")
+	ErrAlreadySettled = errors.New("match already settled")
 )
 
 type Mode string
@@ -55,8 +53,8 @@ type MatchRecord struct {
 	SettledAt *time.Time
 }
 
+// MatchService runs serially inside its owning MatchActor (lock-free).
 type MatchService struct {
-	mu           sync.Mutex
 	instances    *world.InstanceManager
 	worldID      string
 	modeSize     map[Mode]int
@@ -65,7 +63,7 @@ type MatchService struct {
 	charTicket   map[identity.CharacterID]*QueueTicket
 	matches      map[string]*MatchRecord
 	charMatch    map[identity.CharacterID]string
-	seq          atomic.Uint64
+	seq          uint64
 	now          func() time.Time
 }
 
@@ -90,8 +88,6 @@ func NewMatchService(instances *world.InstanceManager, worldID string, queueTime
 }
 
 func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID string) (*MatchRecord, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if _, exists := m.charTicket[charID]; exists {
 		return nil, ErrAlreadyQueued
 	}
@@ -124,7 +120,8 @@ func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID str
 	if err != nil {
 		return nil, err
 	}
-	matchID := fmt.Sprintf("match_%d", m.seq.Add(1))
+	m.seq++
+	matchID := fmt.Sprintf("match_%d", m.seq)
 	for i, cid := range players {
 		_ = inst.Enter(world.ID{Number: uint64(cid)}, world.Point{X: int32(i * 200), Y: 0}, now)
 		m.charMatch[cid] = matchID
@@ -144,8 +141,6 @@ func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID str
 }
 
 func (m *MatchService) CancelQueue(charID identity.CharacterID) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	t, ok := m.charTicket[charID]
 	if !ok {
 		return ErrNotQueued
@@ -163,8 +158,6 @@ func (m *MatchService) CancelQueue(charID identity.CharacterID) error {
 }
 
 func (m *MatchService) SweepTimeouts() []identity.CharacterID {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := m.now()
 	var expired []identity.CharacterID
 	for mode, q := range m.queues {
@@ -185,7 +178,6 @@ func (m *MatchService) SweepTimeouts() []identity.CharacterID {
 // OnDisconnect removes a disconnected character from any queue or leaves their active match instance;
 // if all players leave an active match, cancels and recycles the instance cleanly.
 func (m *MatchService) OnDisconnect(charID identity.CharacterID) {
-	m.mu.Lock()
 	if t, queued := m.charTicket[charID]; queued {
 		delete(m.charTicket, charID)
 		q := m.queues[t.Mode]
@@ -196,12 +188,10 @@ func (m *MatchService) OnDisconnect(charID identity.CharacterID) {
 			}
 		}
 		m.queues[t.Mode] = kept
-		m.mu.Unlock()
 		return
 	}
 	mid, inMatch := m.charMatch[charID]
 	if !inMatch {
-		m.mu.Unlock()
 		return
 	}
 	delete(m.charMatch, charID)
@@ -216,27 +206,19 @@ func (m *MatchService) OnDisconnect(charID identity.CharacterID) {
 	if inst, ok := m.instances.GetInstance(m.worldID, sceneID); ok {
 		inst.Leave(world.ID{Number: uint64(charID)}, m.now())
 	}
-	shouldRecycle := remaining == 0 && rec.Status == MatchActive
-	if shouldRecycle {
+	if remaining == 0 && rec.Status == MatchActive {
 		rec.Status = MatchCanceled
-	}
-	m.mu.Unlock()
-
-	if shouldRecycle {
 		_ = m.instances.RecycleInstance(m.worldID, sceneID)
 	}
 }
 
 // SettleMatch marks a match settled (once only), cleans up player bindings, and recycles its SceneInstance.
 func (m *MatchService) SettleMatch(matchID string, winner identity.CharacterID) (*MatchRecord, error) {
-	m.mu.Lock()
 	rec, ok := m.matches[matchID]
 	if !ok {
-		m.mu.Unlock()
 		return nil, ErrMatchNotFound
 	}
 	if rec.Status != MatchActive {
-		m.mu.Unlock()
 		return nil, ErrAlreadySettled
 	}
 	now := m.now()
@@ -248,8 +230,6 @@ func (m *MatchService) SettleMatch(matchID string, winner identity.CharacterID) 
 	}
 	sceneID := rec.SceneID
 	cp := *rec
-	m.mu.Unlock()
-
 	_ = m.instances.RecycleInstance(m.worldID, sceneID)
 	return &cp, nil
 }

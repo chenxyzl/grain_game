@@ -2,7 +2,6 @@ package scene
 
 import (
 	"errors"
-	"sync"
 	"time"
 
 	"grain_game/apps/shared/world"
@@ -25,11 +24,11 @@ type RegionAssignment struct {
 
 // RegionShardCoordinator manages dynamic Region placement across World nodes,
 // hotspot isolation, scale-out/scale-in, and fenced single-writer handoffs.
+// Owned serially by a single coordinator actor (lock-free).
 type RegionShardCoordinator struct {
-	mu           sync.Mutex
-	nodes        map[string]bool // nodeID -> healthy
-	assignments  map[world.Point]*RegionAssignment
-	entityRegion map[world.ID]world.Point
+	nodes         map[string]bool // nodeID -> healthy
+	assignments   map[world.Point]*RegionAssignment
+	entityRegion  map[world.ID]world.Point
 	lastCommitted map[world.Point]uint64
 }
 
@@ -47,14 +46,10 @@ func NewRegionShardCoordinator(nodeIDs ...string) *RegionShardCoordinator {
 }
 
 func (c *RegionShardCoordinator) SetNodeHealthy(nodeID string, healthy bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.nodes[nodeID] = healthy
 }
 
 func (c *RegionShardCoordinator) Assign(coord world.Point, nodeID string) (*RegionAssignment, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if !c.nodes[nodeID] {
 		return nil, ErrNodeUnavailable
 	}
@@ -70,53 +65,41 @@ func (c *RegionShardCoordinator) Assign(coord world.Point, nodeID string) (*Regi
 }
 
 // MigrateRegion transfers authoritative ownership from current node to targetNode
-// with a monotonically increasing fencing epoch. If targetNode fails during transfer,
-// ownership rolls back cleanly to the previous owner (with bumped epoch) so at most
-// ONE authoritative writer ever commits writes!
+// with a monotonically increasing fencing epoch.
 func (c *RegionShardCoordinator) MigrateRegion(coord world.Point, targetNode string, hotspot bool, transferFn func(fromNode, toNode string, newEpoch uint64) error) (*RegionAssignment, error) {
-	c.mu.Lock()
 	cur, ok := c.assignments[coord]
 	if !ok {
-		c.mu.Unlock()
 		return nil, ErrRegionNotOwned
 	}
 	if !c.nodes[targetNode] {
-		c.mu.Unlock()
 		return nil, ErrNodeUnavailable
 	}
 	prevNode := cur.NodeID
 	cur.Migrating = true
 	nextEpoch := cur.OwnerEpoch + 1
 	cur.OwnerEpoch = nextEpoch // Fence old writer immediately before transfer!
-	c.mu.Unlock()
 
 	if transferFn != nil {
 		if err := transferFn(prevNode, targetNode, nextEpoch); err != nil {
 			// Rollback cleanly to previous owner with a fresh fencing epoch
-			c.mu.Lock()
 			cur.NodeID = prevNode
 			cur.OwnerEpoch++
 			cur.Migrating = false
 			cp := *cur
-			c.mu.Unlock()
 			return &cp, err
 		}
 	}
 
-	c.mu.Lock()
 	cur.NodeID = targetNode
 	cur.Hotspot = hotspot
 	cur.Migrating = false
 	cp := *cur
-	c.mu.Unlock()
 	return &cp, nil
 }
 
 // CommitWrite verifies nodeID & fencing epoch before mutating entity location.
 // Guarantees zero double-writes and zero ghost entities across Region migrations or node failures.
 func (c *RegionShardCoordinator) CommitWrite(nodeID string, coord world.Point, epoch uint64, id world.ID) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	cur, ok := c.assignments[coord]
 	if !ok {
 		return ErrRegionNotOwned
@@ -135,8 +118,6 @@ func (c *RegionShardCoordinator) CommitWrite(nodeID string, coord world.Point, e
 // FailoverNode reassigns all Regions owned by a crashed node onto healthy nodes and returns recovery duration.
 func (c *RegionShardCoordinator) FailoverNode(deadNode string) (reassigned int, elapsed time.Duration, err error) {
 	start := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.nodes[deadNode] = false
 	var healthy []string
 	for id, ok := range c.nodes {
@@ -160,16 +141,11 @@ func (c *RegionShardCoordinator) FailoverNode(deadNode string) (reassigned int, 
 	return reassigned, time.Since(start), nil
 }
 
-// EntityLocations returns a snapshot of unique entity->region ownership (proving zero ghosts).
 func (c *RegionShardCoordinator) EntityCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return len(c.entityRegion)
 }
 
 func (c *RegionShardCoordinator) Assignment(coord world.Point) (RegionAssignment, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	a, ok := c.assignments[coord]
 	if !ok {
 		return RegionAssignment{}, false

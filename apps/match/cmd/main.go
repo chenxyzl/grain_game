@@ -20,7 +20,12 @@ type matchActor struct {
 	svc *match.MatchService
 }
 
-func (*matchActor) Started() {}
+func (a *matchActor) Started() {
+	mgr := world.NewInstanceManager(nil)
+	mgr.RegisterMap(world.MapTemplate{MapID: "arena_1", Name: "Arena", HalfCm: 6400, MaxPlayers: 4, IsInstance: true})
+	mgr.RegisterMap(world.MapTemplate{MapID: "crypt_1", Name: "Crypt", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
+	a.svc = match.NewMatchService(mgr, "w1", 30*time.Second, nil)
+}
 func (*matchActor) PreStop() {}
 func (a *matchActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
@@ -30,18 +35,13 @@ func (a *matchActor) Receive(ctx grain.Context) {
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
-		mgr := world.NewInstanceManager(nil)
-		mgr.RegisterMap(world.MapTemplate{MapID: "arena_1", Name: "Arena", HalfCm: 6400, MaxPlayers: 4, IsInstance: true})
-		mgr.RegisterMap(world.MapTemplate{MapID: "crypt_1", Name: "Crypt", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
-		svc := match.NewMatchService(mgr, "w1", 30*time.Second, nil)
-
 		system, err := grain.NewSystem(
 			config.Get().GetApp(),
 			grain.WithLogger(logger),
 			runner.MemberLease(),
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-			grain.WithKind(common.MatchKind, func() grain.Actor { return &matchActor{svc: svc} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.MatchKind, func() grain.Actor { return &matchActor{} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
 			panic(err)

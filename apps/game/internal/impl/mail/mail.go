@@ -13,12 +13,32 @@ var _ iface.IMails = (*Mails)(nil)
 // Mails is a PlayerActor module (lock-free; relies on OnInit lifecycle guarantee without redundant ensureInit).
 type Mails struct {
 	iface.BasePlayerModule
-	nextID uint64
-	mails  map[uint64]*ret.GetMails_Mail
+	nextID   uint64
+	mails    map[uint64]*ret.GetMails_Mail
+	sendHits []time.Time
 }
 
 func (m *Mails) OnInit() {
 	m.mails = make(map[uint64]*ret.GetMails_Mail)
+}
+
+func (m *Mails) CheckSendRate(now time.Time, max int, window time.Duration) bool {
+	if max <= 0 || window <= 0 {
+		return true
+	}
+	cutoff := now.Add(-window)
+	kept := m.sendHits[:0]
+	for _, ts := range m.sendHits {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= max {
+		m.sendHits = kept
+		return false
+	}
+	m.sendHits = append(kept, now)
+	return true
 }
 
 func (m *Mails) SendMail(template *pbi.MailTemplate) {
