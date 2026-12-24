@@ -41,9 +41,6 @@ type GameplayHub struct {
 }
 
 func NewGameplayHub(mail *MailService) *GameplayHub {
-	if mail == nil {
-		mail = NewMailService(NewMemoryMailStore(), MailServiceOptions{})
-	}
 	instMgr := world.NewInstanceManager(nil)
 	instMgr.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	instMgr.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})

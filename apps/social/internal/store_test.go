@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"grain_game/apps/social/internal/mock"
 )
 
 func TestSocialPersistenceRestartAndIncrementalDelta(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	store := NewMemorySocialStore()
+	store := mock.NewMemorySocialStore()
 
 	svc1 := NewSocialService(nil, func() time.Time { return now })
 	if err := svc1.AttachStore(ctx, store); err != nil {

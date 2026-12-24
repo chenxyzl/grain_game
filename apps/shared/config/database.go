@@ -75,12 +75,22 @@ func (a AdminSettings) String() string {
 		a.Addr, a.AuthURL, a.TLSCert, a.TLSKey)
 }
 
+// EventLogSettings configures standalone JSONL audit/item/currency/behavior event log files
+// designed for Filebeat/Vector/FluentBit shipping to ELK/ClickHouse.
+type EventLogSettings struct {
+	Dir        string `json:"dir"`
+	MaxSizeMB  int    `json:"maxSizeMB"`
+	MaxBackups int    `json:"maxBackups"`
+	MaxAgeDays int    `json:"maxAgeDays"`
+}
+
 type databases struct {
-	Mongo struct{ URI, Username, Password string }
-	Redis struct{ Addr, Username, Password string }
-	Auth  AuthSettings
-	Gate  GateSettings
-	Admin AdminSettings
+	Mongo    struct{ URI, Username, Password string }
+	Redis    struct{ Addr, Username, Password string }
+	Auth     AuthSettings
+	Gate     GateSettings
+	Admin    AdminSettings
+	EventLog EventLogSettings
 }
 
 func (d *databases) applyEnv() {
@@ -122,9 +132,21 @@ func (d *databases) applyEnv() {
 		"GRAIN_ADMIN_GM_TOKEN":         &d.Admin.GMToken,
 		"GRAIN_ADMIN_OPS_TOKEN":        &d.Admin.OpsToken,
 		"GRAIN_ADMIN_METRICS_TARGETS":  &d.Admin.MetricsTargets,
+		"GRAIN_EVENTLOG_DIR":           &d.EventLog.Dir,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
+		}
+	}
+	for name, dst := range map[string]*int{
+		"GRAIN_EVENTLOG_MAX_SIZE_MB":  &d.EventLog.MaxSizeMB,
+		"GRAIN_EVENTLOG_MAX_BACKUPS":  &d.EventLog.MaxBackups,
+		"GRAIN_EVENTLOG_MAX_AGE_DAYS": &d.EventLog.MaxAgeDays,
+	} {
+		if raw, ok := os.LookupEnv(name); ok {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				*dst = n
+			}
 		}
 	}
 	if raw, ok := os.LookupEnv("GRAIN_GATE_ALLOW_GUEST"); ok {
@@ -191,4 +213,13 @@ func Admin() AdminSettings {
 		return AdminSettings{}
 	}
 	return s.private.Admin
+}
+
+// EventLog returns standalone JSONL audit/telemetry log settings after a successful Reload.
+func EventLog() EventLogSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return EventLogSettings{}
+	}
+	return s.private.EventLog
 }

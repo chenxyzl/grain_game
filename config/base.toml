@@ -60,3 +60,10 @@ tlsKey = ""
 gmToken = ""
 opsToken = ""
 metricsTargets = ""
+
+# 独立流水与审计日志配置（JSONL 格式按主题分文件轮转，供 Filebeat/Vector/ELK 采集上报）
+[eventlog]
+dir = "./logs/events"
+maxSizeMB = 100
+maxBackups = 30
+maxAgeDays = 30

@@ -3,6 +3,7 @@ package wallet
 import (
 	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
+	"grain_game/apps/shared/eventlog"
 )
 
 var _ iface.IWallet = (*Wallet)(nil)
@@ -60,6 +61,23 @@ func (m *Wallet) seenTxMap(create bool) *gsmodel.DMap[string, bool] {
 	return tx
 }
 
+func (m *Wallet) emitCurrencyLog(txID string, c iface.CurrencyType, delta, before, after int64) {
+	ch := m.GetEntity().Character()
+	if ch == nil {
+		return
+	}
+	eventlog.Default().Currency(eventlog.CurrencyEvent{
+		ServerID:  ch.GetServerId(),
+		AccountID: ch.GetOwner(),
+		CharID:    ch.GetId(),
+		TxID:      txID,
+		Currency:  string(c),
+		Delta:     delta,
+		Before:    before,
+		After:     after,
+	})
+}
+
 func (m *Wallet) Credit(txID string, c iface.CurrencyType, amount int64) (int64, error) {
 	if amount <= 0 {
 		return 0, iface.ErrInvalidAmount
@@ -71,8 +89,10 @@ func (m *Wallet) Credit(txID string, c iface.CurrencyType, amount int64) (int64,
 		}
 		m.seenTxMap(true).Set(key, true)
 	}
-	next := m.Balance(c) + amount
+	before := m.Balance(c)
+	next := before + amount
 	m.setBalance(c, next)
+	m.emitCurrencyLog(txID, c, amount, before, next)
 	return next, nil
 }
 
@@ -95,5 +115,6 @@ func (m *Wallet) Debit(txID string, c iface.CurrencyType, amount int64) (int64, 
 	}
 	next := cur - amount
 	m.setBalance(c, next)
+	m.emitCurrencyLog(txID, c, -amount, cur, next)
 	return next, nil
 }

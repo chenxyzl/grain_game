@@ -37,7 +37,7 @@ func TestMongoStoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := NewService(store, NewMemoryRateLimiter(), ServiceOptions{Argon2: fastArgon2()})
+	svc := NewService(store, NewMemoryRateLimiter(), ServiceOptions{Argon2: fastArgon2(), Tickets: NewMemoryTicketStore()})
 
 	acc, err := svc.Register(ctx, "MongoUser", "StrongPass123!", "127.0.0.1")
 	if err != nil {

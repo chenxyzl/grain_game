@@ -14,7 +14,8 @@ func TestAuthScopedEndpointsAndTransportBoundTickets(t *testing.T) {
 	store := NewMemoryStore()
 	limiter := NewMemoryRateLimiter()
 	svc := NewService(store, limiter, ServiceOptions{
-		Argon2: fastArgon2(),
+		Argon2:  fastArgon2(),
+		Tickets: NewMemoryTicketStore(),
 		Servers: map[string]string{
 			"s1": "wss://10.0.0.1:8444/ws|tls://10.0.0.1:8445|kcp://10.0.0.1:8446",
 			"s2": "wss://10.0.0.2:9444/ws",
@@ -123,7 +124,8 @@ func TestAuthAdminLookupAndServerMaintenanceMode(t *testing.T) {
 	store := NewMemoryStore()
 	limiter := NewMemoryRateLimiter()
 	svc := NewService(store, limiter, ServiceOptions{
-		Argon2: fastArgon2(),
+		Argon2:  fastArgon2(),
+		Tickets: NewMemoryTicketStore(),
 		Servers: map[string]string{
 			"s1": "wss://10.0.0.1:8444/ws|tls://10.0.0.1:8445",
 		},

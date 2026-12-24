@@ -81,6 +81,9 @@ func newTestHTTPSAuth(t *testing.T, adminToken string, opts ServiceOptions) (*ht
 	opts.Argon2 = fastArgon2()
 	opts.Now = clock.Now
 	opts.Logger = logger
+	if opts.Tickets == nil {
+		opts.Tickets = NewMemoryTicketStore()
+	}
 	svc := NewService(store, limiter, opts)
 	srv := startTLSHandler(t, NewHTTPServer(svc, adminToken, logger).Handler())
 	return srv, store, limiter, clock, logBuf

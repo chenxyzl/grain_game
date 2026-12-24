@@ -72,9 +72,6 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	if o.Argon2.Memory == 0 {
 		o.Argon2 = DefaultArgon2Params()
 	}
-	if o.Tickets == nil {
-		o.Tickets = NewMemoryTicketStore()
-	}
 	if o.Directory == nil && len(o.Servers) > 0 {
 		o.Directory = NewStaticGateDirectory(o.Servers)
 	}
@@ -162,6 +159,9 @@ func (s *Service) Health(ctx context.Context) error {
 		return ErrStoreUnavailable
 	}
 	if err := s.limiter.Ping(ctx); err != nil {
+		return ErrStoreUnavailable
+	}
+	if s.tickets == nil {
 		return ErrStoreUnavailable
 	}
 	if err := s.tickets.Ping(ctx); err != nil {
@@ -277,6 +277,9 @@ func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID, re
 		ExpiresAt:    expiresAt,
 		CreatedAt:    now,
 	}
+	if s.tickets == nil {
+		return nil, ErrStoreUnavailable
+	}
 	if err := s.tickets.StoreTicket(ctx, t, s.opts.TicketTTL); err != nil {
 		return nil, ErrStoreUnavailable
 	}
@@ -295,6 +298,9 @@ func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID
 	expectedServerID = strings.TrimSpace(expectedServerID)
 	if rawTicket == "" || expectedServerID == "" {
 		return nil, ErrTicketInvalid
+	}
+	if s.tickets == nil {
+		return nil, ErrStoreUnavailable
 	}
 	now := s.opts.Now()
 	t, err := s.tickets.ConsumeTicket(ctx, HashToken(rawTicket), now)

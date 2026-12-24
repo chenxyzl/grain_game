@@ -8,6 +8,7 @@ import (
 	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/giface"
 )
 
@@ -75,6 +76,39 @@ func (m *Bag) HasFreeSlots(need int) bool {
 	return m.BagCount()+need <= m.Capacity
 }
 
+func (m *Bag) templateCount(templateID uint64) int32 {
+	bm := m.bagMap(false)
+	if bm == nil {
+		return 0
+	}
+	var total int32
+	bm.Range(func(_ string, it *model.CharItem) bool {
+		if it != nil && it.GetTemplateId() == templateID {
+			total += it.GetCount()
+		}
+		return true
+	})
+	return total
+}
+
+func (m *Bag) emitItemLog(event, itemUID string, templateID uint64, delta, before, after int32) {
+	ch := m.GetEntity().Character()
+	if ch == nil {
+		return
+	}
+	eventlog.Default().Item(eventlog.ItemEvent{
+		ServerID:   ch.GetServerId(),
+		AccountID:  ch.GetOwner(),
+		CharID:     ch.GetId(),
+		Event:      event,
+		ItemUID:    itemUID,
+		TemplateID: templateID,
+		Delta:      delta,
+		Before:     before,
+		After:      after,
+	})
+}
+
 func (m *Bag) AddItem(item iface.BagItem) error {
 	if item.UID == "" || item.Count <= 0 {
 		return errors.New("invalid item")
@@ -91,6 +125,7 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 	if m.equip != nil && m.equip.HasUID(item.UID) {
 		return errors.New("duplicate item UID")
 	}
+	before := m.templateCount(item.TemplateID)
 	if tpl.MaxStack > 1 && bm != nil {
 		var stacked bool
 		bm.Range(func(_ string, existing *model.CharItem) bool {
@@ -102,6 +137,7 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 			return true
 		})
 		if stacked {
+			m.emitItemLog("item_add", item.UID, item.TemplateID, item.Count, before, before+item.Count)
 			return nil
 		}
 	}
@@ -114,6 +150,7 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 	ci.SetTemplateId(item.TemplateID)
 	ci.SetCount(item.Count)
 	bm.Set(key, ci)
+	m.emitItemLog("item_add", item.UID, item.TemplateID, item.Count, before, before+item.Count)
 	return nil
 }
 
@@ -123,23 +160,32 @@ func (m *Bag) RemoveItem(itemUID string, templateID uint64, count int32) (int32,
 		key := iface.EncodeBsonKey(itemUID)
 		if bm != nil {
 			if it := bm.Get(key); it != nil {
+				tplID := it.GetTemplateId()
+				before := m.templateCount(tplID)
 				if count <= 0 || count >= it.GetCount() {
 					removed := it.GetCount()
 					bm.Remove(key)
+					m.emitItemLog("item_remove", itemUID, tplID, -removed, before, before-removed)
 					return removed, nil
 				}
 				it.SetCount(it.GetCount() - count)
+				m.emitItemLog("item_remove", itemUID, tplID, -count, before, before-count)
 				return count, nil
 			}
 		}
 		if m.equip != nil {
-			return m.equip.RemoveEquipped(itemUID, 0, count)
+			removed, err := m.equip.RemoveEquipped(itemUID, 0, count)
+			if err == nil && removed > 0 {
+				m.emitItemLog("item_remove", itemUID, templateID, -removed, removed, 0)
+			}
+			return removed, err
 		}
 		return 0, iface.ErrItemNotFound
 	}
 	if templateID == 0 || count <= 0 {
 		return 0, errors.New("itemUid or positive templateId+count required")
 	}
+	before := m.templateCount(templateID)
 	var removed int32
 	if bm != nil {
 		var keys []string
@@ -174,6 +220,8 @@ func (m *Bag) RemoveItem(itemUID string, templateID uint64, count int32) (int32,
 	if removed == 0 {
 		return 0, iface.ErrItemNotFound
 	}
+	after := m.templateCount(templateID)
+	m.emitItemLog("item_remove", "", templateID, -removed, before, after)
 	return removed, nil
 }
 

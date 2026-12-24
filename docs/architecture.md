@@ -239,6 +239,7 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - **集群与端点总览**：实时展示 etcd 集群存活成员（`System.Members()`）、etcd 注册的多协议 Gate 端点（`gate_endpoints`）、区服状态与在线会话汇总。
   - **区服维护开关与公告**：调用 Auth `POST /v1/admin/servers/{id}/state` 动态切换 `online` / `busy` / `maintenance` 与维护公告（维护期间拒绝普通玩家签发入服票据，返回 HTTP 503）。
   - **全服广播、维护清人与热参数调控**：通过 `DirectPush (RecipientCharId=0)` 全服广播系统公告、通过 `SessionKick (AccountId=0)` 一键优雅清场、通过 `OpsRuntimeConfig` 免重启热调节 Gate `allowGuest` 与 World `cellCap`/`safeCap`，并提供 Prometheus 指标聚合与审计日志查询。
+- **独立 JSONL 审计与流水日志（[apps/shared/eventlog](../apps/shared/eventlog/eventlog.go)）**：所有审计、道具流水、货币流水与行为打点不再维护进程内内存切片与业务锁，统一按主题写入独立轮转 JSONL 文件（`[eventlog]` 配置，默认 `./logs/events/{audit,item,currency,behavior}.log`，由 `lumberjack` 按大小/天数轮转），供本机 Filebeat / Vector / FluentBit 断点续传上报至 ELK / ClickHouse / 审计平台。`apps/admin` 的 GM/Ops 审计写入 `audit.log`（`/api/*/audit` 直接读取文件尾部最近记录，重启不丢且移除 `AuditLog.mu`）；`apps/game` 的 `impl/bag` 与 `impl/wallet` 在道具增删、货币增减提交后自动输出含 `before`/`after`/`delta`/`txId` 对账字段的 `item.log` 与 `currency.log`。
 - **后续前沿演进**：面向万级/十万级 CCU 的 Ghost 无锁跨界、Dynamic Server Meshing、Gate 按区订阅与 LOD 分级 AOI、延迟补偿与 SoA/ECS 等规划详见 [前沿无缝大世界演进规划](future-architecture.md)。
 
 ## P3.6 可玩 3D MMO 体验闭环（H01 至 H05）

@@ -13,12 +13,11 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 )
@@ -58,86 +57,8 @@ type AuthBackend interface {
 	AdminSetServerState(ctx context.Context, serverID, status, notice string) error
 }
 
-// AuditEntry records every GM and Ops administrative action.
-type AuditEntry struct {
-	ID       int64     `json:"id"`
-	Time     time.Time `json:"time"`
-	Role     string    `json:"role"` // "gm" | "ops"
-	Operator string    `json:"operator"`
-	Action   string    `json:"action"`
-	Target   string    `json:"target"`
-	Detail   string    `json:"detail,omitempty"`
-	OK       bool      `json:"ok"`
-	Error    string    `json:"error,omitempty"`
-}
-
-// AuditLog stores a bounded in-memory audit trail and mirrors entries to slog.
-type AuditLog struct {
-	mu      sync.Mutex
-	seq     atomic.Int64
-	max     int
-	entries []AuditEntry
-	logger  *slog.Logger
-}
-
-func NewAuditLog(max int, logger *slog.Logger) *AuditLog {
-	if max <= 0 {
-		max = 500
-	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &AuditLog{max: max, logger: logger}
-}
-
-func (a *AuditLog) Record(role, operator, action, target, detail string, err error) {
-	if operator == "" {
-		operator = "anonymous_" + role
-	}
-	entry := AuditEntry{
-		ID:       a.seq.Add(1),
-		Time:     time.Now().UTC(),
-		Role:     role,
-		Operator: operator,
-		Action:   action,
-		Target:   target,
-		Detail:   detail,
-		OK:       err == nil,
-	}
-	if err != nil {
-		entry.Error = err.Error()
-	}
-	a.mu.Lock()
-	a.entries = append(a.entries, entry)
-	if len(a.entries) > a.max {
-		a.entries = a.entries[len(a.entries)-a.max:]
-	}
-	a.mu.Unlock()
-	a.logger.Info("admin audit",
-		"role", entry.Role,
-		"operator", entry.Operator,
-		"action", entry.Action,
-		"target", entry.Target,
-		"ok", entry.OK,
-	)
-}
-
-func (a *AuditLog) List(role string, limit int) []AuditEntry {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]AuditEntry, 0, limit)
-	for i := len(a.entries) - 1; i >= 0 && len(out) < limit; i-- {
-		e := a.entries[i]
-		if role != "" && e.Role != role {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
-}
+// AuditEntry aliases eventlog.AuditEvent for JSONL audit responses.
+type AuditEntry = eventlog.AuditEvent
 
 // ServerOptions configures the unified GM & Ops Console HTTP server.
 type ServerOptions struct {
@@ -147,22 +68,42 @@ type ServerOptions struct {
 	Cluster        ClusterBackend
 	MetricsTargets []string
 	Logger         *slog.Logger
+	Events         *eventlog.Logger
 }
 
 // Server serves both the GM Management Console (/api/gm/*) and Ops Console (/api/ops/*)
 // plus the embedded Web UI (/).
 type Server struct {
 	opts   ServerOptions
-	audit  *AuditLog
+	events *eventlog.Logger
 	httpCl *http.Client
 }
 
 func NewServer(opts ServerOptions) *Server {
+	ev := opts.Events
+	if ev == nil {
+		ev, _ = eventlog.New(eventlog.Options{Mirror: opts.Logger})
+	}
 	return &Server{
 		opts:   opts,
-		audit:  NewAuditLog(500, opts.Logger),
+		events: ev,
 		httpCl: &http.Client{Timeout: 3 * time.Second},
 	}
+}
+
+func (s *Server) recordAudit(role, operator, action, target, detail string, err error) {
+	ev := eventlog.AuditEvent{
+		Role:     role,
+		Operator: operator,
+		Action:   action,
+		Target:   target,
+		Detail:   detail,
+		OK:       err == nil,
+	}
+	if err != nil {
+		ev.Error = err.Error()
+	}
+	s.events.Audit(ev)
 }
 
 func equalSecret(a, b string) bool {
@@ -367,7 +308,7 @@ func (s *Server) handleGMLockAccount(w http.ResponseWriter, r *http.Request) {
 	if err == nil && s.opts.Cluster != nil {
 		_, _ = s.callGame(r.Context(), operatorOf(r), "kick_account", "", map[string]any{"accountId": id, "reason": "account_locked"})
 	}
-	s.audit.Record("gm", operatorOf(r), "lock_account", strconv.FormatInt(id, 10), req.Reason, err)
+	s.recordAudit("gm", operatorOf(r), "lock_account", strconv.FormatInt(id, 10), req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -386,7 +327,7 @@ func (s *Server) handleGMUnlockAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.opts.Auth.AdminUnbanAccount(r.Context(), identity.AccountID(id))
-	s.audit.Record("gm", operatorOf(r), "unlock_account", strconv.FormatInt(id, 10), "", err)
+	s.recordAudit("gm", operatorOf(r), "unlock_account", strconv.FormatInt(id, 10), "", err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -408,7 +349,7 @@ func (s *Server) handleGMKickAccount(w http.ResponseWriter, r *http.Request) {
 		_ = s.opts.Auth.AdminRevokeAccount(r.Context(), identity.AccountID(id))
 	}
 	res, err := s.callGame(r.Context(), operatorOf(r), "kick_account", "", map[string]any{"accountId": id, "reason": req.Reason})
-	s.audit.Record("gm", operatorOf(r), "kick_account", strconv.FormatInt(id, 10), req.Reason, err)
+	s.recordAudit("gm", operatorOf(r), "kick_account", strconv.FormatInt(id, 10), req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -458,7 +399,7 @@ func (s *Server) handleGMDeleteCharacter(w http.ResponseWriter, r *http.Request)
 	}
 	_ = decodeJSONBody(r, &req)
 	res, err := s.callGame(r.Context(), operatorOf(r), "delete_character", "", map[string]any{"characterId": id, "reason": req.Reason})
-	s.audit.Record("gm", operatorOf(r), "delete_character", strconv.FormatInt(id, 10), req.Reason, err)
+	s.recordAudit("gm", operatorOf(r), "delete_character", strconv.FormatInt(id, 10), req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -490,7 +431,7 @@ func (s *Server) handleGMGrantItem(w http.ResponseWriter, r *http.Request) {
 		"reason":      req.Reason,
 		"viaMail":     req.ViaMail,
 	})
-	s.audit.Record("gm", operatorOf(r), "grant_item", strconv.FormatInt(id, 10),
+	s.recordAudit("gm", operatorOf(r), "grant_item", strconv.FormatInt(id, 10),
 		"tpl="+strconv.FormatUint(req.TemplateID, 10)+" x"+strconv.Itoa(int(req.Count))+" "+req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -522,7 +463,7 @@ func (s *Server) handleGMRevokeItem(w http.ResponseWriter, r *http.Request) {
 		"count":       req.Count,
 		"reason":      req.Reason,
 	})
-	s.audit.Record("gm", operatorOf(r), "revoke_item", strconv.FormatInt(id, 10),
+	s.recordAudit("gm", operatorOf(r), "revoke_item", strconv.FormatInt(id, 10),
 		"uid="+req.ItemUID+" tpl="+strconv.FormatUint(req.TemplateID, 10)+" x"+strconv.Itoa(int(req.Count)), err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -551,7 +492,7 @@ func (s *Server) handleGMAdjustGold(w http.ResponseWriter, r *http.Request) {
 		"delta":       req.Delta,
 		"reason":      req.Reason,
 	})
-	s.audit.Record("gm", operatorOf(r), "adjust_gold", strconv.FormatInt(id, 10),
+	s.recordAudit("gm", operatorOf(r), "adjust_gold", strconv.FormatInt(id, 10),
 		"delta="+strconv.FormatInt(req.Delta, 10)+" "+req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -588,7 +529,7 @@ func (s *Server) handleGMDeleteMail(w http.ResponseWriter, r *http.Request) {
 		"characterId": uint64(id),
 		"mailId":      uint64(mailID),
 	})
-	s.audit.Record("gm", operatorOf(r), "delete_mail", strconv.FormatInt(id, 10), "mailId="+strconv.FormatInt(mailID, 10), err)
+	s.recordAudit("gm", operatorOf(r), "delete_mail", strconv.FormatInt(id, 10), "mailId="+strconv.FormatInt(mailID, 10), err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -614,7 +555,7 @@ func (s *Server) handleGMSendMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.callGame(r.Context(), operatorOf(r), "send_mail", req.RequestID, req)
-	s.audit.Record("gm", operatorOf(r), "send_mail", strconv.FormatUint(req.ToCharacterID, 10), req.Title, err)
+	s.recordAudit("gm", operatorOf(r), "send_mail", strconv.FormatUint(req.ToCharacterID, 10), req.Title, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -640,7 +581,7 @@ func (s *Server) handleGMSendGlobalMail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	res, err := s.callGame(r.Context(), operatorOf(r), "send_global_mail", req.RequestID, req)
-	s.audit.Record("gm", operatorOf(r), "send_global_mail", req.ServerID, req.Title, err)
+	s.recordAudit("gm", operatorOf(r), "send_global_mail", req.ServerID, req.Title, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -688,7 +629,7 @@ func (s *Server) handleOpsServerState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.opts.Auth.AdminSetServerState(r.Context(), serverID, req.Status, req.Notice)
-	s.audit.Record("ops", operatorOf(r), "set_server_state", serverID, req.Status+" "+req.Notice, err)
+	s.recordAudit("ops", operatorOf(r), "set_server_state", serverID, req.Status+" "+req.Notice, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -706,7 +647,7 @@ func (s *Server) handleOpsBroadcast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.callGame(r.Context(), operatorOf(r), "broadcast_notice", "", req)
-	s.audit.Record("ops", operatorOf(r), "broadcast_notice", "all", req.Text, err)
+	s.recordAudit("ops", operatorOf(r), "broadcast_notice", "all", req.Text, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -720,7 +661,7 @@ func (s *Server) handleOpsKickAll(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = decodeJSONBody(r, &req)
 	res, err := s.callGame(r.Context(), operatorOf(r), "kick_all", "", req)
-	s.audit.Record("ops", operatorOf(r), "kick_all", "all", req.Reason, err)
+	s.recordAudit("ops", operatorOf(r), "kick_all", "all", req.Reason, err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -761,7 +702,7 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	err := s.opts.Cluster.PublishOpsConfig(msg)
 	detail, _ := json.Marshal(req)
-	s.audit.Record("ops", operatorOf(r), "runtime_config", req.Target, string(detail), err)
+	s.recordAudit("ops", operatorOf(r), "runtime_config", req.Target, string(detail), err)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -813,7 +754,7 @@ func (s *Server) handleAudit(role string) http.HandlerFunc {
 				limit = n
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"entries": s.audit.List(role, limit)})
+		writeJSON(w, http.StatusOK, map[string]any{"entries": s.events.ReadRecentAudit(role, limit)})
 	}
 }
 

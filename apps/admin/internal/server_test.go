@@ -12,6 +12,7 @@ import (
 
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 )
@@ -120,12 +121,18 @@ func TestGMAndOpsConsoleSeparationAuthAuditAndUI(t *testing.T) {
 		},
 		states: map[string]string{},
 	}
+	evLog, err := eventlog.New(eventlog.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer evLog.Close()
 	cluster := &stubClusterBackend{}
 	srv := NewServer(ServerOptions{
 		GMToken:  "gm-secret-tok",
 		OpsToken: "ops-secret-tok",
 		Auth:     auth,
 		Cluster:  cluster,
+		Events:   evLog,
 	})
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

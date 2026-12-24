@@ -14,7 +14,7 @@ import (
 )
 
 func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testing.T) {
-	hub := NewGameplayHub(nil)
+	hub := newTestGameplayHub()
 	defer hub.Close()
 	p := newBoundTestPlayer(5001, "Hero", 1, false)
 	hub.RegisterPlayerCombat(p, true)
@@ -91,7 +91,7 @@ func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testin
 }
 
 func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
-	hub := NewGameplayHub(nil)
+	hub := newTestGameplayHub()
 	ctx := context.Background()
 
 	// Create Dawn (#6001) and Ember (#6002) characters
@@ -155,7 +155,7 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 }
 
 func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
-	hub := NewGameplayHub(nil)
+	hub := newTestGameplayHub()
 	defer hub.Close()
 	hub.SetNPCRespawnDelay(80 * time.Millisecond)
 
@@ -250,7 +250,7 @@ func mustMarshalProto(t *testing.T, m proto.Message) []byte {
 }
 
 func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
-	hub := NewGameplayHub(nil)
+	hub := newTestGameplayHub()
 	defer hub.Close()
 	ctx := context.Background()
 

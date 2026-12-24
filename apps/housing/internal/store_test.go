@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"grain_game/apps/housing/internal/mock"
 )
 
 func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	store := NewMemoryEstateStore()
+	store := mock.NewMemoryEstateStore()
 
 	svc1 := NewHousingService(func() time.Time { return now })
 	svc1.RegisterPlot(Plot{PlotID: "p1", WorldID: "w1", SceneID: "overworld", MinX: 0, MinY: 0, MaxX: 1000, MaxY: 1000})

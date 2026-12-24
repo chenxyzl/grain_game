@@ -1,0 +1,483 @@
+package internal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/identity"
+)
+
+func newTestGameplayHub() *GameplayHub {
+	return NewGameplayHub(NewMailService(NewMemoryMailStore(), MailServiceOptions{}))
+}
+
+// MemoryCharacterStore provides an in-memory CharacterStore for unit tests only.
+type MemoryCharacterStore struct {
+	mu      sync.RWMutex
+	byID    map[identity.CharacterID]*model.Character
+	byReqID map[string]identity.CharacterID
+}
+
+func NewMemoryCharacterStore() *MemoryCharacterStore {
+	return &MemoryCharacterStore{
+		byID:    make(map[identity.CharacterID]*model.Character),
+		byReqID: make(map[string]identity.CharacterID),
+	}
+}
+
+func reqKey(owner identity.AccountID, requestID string) string {
+	return strings.Join([]string{string(rune(owner)), requestID}, "\x00")
+}
+
+func cloneChar(c *model.Character) *model.Character {
+	if c == nil {
+		return nil
+	}
+	cp, err := c.Clone()
+	if err != nil || cp == nil {
+		cp = new(model.Character)
+		cp.SetId(c.GetId())
+		cp.SetOwner(c.GetOwner())
+		cp.SetSchema(c.GetSchema())
+		cp.SetName(c.GetName())
+		cp.SetServerId(c.GetServerId())
+		cp.SetRequestId(c.GetRequestId())
+		cp.SetMapId(c.GetMapId())
+		cp.SetSceneId(c.GetSceneId())
+		cp.SetPosX(c.GetPosX())
+		cp.SetPosY(c.GetPosY())
+		cp.SetSaveVersion(c.GetSaveVersion())
+		cp.SetDeleted(c.GetDeleted())
+		cp.SetDeletedAt(c.GetDeletedAt())
+		cp.SetGold(c.GetGold())
+		cp.SetFaction(c.GetFaction())
+		cp.SetGems(c.GetGems())
+		cp.SetActiveMount(c.GetActiveMount())
+		cp.SetStarterInit(c.GetStarterInit())
+	}
+	cp.CleanDirty()
+	return cp
+}
+
+func (m *MemoryCharacterStore) ListByAccount(_ context.Context, owner identity.AccountID, serverID string) ([]*model.Character, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []*model.Character
+	for _, c := range m.byID {
+		if identity.AccountID(c.GetOwner()) != owner || c.GetDeleted() {
+			continue
+		}
+		if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
+			continue
+		}
+		out = append(out, cloneChar(c))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+	return out, nil
+}
+
+func (m *MemoryCharacterStore) Create(ctx context.Context, owner identity.AccountID, serverID, rawName, requestID string) (*model.Character, error) {
+	return m.CreateWithFaction(ctx, owner, serverID, rawName, requestID, 1)
+}
+
+func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identity.AccountID, serverID, rawName, requestID string, rawFaction uint32) (*model.Character, error) {
+	if owner <= 0 {
+		return nil, errors.New("invalid character owner")
+	}
+	name, err := validateCharacterName(rawName)
+	if err != nil {
+		return nil, err
+	}
+	faction, err := normalizeFaction(rawFaction)
+	if err != nil {
+		return nil, err
+	}
+	requestID = strings.TrimSpace(requestID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if requestID != "" {
+		k := reqKey(owner, requestID)
+		if existingID, ok := m.byReqID[k]; ok {
+			existing := m.byID[existingID]
+			if existing.GetName() != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
+				return nil, errRequestIDConflict
+			}
+			return cloneChar(existing), nil
+		}
+	}
+	count := 0
+	for _, c := range m.byID {
+		if identity.AccountID(c.GetOwner()) == owner && !c.GetDeleted() {
+			count++
+		}
+	}
+	if count >= maxCharactersPerAccount {
+		return nil, errCharacterLimit
+	}
+	for range 3 {
+		var raw [8]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return nil, err
+		}
+		id := identity.CharacterID(binary.BigEndian.Uint64(raw[:]) >> 1)
+		if id == 0 {
+			continue
+		}
+		if _, exists := m.byID[id]; exists {
+			continue
+		}
+		c := new(model.Character)
+		c.SetId(int64(id))
+		c.SetOwner(int64(owner))
+		c.SetSchema(characterSchema)
+		c.SetName(name)
+		c.SetFaction(faction)
+		c.SetMapId(DefaultMapID)
+		c.SetSceneId(DefaultSceneID)
+		c.SetSaveVersion(1)
+		c.SetServerId(serverID)
+		c.SetRequestId(requestID)
+		c.CleanDirty()
+		m.byID[id] = c
+		if requestID != "" {
+			m.byReqID[reqKey(owner, requestID)] = id
+		}
+		return cloneChar(c), nil
+	}
+	return nil, errors.New("character ID allocation failed")
+}
+
+func (m *MemoryCharacterStore) FindOwned(_ context.Context, owner identity.AccountID, id identity.CharacterID, serverID string) (*model.Character, error) {
+	if owner <= 0 || id <= 0 {
+		return nil, mongo.ErrNoDocuments
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	c, ok := m.byID[id]
+	if !ok || identity.AccountID(c.GetOwner()) != owner || c.GetDeleted() {
+		return nil, mongo.ErrNoDocuments
+	}
+	if c.GetSchema() != characterSchema {
+		return nil, errCharacterSchema
+	}
+	if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
+		return nil, errWrongServer
+	}
+	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) FindByID(_ context.Context, id identity.CharacterID) (*model.Character, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	c, ok := m.byID[id]
+	if !ok {
+		return nil, mongo.ErrNoDocuments
+	}
+	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) SoftDelete(_ context.Context, id identity.CharacterID, now time.Time) (*model.Character, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.byID[id]
+	if !ok {
+		return nil, mongo.ErrNoDocuments
+	}
+	c.SetDeleted(true)
+	c.SetDeletedAt(now.UTC().Unix())
+	c.CleanDirty()
+	return cloneChar(c), nil
+}
+
+func (m *MemoryCharacterStore) SaveCharacterDirty(_ context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	if !doc.IsDirty() {
+		return expectedVersion, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := identity.CharacterID(doc.GetId())
+	existing, ok := m.byID[id]
+	if !ok {
+		return 0, mongo.ErrNoDocuments
+	}
+	if existing.GetSaveVersion() != expectedVersion {
+		return 0, errSaveVersionConflict
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	delta := bson.M{}
+	doc.BuildBson(delta, "")
+	if len(delta) == 0 {
+		doc.SetSaveVersion(expectedVersion)
+		return expectedVersion, nil
+	}
+	m.byID[id] = cloneChar(doc)
+	doc.CleanDirty()
+	return nextVer, nil
+}
+
+func (m *MemoryCharacterStore) SaveCharacterFull(_ context.Context, doc *model.Character, expectedVersion int64) (int64, error) {
+	if doc == nil || doc.GetId() <= 0 {
+		return 0, errors.New("invalid character document")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := identity.CharacterID(doc.GetId())
+	existing, ok := m.byID[id]
+	if !ok {
+		return 0, mongo.ErrNoDocuments
+	}
+	if existing.GetSaveVersion() != expectedVersion {
+		return 0, errSaveVersionConflict
+	}
+	nextVer := expectedVersion + 1
+	doc.SetSaveVersion(nextVer)
+	if _, err := bson.Marshal(doc); err != nil {
+		doc.SetSaveVersion(expectedVersion)
+		return 0, err
+	}
+	m.byID[id] = cloneChar(doc)
+	doc.CleanDirty()
+	return nextVer, nil
+}
+
+func (m *MemoryCharacterStore) SaveLocation(_ context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.byID[id]
+	if !ok || identity.AccountID(c.GetOwner()) != owner {
+		return 0, mongo.ErrNoDocuments
+	}
+	if c.GetSaveVersion() != expectedVersion {
+		return 0, errSaveVersionConflict
+	}
+	nextVer := expectedVersion + 1
+	c.SetMapId(mapID)
+	c.SetSceneId(sceneID)
+	c.SetPosX(x)
+	c.SetPosY(y)
+	c.SetSaveVersion(nextVer)
+	c.CleanDirty()
+	return nextVer, nil
+}
+
+// MemoryMailStore provides an in-memory MailStore for unit tests only.
+type MemoryMailStore struct {
+	mu           sync.Mutex
+	nextMailID   atomic.Uint64
+	nextGlobalID atomic.Uint64
+	mails        map[uint64]*MailRecord
+	byIdem       map[string]uint64 // "toUID:idemKey" -> mailID
+	globals      map[uint64]*GlobalMailRecord
+	lastGlobal   map[uint64]uint64
+}
+
+func NewMemoryMailStore() *MemoryMailStore {
+	return &MemoryMailStore{
+		mails:      make(map[uint64]*MailRecord),
+		byIdem:     make(map[string]uint64),
+		globals:    make(map[uint64]*GlobalMailRecord),
+		lastGlobal: make(map[uint64]uint64),
+	}
+}
+
+func mailIdemKey(toUID uint64, key string) string {
+	return fmt.Sprintf("%d:%s", toUID, key)
+}
+
+func (s *MemoryMailStore) InsertMail(_ context.Context, m *MailRecord) (*MailRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m.IdempotencyKey != "" {
+		k := mailIdemKey(m.ToUID, m.IdempotencyKey)
+		if existingID, ok := s.byIdem[k]; ok {
+			return s.mails[existingID].Clone(), false, nil
+		}
+	}
+	cp := m.Clone()
+	if cp.ID == 0 {
+		cp.ID = s.nextMailID.Add(1)
+	}
+	s.mails[cp.ID] = cp
+	if cp.IdempotencyKey != "" {
+		s.byIdem[mailIdemKey(cp.ToUID, cp.IdempotencyKey)] = cp.ID
+	}
+	return cp.Clone(), true, nil
+}
+
+func (s *MemoryMailStore) ListActiveMails(_ context.Context, toUID uint64, now time.Time) ([]*MailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*MailRecord
+	for _, m := range s.mails {
+		if m.ToUID != toUID || m.Deleted || m.IsExpired(now) {
+			continue
+		}
+		out = append(out, m.Clone())
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreateTime.Equal(out[j].CreateTime) {
+			return out[i].CreateTime.After(out[j].CreateTime)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (s *MemoryMailStore) GetMail(_ context.Context, toUID, mailID uint64) (*MailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.mails[mailID]
+	if !ok || m.ToUID != toUID || m.Deleted {
+		return nil, ErrMailNotFound
+	}
+	return m.Clone(), nil
+}
+
+func (s *MemoryMailStore) GetMailsByIDs(_ context.Context, toUID uint64, mailIDs []uint64) ([]*MailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*MailRecord, 0, len(mailIDs))
+	for _, id := range mailIDs {
+		if m, ok := s.mails[id]; ok && m.ToUID == toUID && !m.Deleted {
+			out = append(out, m.Clone())
+		}
+	}
+	return out, nil
+}
+
+func (s *MemoryMailStore) MarkRead(_ context.Context, toUID, mailID uint64, now time.Time) (*MailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.mails[mailID]
+	if !ok || m.ToUID != toUID || m.Deleted {
+		return nil, ErrMailNotFound
+	}
+	if m.IsExpired(now) {
+		return nil, ErrMailExpired
+	}
+	if !m.Read {
+		t := now
+		m.Read = true
+		m.ReadAt = &t
+	}
+	return m.Clone(), nil
+}
+
+func (s *MemoryMailStore) ClaimAttachments(_ context.Context, toUID, mailID uint64, now time.Time) (*MailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.mails[mailID]
+	if !ok || m.ToUID != toUID || m.Deleted {
+		return nil, ErrMailNotFound
+	}
+	if m.IsExpired(now) {
+		return nil, ErrMailExpired
+	}
+	if !m.HasAttachments() {
+		return nil, ErrMailNoAttachments
+	}
+	if m.Claimed {
+		return nil, ErrMailAlreadyClaimed
+	}
+	t := now
+	m.Claimed = true
+	m.ClaimedAt = &t
+	if !m.Read {
+		m.Read = true
+		m.ReadAt = &t
+	}
+	return m.Clone(), nil
+}
+
+func (s *MemoryMailStore) SoftDeleteMail(_ context.Context, toUID, mailID uint64, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, ok := s.mails[mailID]
+	if !ok || m.ToUID != toUID || m.Deleted {
+		return ErrMailNotFound
+	}
+	t := now
+	m.Deleted = true
+	m.DeletedAt = &t
+	return nil
+}
+
+func (s *MemoryMailStore) PurgeExpired(_ context.Context, toUID uint64, now time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	t := now
+	for _, m := range s.mails {
+		if m.ToUID == toUID && !m.Deleted && m.IsExpired(now) {
+			m.Deleted = true
+			m.DeletedAt = &t
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *MemoryMailStore) InsertGlobalMail(_ context.Context, g *GlobalMailRecord) (*GlobalMailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *g
+	if cp.GlobalID == 0 {
+		cp.GlobalID = s.nextGlobalID.Add(1)
+	}
+	if len(g.Items) > 0 {
+		cp.Items = append([]MailAttachmentItem(nil), g.Items...)
+	}
+	if len(g.Params) > 0 {
+		cp.Params = make(map[string]string, len(g.Params))
+		for k, v := range g.Params {
+			cp.Params[k] = v
+		}
+	}
+	s.globals[cp.GlobalID] = &cp
+	out := cp
+	return &out, nil
+}
+
+func (s *MemoryMailStore) ListGlobalMailsAfter(_ context.Context, afterGlobalID uint64, now time.Time) ([]*GlobalMailRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*GlobalMailRecord
+	for _, g := range s.globals {
+		if g.GlobalID > afterGlobalID && (g.ExpireAt.IsZero() || now.Before(g.ExpireAt)) {
+			cp := *g
+			out = append(out, &cp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GlobalID < out[j].GlobalID })
+	return out, nil
+}
+
+func (s *MemoryMailStore) GetLastGlobalMailID(_ context.Context, uid uint64) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastGlobal[uid], nil
+}
+
+func (s *MemoryMailStore) SetLastGlobalMailID(_ context.Context, uid, globalID uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if globalID > s.lastGlobal[uid] {
+		s.lastGlobal[uid] = globalID
+	}
+	return nil
+}

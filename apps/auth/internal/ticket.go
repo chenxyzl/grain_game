@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/gomodule/redigo/redis"
@@ -44,59 +42,6 @@ type TicketStore interface {
 	ConsumeTicket(ctx context.Context, ticketHash string, now time.Time) (*Ticket, error)
 	Close() error
 }
-
-// MemoryTicketStore is an in-memory atomic TicketStore for tests.
-type MemoryTicketStore struct {
-	mu          sync.Mutex
-	unavailable atomic.Bool
-	tickets     map[string]*Ticket
-}
-
-func NewMemoryTicketStore() *MemoryTicketStore {
-	return &MemoryTicketStore{tickets: make(map[string]*Ticket)}
-}
-
-func (m *MemoryTicketStore) SetUnavailable(down bool) {
-	m.unavailable.Store(down)
-}
-
-func (m *MemoryTicketStore) Ping(context.Context) error {
-	if m.unavailable.Load() {
-		return ErrStoreUnavailable
-	}
-	return nil
-}
-
-func (m *MemoryTicketStore) StoreTicket(_ context.Context, t *Ticket, _ time.Duration) error {
-	if m.unavailable.Load() {
-		return ErrStoreUnavailable
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	cp := *t
-	m.tickets[t.TicketHash] = &cp
-	return nil
-}
-
-func (m *MemoryTicketStore) ConsumeTicket(_ context.Context, ticketHash string, now time.Time) (*Ticket, error) {
-	if m.unavailable.Load() {
-		return nil, ErrStoreUnavailable
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t, ok := m.tickets[ticketHash]
-	if !ok {
-		return nil, ErrTicketInvalid
-	}
-	delete(m.tickets, ticketHash)
-	if !now.Before(t.ExpiresAt) {
-		return nil, ErrTicketExpired
-	}
-	cp := *t
-	return &cp, nil
-}
-
-func (m *MemoryTicketStore) Close() error { return nil }
 
 var consumeTicketScript = redis.NewScript(1, `
 local val = redis.call("GET", KEYS[1])

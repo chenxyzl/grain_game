@@ -5,6 +5,7 @@ import (
 	"grain_game/apps/game/internal"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 	"log/slog"
@@ -15,6 +16,18 @@ import (
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
+		evCfg := config.EventLog()
+		if evLog, evErr := eventlog.New(eventlog.Options{
+			Dir:        evCfg.Dir,
+			MaxSizeMB:  evCfg.MaxSizeMB,
+			MaxBackups: evCfg.MaxBackups,
+			MaxAgeDays: evCfg.MaxAgeDays,
+		}); evErr != nil {
+			panic(evErr)
+		} else {
+			eventlog.SetDefault(evLog)
+			defer evLog.Close()
+		}
 		services, err := internal.OpenServices()
 		if err != nil {
 			panic(err)

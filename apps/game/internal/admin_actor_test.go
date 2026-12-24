@@ -14,7 +14,7 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryCharacterStore()
 	online := NewOnlineSessionManager(OnlineOptions{})
-	hub := NewGameplayHub(nil)
+	hub := newTestGameplayHub()
 
 	ch, err := store.Create(ctx, 1001, "s1", "AdminHero", "req-admin-1")
 	if err != nil {

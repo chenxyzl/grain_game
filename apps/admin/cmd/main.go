@@ -16,6 +16,7 @@ import (
 	"grain_game/apps/admin/internal"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/runner"
 )
 
@@ -73,6 +74,19 @@ func main() {
 			}
 		}
 
+		evCfg := config.EventLog()
+		evLog, err := eventlog.New(eventlog.Options{
+			Dir:        evCfg.Dir,
+			MaxSizeMB:  evCfg.MaxSizeMB,
+			MaxBackups: evCfg.MaxBackups,
+			MaxAgeDays: evCfg.MaxAgeDays,
+			Mirror:     logger,
+		})
+		if err != nil {
+			panic(err)
+		}
+		defer evLog.Close()
+
 		console := internal.NewServer(internal.ServerOptions{
 			GMToken:        adminCfg.GMToken,
 			OpsToken:       adminCfg.OpsToken,
@@ -80,6 +94,7 @@ func main() {
 			Cluster:        clusterBackend,
 			MetricsTargets: targets,
 			Logger:         logger,
+			Events:         evLog,
 		})
 
 		srv := &http.Server{
