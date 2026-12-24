@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// areaFeed 管理单个 Region 向全局 Gate 推送的 AOI 状态流（100ms 增量节流 + 每 2s 周期性全量纠偏）。
 type areaFeed struct {
 	key      point
 	started  int64
@@ -25,6 +26,8 @@ func (a *regionActor) scheduleFeed() {
 		a.Logger().Warn("area timer", "err", err)
 	}
 }
+// publish 在 Region 未被跨区事务锁定时发布 RegionBatch：
+// 常规情况仅下发自上次游标以来的增量变化，每 2 秒发送一次全量快照供新上线或失步 Gate 恢复视野。
 func (a *regionActor) publish(now time.Time) {
 	f := &a.feed
 	defer a.scheduleFeed()

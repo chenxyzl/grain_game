@@ -167,6 +167,7 @@ func (s *Server) handleGMGetCharacter(w http.ResponseWriter, r *http.Request) {
 	writeRawJSON(w, http.StatusOK, res)
 }
 
+// handleGMDeleteCharacter 提交角色软注销申请（高危不可逆操作，强制走 Maker-Checker 双人审批）。
 func (s *Server) handleGMDeleteCharacter(w http.ResponseWriter, r *http.Request) {
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
@@ -253,6 +254,7 @@ func (s *Server) handleGMRevokeItem(w http.ResponseWriter, r *http.Request) {
 	writeRawJSON(w, http.StatusOK, res)
 }
 
+// handleGMAdjustGold 调整角色金币；当单次绝对值达到 ApprovalGoldThreshold 时自动转入双人审批队列。
 func (s *Server) handleGMAdjustGold(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	id, err := parsePositiveID(r.PathValue("id"))
@@ -374,6 +376,7 @@ func (s *Server) handleGMSendMail(w http.ResponseWriter, r *http.Request) {
 	writeRawJSON(w, http.StatusOK, res)
 }
 
+// handleGMSendGlobalMail 发布全服广播邮件；先校验操作员区服范围，再强制提交 Maker-Checker 双人审批。
 func (s *Server) handleGMSendGlobalMail(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	var req struct {
@@ -432,6 +435,7 @@ func (s *Server) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleOpsServerState 切换区服对外状态；进入 maintenance 停服维护模式属于高危操作需经双人审批，恢复开服可直接生效。
 func (s *Server) handleOpsServerState(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	if s.opts.Auth == nil {
@@ -489,6 +493,7 @@ func (s *Server) handleOpsBroadcast(w http.ResponseWriter, r *http.Request) {
 	writeRawJSON(w, http.StatusOK, res)
 }
 
+// handleOpsKickAll 提交全服优雅清场踢人申请（高危运维操作，强制走 Maker-Checker 双人审批）。
 func (s *Server) handleOpsKickAll(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Reason string `json:"reason"`
@@ -582,6 +587,7 @@ func (s *Server) handleOpsMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"targets": results})
 }
 
+// handleAuditQuery 直接尾读独立 JSONL 审计日志文件（audit.log），支持按域/操作人/动作/目标多维过滤。
 func (s *Server) handleAuditQuery(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 100

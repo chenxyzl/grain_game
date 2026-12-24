@@ -1,4 +1,4 @@
-// Package social implements friends, cross-Gate chat delivery, parties, and guilds.
+// Package social 实现好友、跨 Gate 聊天投递、队伍（含队长移交）与公会权限管理。
 package social
 
 import (
@@ -65,7 +65,8 @@ type Guild struct {
 // DeliverFunc delivers a chat message to a character on their currently bound Gate node.
 type DeliverFunc func(gateID string, recipient identity.CharacterID, msg ChatMessage)
 
-// SocialService runs serially inside its owning SocialActor (lock-free).
+// SocialService 在所属 SocialActor 内串行管理好友关系、队伍/公会成员与在线 Gate 路由表（全程无锁），
+// 好友与公会数据通过 MongoDB gsgen 增量持久化。
 type SocialService struct {
 	onlineGate map[identity.CharacterID]string
 	friends    map[identity.CharacterID]map[identity.CharacterID]bool

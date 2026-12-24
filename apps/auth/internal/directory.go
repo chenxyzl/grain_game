@@ -34,7 +34,8 @@ func NormalizeTransport(raw string) (string, error) {
 	}
 }
 
-// GateDirectory discovers available Gate endpoints for each serverId without exposing raw addresses in ListServers.
+// GateDirectory 抽象 Gate 端点发现机制（默认 etcd 动态监听并随机负载，公网 SLB 场景切为 static 模式）。
+// ListServers 仅汇总支持协议列表，绝不对外暴露原始节点地址。
 type GateDirectory interface {
 	ListServers(ctx context.Context) ([]ServerEntry, error)
 	PickEndpoint(ctx context.Context, serverID, requestedTransport string) (transport, endpoint string, err error)
@@ -87,6 +88,7 @@ func summarizeServers(byServer map[string][]common.GateEndpointRecord) []ServerE
 	return out
 }
 
+// pickRandomEndpoint 按客户端请求协议优先随机挑选一个存活 Gate 端点；若该协议不可用则按 ws/tcp/kcp 顺序降级。
 func pickRandomEndpoint(recs []common.GateEndpointRecord, requestedTransport string) (transport, endpoint string, err error) {
 	norm, err := NormalizeTransport(requestedTransport)
 	if err != nil {

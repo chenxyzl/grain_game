@@ -227,6 +227,7 @@ func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
 	return result
 }
 
+// canSpawnAt 判断目标点是否在地图边界内、未被热点/满员封锁且无静态与动态碰撞。
 func (s *Scene) canSpawnAt(uid world.ID, at point) bool {
 	bound := s.half
 	if bound == 0 {
@@ -241,6 +242,7 @@ func (s *Scene) canSpawnAt(uid world.ID, at point) bool {
 	return s.free(uid, at, at)
 }
 
+// findNearbySpawn 优先在存档原坐标出生；若原坐标被占，则在 ±100/200/300cm 八方向内就近寻找空位。
 func (s *Scene) findNearbySpawn(uid world.ID, at point) (point, bool) {
 	if s.canSpawnAt(uid, at) {
 		return at, true
@@ -259,9 +261,7 @@ func (s *Scene) findNearbySpawn(uid world.ID, at point) (point, bool) {
 	return point{}, false
 }
 
-// spawnAt attempts to spawn an entity at a saved coordinate if it is in bounds,
-// unobstructed, and not in a closed cell or hotspot. Returns nil so callers can
-// fall back safely to the default origin spawn solver.
+// spawnAt 尝试将实体直接落在存档坐标处；若不可落脚则返回 nil，由调用方安全回退至原点出生逻辑。
 func (s *Scene) spawnAt(uid world.ID, at point) *avatar {
 	if !s.canSpawnAt(uid, at) {
 		return nil

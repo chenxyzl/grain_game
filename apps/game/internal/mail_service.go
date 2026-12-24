@@ -40,6 +40,7 @@ type MailAttachmentItem struct {
 	Count      int32  `bson:"num" json:"num"`
 }
 
+// MailRecord 表示持久化在 MongoDB 中的正式邮件文档（支持多道具/金币/钻石附件、幂等键、30 天 TTL 与原子领取）。
 type MailRecord struct {
 	ID             uint64               `bson:"_id"`
 	ToUID          uint64               `bson:"toUid"`

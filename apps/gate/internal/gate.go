@@ -29,8 +29,10 @@ import (
 
 var _ grain.Actor = (*GateServer)(nil)
 
-// GateServer is Gate's Grain Actor managing AOI cache, cluster routing/eviction/push,
-// etcd endpoint publication, and a single multi-protocol aconn.Server (WS/WSS + TCP/TLS + KCP).
+// GateServer 是网关核心 Grain Actor，统一托管：
+// 1. 单个多协议 aconn.Server（同时承载 WebSocket/WSS、TCP+TLS、KCP/UDP+AES-256，零底层写锁）；
+// 2. 跨协议在线连接登记、同账号顶号踢旧与 DirectPush 实时下行推送；
+// 3. 来自 World 的 AOI 区域批次缓存（areaCache）以及 etcd 端点注册与定时连接统计。
 type GateServer struct {
 	grain.BaseActor
 	cache              areaCache
@@ -113,8 +115,7 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 	return g
 }
 
-// StartServer starts a single aconn.Server hosting all configured transports (WS/WSS, TCP/TLS, KCP).
-// Used by Started() in production and directly by unit tests (no httptest or raw socket boilerplate).
+// StartServer 启动单个统一的 aconn.Server 同时承载 WS/WSS（含 /readyz）、TCP+TLS 与 KCP 协议接入。
 func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
 	wsAddr := net.JoinHostPort(g.host, g.port)
 	wsOpts := []aconn.WSOption{

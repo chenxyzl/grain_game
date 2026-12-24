@@ -17,10 +17,9 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-// AdminHandler executes GM (player/character/item/mail) and Ops (kick/broadcast/online summary)
-// operations against Game's authoritative stores and services.
-// Single-character operations are routed through execPlayerOp (in production, via Grain RPC to
-// the owning PlayerActor) so no external actor mutates character state directly.
+// AdminHandler 承载 Game 侧 GM 与 Ops 管理命令（查档/注销/发回收道具/改金币/邮件/踢人/全服公告）。
+// 严格遵守单写者约束：凡涉及单角色状态读写的命令一律经 execPlayerOp 路由至目标 PlayerActor 串行执行，
+// 严禁外部 Actor 绕过 PlayerActor 直接修改角色文档或内存状态。
 type AdminHandler struct {
 	charStore    CharacterStore
 	online       *OnlineSessionManager

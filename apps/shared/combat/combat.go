@@ -1,5 +1,5 @@
-// Package combat provides shared skill, buff, cooldown, damage, death, and respawn logic.
-// Engine is owned exclusively by a single CombatActor and is therefore lock-free.
+// Package combat 提供共享的技能、增益 Buff、冷却、伤害、阵营/安全区 PvP 守卫、敌对 NPC 反击与死亡复活规则。
+// Engine 由单一 World CombatActor 独占持有，天然无锁。
 package combat
 
 import (

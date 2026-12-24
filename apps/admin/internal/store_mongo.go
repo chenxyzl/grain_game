@@ -13,7 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-// MongoAdminStore persists admin users, RBAC roles, scoped API keys, and approvals in MongoDB.
+// MongoAdminStore 基于 MongoDB 持久化后台管理员、角色、API Key 与双人审批工单（全无业务锁）。
 type MongoAdminStore struct {
 	client    *mongo.Client
 	users     *mongo.Collection
@@ -22,7 +22,7 @@ type MongoAdminStore struct {
 	approvals *mongo.Collection
 }
 
-// NewMongoAdminStore initializes collections and unique/query indexes on dbName.
+// NewMongoAdminStore 初始化四个治理集合并自动创建唯一索引与查询索引。
 func NewMongoAdminStore(ctx context.Context, client *mongo.Client, dbName string) (*MongoAdminStore, error) {
 	db := client.Database(dbName)
 	s := &MongoAdminStore{
@@ -307,6 +307,8 @@ func (s *MongoAdminStore) ListApprovals(ctx context.Context, status ApprovalStat
 	return out, nil
 }
 
+// ClaimApprovalForExecution 通过 MongoDB 单文档条件更新原子抢占高危工单执行权：
+// 同时校验 status=pending、requesterId!=approverID 且未过期，防止自审和并发重复执行。
 func (s *MongoAdminStore) ClaimApprovalForExecution(ctx context.Context, id, approverID, approverName, comment string, now time.Time) (*ApprovalTicket, error) {
 	existing, err := s.GetApproval(ctx, id)
 	if err != nil {

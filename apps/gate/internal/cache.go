@@ -15,6 +15,8 @@ type replica struct {
 	seen    time.Time
 	members map[world.ID]bool
 }
+// areaCache 是 Gate 本地维护的全服 AOI 空间投影缓存，接收来自各 World Region 的增量/全量批次。
+// 由于会被网络广播写入与多条连接 watch 协程并发读取，属于跨连接共享基础设施，按需使用 RWMutex 保护。
 type areaCache struct {
 	mu      sync.RWMutex
 	regions map[world.Point]*replica
@@ -29,6 +31,8 @@ func (c *areaCache) remove(k world.Point, id world.ID) {
 		delete(c.bodies, id)
 	}
 }
+// accept 合并来自单个 Region 的状态批次：按 Started/Generation/Version 校验连续性防乱序，
+// 跨区实体冲突时按 Epoch 优先（同 Epoch 比 Updated）丢弃旧区过时快照，避免客户端跨界闪回。
 func (c *areaCache) accept(batch *pbi.RegionBatch, now time.Time) {
 	d := batch.Delta
 	if d == nil || d.Cursor == nil {
@@ -80,6 +84,7 @@ func (c *areaCache) accept(batch *pbi.RegionBatch, now time.Time) {
 		c.bodies[id] = b
 	}
 }
+// expire 清理超过 6 秒未收到心跳批次的失联 Region 投影，避免宕机 World 残留幽灵实体。
 func (c *areaCache) expire(now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

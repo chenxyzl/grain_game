@@ -22,9 +22,8 @@ type RegionAssignment struct {
 	Migrating  bool
 }
 
-// RegionShardCoordinator manages dynamic Region placement across World nodes,
-// hotspot isolation, scale-out/scale-in, and fenced single-writer handoffs.
-// Owned serially by a single coordinator actor (lock-free).
+// RegionShardCoordinator 负责 World 节点间的 Region 动态分片调度、热点隔离扩缩容与故障转移：
+// 每次迁移递增单调栅栏版本号（OwnerEpoch），确保任意时刻每个 Region 仅有一个权威写入节点。
 type RegionShardCoordinator struct {
 	nodes         map[string]bool // nodeID -> healthy
 	assignments   map[world.Point]*RegionAssignment

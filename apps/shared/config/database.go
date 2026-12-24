@@ -57,7 +57,7 @@ func (g GateSettings) String() string {
 		g.Host, g.PublicHost, g.Port, g.TCPPort, g.KCPPort, g.KCPFEC, g.ServerID, g.AuthURL)
 }
 
-// AdminSettings holds GM, Ops, and Governance management console configuration.
+// AdminSettings 保存 GM、Ops 与安全治理控制台配置（冷启动密码与会话签名密钥仅从 secret.toml/环境变量注入且 String() 自动脱敏）。
 type AdminSettings struct {
 	Addr                  string `json:"addr"`
 	AuthURL               string `json:"authUrl"`

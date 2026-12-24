@@ -7,8 +7,8 @@ import (
 	pbi "grain_game/proto/gen/inner"
 )
 
-// Each activation has a fresh generation. Retain a bounded history of
-// immutable before/after pairs so leaving the halo emits a removal too.
+// journal 为每个 Region 实例维护定长环形变更历史（每次激活生成全新 generation）：
+// 记录不可变的 before/after 快照对，确保实体移出邻区 halo 边界时也能准确向邻区和 Gate 下发移除事件。
 const historySize = 512
 
 type change struct{ before, after *pbi.SpatialBody }
@@ -31,7 +31,7 @@ func (j *journal) record(before, after *pbi.SpatialBody) {
 }
 func identity(b *pbi.SpatialBody) world.ID { return world.ID{Number: b.Uid, NPC: b.Npc} }
 
-// Include the entire first cell plus spawn overflow and density padding.
+// visible 判断实体是否落入观察者 Region 本区及其外扩 100 米（10000cm）halo 可见带内。
 func visible(b *pbi.SpatialBody, observer point) bool {
 	if b == nil {
 		return false

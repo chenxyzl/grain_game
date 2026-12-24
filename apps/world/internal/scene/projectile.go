@@ -54,9 +54,8 @@ type ProjectileHit struct {
 	Damage       int32
 }
 
-// RegionProjectileManager simulates projectiles and AoE volumes for a single RegionActor (lock-free).
-// It guarantees instance isolation, single-authority cross-region handoff, migration epoch
-// deduplication on retries, hit-record preservation, lifetime expiry, and cancellation.
+// RegionProjectileManager 归属单一 RegionActor 私有管理子弹与范围技能（无锁）：
+// 保证副本隔离、跨区单一权威交接、重试按 MigrationEpoch 去重、命中集合跨区透传（防重复扣血）、寿命过期与中途取消。
 type RegionProjectileManager struct {
 	addr     world.RegionAddress
 	active   map[string]*Projectile

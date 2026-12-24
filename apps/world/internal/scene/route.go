@@ -42,8 +42,8 @@ func zoneOwner(z *pbi.SpatialZone) point {
 	return p.Region()
 }
 
-// Lock only regions touching the query, in coordinate order. The margin
-// covers spawn overflow, collision, visibility and density disks.
+// route 按坐标顺序仅锁定与本次查询相交的 Region。
+// 若首次携非零历史存档坐标进图时目标点越界、满员或被封锁（errSpawnFallback），自动回退到原点安全出生。
 func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	out, err := b.routeOnce(input)
 	if err != nil && b.last.IsZero() && input.HasSpawn && (input.SpawnX != 0 || input.SpawnY != 0) && strings.Contains(err.Error(), errSpawnFallback.Error()) {
@@ -62,6 +62,8 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		b.pos = point{}
 		b.last = time.Time{}
 	}
+	// 区分首次出生（b.last 为零值）与已入图后坐标过期：首次携非零存档坐标进图时，
+	// 目标 Region 尚未有该实体记录属于正常状态，不应误判为 expired location；失败时重置未落地的 b.pos。
 	spawning := b.last.IsZero()
 	if spawning && input.HasSpawn {
 		b.pos = point{X: input.SpawnX, Y: input.SpawnY}

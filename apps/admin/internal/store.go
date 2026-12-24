@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Domain errors shared by Admin storage and HTTP handlers.
+// 后台认证、RBAC 与审批流共用的领域错误定义。
 var (
 	ErrNotFound           = errors.New("not found")
 	ErrAlreadyExists      = errors.New("already exists")
@@ -24,7 +24,7 @@ var (
 	ErrStoreUnavailable   = errors.New("admin store unavailable")
 )
 
-// AdminStore persists real-name admin users, RBAC roles, scoped API keys, and Maker-Checker approvals.
+// AdminStore 抽象持久化存储接口（生产实现为 MongoDB），管理实名管理员、RBAC 角色、API Key 与双人审批单。
 type AdminStore interface {
 	Ping(ctx context.Context) error
 	EnsureBuiltInRoles(ctx context.Context, roles []AdminRole) error
@@ -51,8 +51,8 @@ type AdminStore interface {
 	CreateApproval(ctx context.Context, ticket *ApprovalTicket) error
 	GetApproval(ctx context.Context, id string) (*ApprovalTicket, error)
 	ListApprovals(ctx context.Context, status ApprovalStatus, limit int) ([]ApprovalTicket, error)
-	// ClaimApprovalForExecution atomically transitions a pending, non-expired ticket to approved
-	// only when requesterId != approverID, guaranteeing single execution under concurrent approvals.
+	// ClaimApprovalForExecution 以原子条件更新将待审且未过期的工单置为 approved，
+	// 并硬约束 requesterId != approverID，确保并发审批场景下仅执行一次且禁止自审。
 	ClaimApprovalForExecution(ctx context.Context, id, approverID, approverName, comment string, now time.Time) (*ApprovalTicket, error)
 	CompleteApproval(ctx context.Context, id string, status ApprovalStatus, result json.RawMessage, errMsg string, now time.Time) error
 	RejectApproval(ctx context.Context, id, approverID, approverName, comment string, now time.Time) (*ApprovalTicket, error)
@@ -61,7 +61,7 @@ type AdminStore interface {
 	Close() error
 }
 
-// SessionStore persists stateful human operator sessions in Redis with immediate revocation.
+// SessionStore 抽象有状态管理员会话存储（生产实现为 Redis），支持秒级吊销指定用户的全部会话。
 type SessionStore interface {
 	Ping(ctx context.Context) error
 	CreateSession(ctx context.Context, sess *AdminSession, idleTTL time.Duration) error
@@ -72,15 +72,16 @@ type SessionStore interface {
 	Close() error
 }
 
-// RateLimiter enforces login brute-force protection across IP and username dimensions.
+// RateLimiter 抽象登录防爆破限流器（按 IP 与用户名双维度限流）。
 type RateLimiter interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration, now time.Time) (bool, time.Duration, error)
 	Close() error
 }
 
-// BootstrapAdminStore seeds built-in RBAC roles idempotently and, ONLY when admin_users is empty,
-// creates the initial super_admin account with MustChangePassword=true.
-// Once any admin user exists, subsequent restarts never overwrite credentials from config.
+// BootstrapAdminStore 负责冷启动初始化：
+// 1. 幂等写入内置 RBAC 角色（不覆盖已有角色）；
+// 2. 仅当 admin_users 集合为空时，根据配置创建首个 super_admin（标记首次登录强制改密）；
+// 3. 库中一旦存在管理员账号，后续重启绝不覆盖密码，避免配置文件残留成为长期后门。
 func BootstrapAdminStore(ctx context.Context, store AdminStore, username, password string, logger *slog.Logger) error {
 	if store == nil {
 		return ErrStoreUnavailable
@@ -137,9 +138,8 @@ func BootstrapAdminStore(ctx context.Context, store AdminStore, username, passwo
 	return nil
 }
 
-// BreakGlassResetPassword resets (or recreates) a super_admin's password, clears TOTP MFA,
-// forces password change on next login, and revokes all active sessions.
-// Intended exclusively for privileged host CLI emergency recovery (never exposed over HTTP).
+// BreakGlassResetPassword 为宿主机特权 CLI 应急恢复通道（严禁暴露 HTTP 接口）：
+// 重置或重建指定 super_admin 的密码、清空 TOTP 绑定、强制下次登录改密并吊销该账号所有在线会话。
 func BreakGlassResetPassword(ctx context.Context, store AdminStore, sessions SessionStore, username, newPassword string) (*AdminUser, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {

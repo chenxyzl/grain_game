@@ -37,6 +37,7 @@ func (s *Scene) put(b *pbi.SpatialBody) {
 	p.maxHP = b.MaxHp
 	p.mountID = b.MountId
 }
+// spatial 懒加载并维护 Region 本地空间网格索引，并每秒顺带清理超过租约时间未活跃的幽灵/超时实体。
 func (a *regionActor) spatial(now time.Time) *Scene {
 	if a.index == nil {
 		a.index = New()

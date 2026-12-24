@@ -15,9 +15,9 @@ import (
 
 const defaultWorldNPCRespawnDelay = 3 * time.Second
 
-// combatActor is the authoritative, lock-free World combat actor.
-// It owns a private *combat.Engine and drives NPC respawns via Actor ScheduleOnce timers
-// (eliminating shared combat mutexes and background time.AfterFunc goroutines).
+// combatActor 是 World 侧无锁权威战斗与副本管理 Actor：
+// 私有持有 *combat.Engine 与 *world.InstanceManager，使用 Actor ScheduleOnce 定时器驱动 NPC 复活，
+// 彻底消除跨协程战斗锁与野 goroutine（time.AfterFunc）。
 type combatActor struct {
 	grain.BaseActor
 	eng          *combat.Engine

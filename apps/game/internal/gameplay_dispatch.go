@@ -24,9 +24,8 @@ const (
 	seasonRankActorName    = "global"
 )
 
-// GameplayHub routes Mail, Combat (to World CombatActor), SeasonRank (to SeasonRankActor),
-// and InstanceManager operations without holding per-character state or business mutexes.
-// In unit tests without a Grain system, it falls back to local lock-free engine/rank instances.
+// GameplayHub 负责将邮件、战斗（路由至 World CombatActor）、赛季排行（路由至 SeasonRankActor）
+// 与副本切换等玩法 RPC 转发到对应无锁服务或 Actor；本身不持有任何单角色可变状态，全程无业务锁。
 type GameplayHub struct {
 	sys                 *grain.System
 	mail                *MailService

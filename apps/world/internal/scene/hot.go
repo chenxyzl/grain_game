@@ -7,6 +7,8 @@ import (
 	"strconv"
 )
 
+// policy 定义世界边界、安全区（非战斗主城）容量阈值与静态碰撞地图。
+// 安全区默认拥有 2 倍于野外的限入容量，且与战斗区各自独立触发滞回限流（80% 解除）。
 type policy struct {
 	half      int32
 	safe      int
@@ -56,7 +58,7 @@ func inside(p, c point) bool {
 	return dx*dx+dy*dy <= radius*radius
 }
 
-// Overlapping density samples every 8 metres span cell and region edges.
+// disks 遍历覆盖目标点的所有 8 米步长重叠密度采样盘（半径 12 米），可跨格子和跨 Region 边界平滑检测聚集热点。
 func disks(at point, fn func(point)) {
 	for x := at.X/800 - 2; x <= at.X/800+2; x++ {
 		for y := at.Y/800 - 2; y <= at.Y/800+2; y++ {

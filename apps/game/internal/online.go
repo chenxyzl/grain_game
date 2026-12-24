@@ -46,9 +46,8 @@ type AccountOnlineState struct {
 	GraceUntil     *time.Time
 }
 
-// OnlineSessionManager enforces one active online character per account,
-// connection-generation eviction, leases, explicit logout, and reconnect grace windows.
-// Owned privately by each AccountActor (or singleton AdminActor presence view), therefore lock-free.
+// OnlineSessionManager 实现单账号单在线角色、连接代次（ConnGen）顶号防回写、租约续期与断线重连宽限期。
+// 由各自 AccountActor（或 AdminActor 全局在线视图）私有持有并配合 ScheduleOnce 定时器驱动，零锁、零后台扫表协程。
 type OnlineSessionManager struct {
 	opts   OnlineOptions
 	states map[identity.AccountID]*AccountOnlineState
@@ -64,8 +63,8 @@ func NewOnlineSessionManager(opts OnlineOptions) *OnlineSessionManager {
 func (m *OnlineSessionManager) LeaseTTL() time.Duration    { return m.opts.LeaseTTL }
 func (m *OnlineSessionManager) GracePeriod() time.Duration { return m.opts.GracePeriod }
 
-// BeginSelect validates connGen and determines whether this selection replaces an older
-// character binding or reuses an existing Avatar within the reconnect grace window.
+// BeginSelect 校验连接代次并判定选角行为：旧连接直接拒绝；宽限期内或同角色高代次顶号复用现有 Avatar；
+// 切换为该账号下另一角色时返回需清理的旧角色 ID 并触发踢旧通知。
 func (m *OnlineSessionManager) BeginSelect(accountID identity.AccountID, charID identity.CharacterID, sessionID identity.SessionID, connGen int64) (evictChar identity.CharacterID, reusedAvatar bool, err error) {
 	now := m.opts.Now()
 	cur := m.states[accountID]

@@ -4,9 +4,8 @@ import (
 	"math"
 )
 
-// TerrainHeightCm computes deterministic ground height in centimetres for (x, y).
-// The central spawn plaza (radius <= 12 m) stays flat at 0 cm; beyond it gentle
-// hills rise and fall smoothly so server and client share identical elevation.
+// TerrainHeightCm 计算确定性地形高度（单位：厘米），服务端与 Godot 客户端共用同一公式：
+// 中心出生广场（半径 ≤ 12m）保持 0cm 平坦，外围平滑过渡为起伏山地。
 func TerrainHeightCm(x, y int32) int32 {
 	fx, fy := float64(x)/100.0, float64(y)/100.0
 	dist := math.Hypot(fx, fy)
@@ -61,8 +60,7 @@ func (m *StaticMap) RemoveByID(id string) {
 	m.obstacles = out
 }
 
-// SegmentBlocked returns true if an entity of radius r moving along segment a->b
-// intersects any static obstacle. Prevents tunneling across region boundaries.
+// SegmentBlocked 使用线段扫掠检测半径为 r 的实体沿 a->b 移动是否碰撞静态障碍，防止高速移动穿墙或跨 Region 边界穿模。
 func (m *StaticMap) SegmentBlocked(a, b Point, r int32) bool {
 	if m == nil {
 		return false

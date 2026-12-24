@@ -19,7 +19,7 @@ import (
 
 const formalBaseSpeedCm uint32 = 600
 
-// FormalActorName returns the isolated Player/Avatar Grain actor name for a formal character.
+// FormalActorName 生成正式角色隔离的 Grain Actor 名称（前缀 "c:" 与游客 UID 彻底隔离）。
 func FormalActorName(id identity.CharacterID) string {
 	return "c:" + strconv.FormatInt(int64(id), 10)
 }
@@ -38,7 +38,8 @@ type WorldSpawner interface {
 	LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error
 }
 
-// AccountService executes verified character list, creation, selection, and world enter/leave.
+// AccountService 处理账号级选角前与退出世界 RPC（查角色列表、幂等创角、选角进图、显式退图），
+// 每个账号由独立的 AccountActor 私有持有，保证同一账号创角/选角/顶号串行无锁执行。
 type AccountService struct {
 	store   CharacterStore
 	spawner WorldSpawner

@@ -1,5 +1,4 @@
-// Package trade implements player-to-player escrow trades and an atomic auction house
-// with strict currency and item conservation invariants.
+// Package trade 实现玩家面对面担保交易与拍卖行系统，严格保证全服货币与物品守恒不变量。
 package trade
 
 import (
@@ -53,8 +52,8 @@ type Listing struct {
 	CreatedAt time.Time
 }
 
-// TradeService enforces atomic item + currency conservation across direct trades and auctions
-// serially inside its owning TradeActor (lock-free).
+// TradeService 在所属 TradeActor 内串行执行直连交易、挂单、一口价抢购与撤单（全程无锁），
+// 并在扣款后投递失败时自动回滚退款，接入 MongoDB gsgen 增量落盘。
 type TradeService struct {
 	accounts    map[identity.CharacterID]*AccountLedger
 	accountDocs map[identity.CharacterID]*model.AccountLedgerDoc

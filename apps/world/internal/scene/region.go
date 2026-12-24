@@ -235,6 +235,9 @@ func (a *regionActor) handle(r *pbi.RegionOp, now time.Time) *pbi.RegionView {
 	return out
 }
 
+// solve 在已锁定邻域上执行单步移动或首次出生求解：
+// 1. 首次携非零存档坐标进图时，以存档点为中心加载邻域实体，避免误按原点加载导致漏判碰撞与视野；
+// 2. 存档点若被静态障碍或其他实体占用，优先在附近就近避让；越界或热点封锁时返回 errSpawnFallback 交由路由层回退原点。
 func (a *regionActor) solve(r *pbi.RegionOp, now time.Time) (*pbi.RegionView, error) {
 	out := &pbi.RegionView{}
 	if !valid(r.Input) || r.Frame == 0 {

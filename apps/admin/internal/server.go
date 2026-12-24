@@ -89,8 +89,8 @@ type ServerOptions struct {
 	Now                   func() time.Time
 }
 
-// Server serves real-name authentication, RBAC governance, Maker-Checker approvals,
-// GM management (/api/gm/*), Ops control (/api/ops/*), and the embedded Vue 3 SPA (/).
+// Server 统一承载实名认证、RBAC 安全治理、Maker-Checker 双人审批、GM/Ops 业务接口与内嵌 Vue 3 SPA。
+// 内部不维护任何内存态业务切片与锁，所有状态均下沉至 MongoDB/Redis 与独立 JSONL 审计日志。
 type Server struct {
 	opts   ServerOptions
 	idp    IdentityProvider
@@ -99,8 +99,7 @@ type Server struct {
 	now    func() time.Time
 }
 
-// NewServer constructs a zero-mutex Admin HTTP console server.
-// Required dependencies (Store, Sessions) are validated explicitly without silent mock fallback.
+// NewServer 构造无业务锁的 Admin 控制台服务，显式校验 Store/Sessions 依赖，拒绝静默注入内存 Mock。
 func NewServer(opts ServerOptions) (*Server, error) {
 	if opts.Store == nil {
 		return nil, errors.New("admin server requires non-nil AdminStore")
@@ -279,6 +278,7 @@ func (s *Server) spaHandler() http.Handler {
 	})
 }
 
+// requireAuth 完成双轨认证并在 enforceOnboarding=true 时强制拦截未改密或未绑定 MFA 的账号。
 func (s *Server) requireAuth(enforceOnboarding bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, status, code, msg := s.authenticate(r)
@@ -311,6 +311,7 @@ func (s *Server) requireAuth(enforceOnboarding bool, next http.HandlerFunc) http
 	}
 }
 
+// requirePerm 在 requireAuth 基础上校验调用主体是否具备指定原子权限码，缺失时返回 403。
 func (s *Server) requirePerm(perm string, next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(true, func(w http.ResponseWriter, r *http.Request) {
 		p := principalFrom(r)
@@ -325,6 +326,10 @@ func (s *Server) requirePerm(perm string, next http.HandlerFunc) http.HandlerFun
 	})
 }
 
+// authenticate 按人机分离双轨解析调用主体：
+// 1. 携带 Authorization: Bearer 时走 Scoped M2M API Key 校验（无状态，免 CSRF）；
+// 2. 否则走 HMAC 签名 HttpOnly 会话 Cookie + Redis 状态校验，写请求强校验 X-CSRF-Token，
+//    并比对 user.PermVersion 确保改角色/禁用/改密后的旧会话秒级失效。
 func (s *Server) authenticate(r *http.Request) (*Principal, int, string, string) {
 	now := s.now()
 	// 1. Machine-to-Machine Scoped API Key via Authorization: Bearer gak_...

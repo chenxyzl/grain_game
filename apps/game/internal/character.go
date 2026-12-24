@@ -43,7 +43,8 @@ func normalizeFaction(raw uint32) (uint32, error) {
 	return raw, nil
 }
 
-// CharacterStore abstracts formal character persistence for Game.
+// CharacterStore 抽象正式角色在 MongoDB 独立集合中的持久化操作：
+// 包含基于 (accountId, requestId) 唯一索引的幂等创角、软注销，以及带 saveVersion 乐观锁的增量/全量存盘。
 type CharacterStore interface {
 	ListByAccount(ctx context.Context, owner identity.AccountID, serverID string) ([]*model.Character, error)
 	Create(ctx context.Context, owner identity.AccountID, serverID, name, requestID string) (*model.Character, error)

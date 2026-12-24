@@ -19,7 +19,7 @@ var (
 	ErrServerNotFound       = errors.New("target server not found")
 )
 
-// Ticket represents a short-lived one-time gate admission ticket stored by SHA-256 hash.
+// Ticket 表示 Auth 签发的一次性入服票据（仅在 Redis 存储 SHA-256 摘要，并强绑定 serverId 与 transport 防串服/串协议）。
 type Ticket struct {
 	TicketHash   string             `json:"-"`
 	AccountID    identity.AccountID `json:"accountId"`
@@ -52,7 +52,7 @@ redis.call("DEL", KEYS[1])
 return val
 `)
 
-// RedisTicketStore stores ticket digests in Redis with atomic single-use consumption.
+// RedisTicketStore 利用 Redis Lua 原子 GET+DEL 脚本实现票据单次消费，确保并发握手仅一次成功。
 type RedisTicketStore struct {
 	pool   *redis.Pool
 	prefix string

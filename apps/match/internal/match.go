@@ -1,5 +1,4 @@
-// Package match implements dungeon and arena matchmaking, timeout/cancel/disconnect
-// handling, isolated SceneInstance provisioning, settlement, and recycling.
+// Package match 实现副本与竞技场匹配队列、超时/取消/掉线清理、隔离副本分配、结算与回收。
 package match
 
 import (
@@ -53,7 +52,8 @@ type MatchRecord struct {
 	SettledAt *time.Time
 }
 
-// MatchService runs serially inside its owning MatchActor (lock-free).
+// MatchService 在所属 MatchActor 内串行驱动匹配队列与副本生命周期（全程无锁），
+// 保证同一场对局仅结算一次并在结束后彻底回收隔离 SceneInstance。
 type MatchService struct {
 	instances    *world.InstanceManager
 	worldID      string

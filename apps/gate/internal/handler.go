@@ -22,6 +22,7 @@ var (
 	errGateConnRejected    = errors.New("connection rejected")
 )
 
+// formalConnState 维护正式登录连接的握手超时器、已认证会话、租约复核与 AOI 订阅清理句柄。
 type formalConnState struct {
 	sock        *socket
 	verified    *VerifiedSession
@@ -57,7 +58,7 @@ func (st *guestConnState) stopArea() {
 	}
 }
 
-// ConnectionHandler returns a single unified aconn.Handler serving WS/WSS, TCP/TLS, and KCP.
+// ConnectionHandler 返回供 WS/WSS、TCP+TLS 与 KCP 共用的统一连接生命周期回调。
 func (g *GateServer) ConnectionHandler() aconn.Handler {
 	return aconn.HandlerFuncs{
 		Open:   g.onConnOpen,
@@ -66,6 +67,7 @@ func (g *GateServer) ConnectionHandler() aconn.Handler {
 	}
 }
 
+// onConnOpen 在新连接建立时初始化状态：正式连接必须启动握手超时定时器，超时未完成首帧票据认证则强制断连。
 func (g *GateServer) onConnOpen(c aconn.Conn) error {
 	if gu, ok := c.UserData().(guestUpgrade); ok {
 		sys := g.system()

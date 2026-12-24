@@ -1,5 +1,5 @@
-// Package housing implements open-world land plots, estates, building/furniture
-// placement, blueprint snapshots, and cross-region footprint reservations & projections.
+// Package housing 实现开放世界地块（Plot）、庄园（Estate）、建筑/家具摆放、蓝图快照
+// 以及跨 Region 占地两阶段预留与版本化投影。
 package housing
 
 import (
@@ -85,7 +85,8 @@ type Estate struct {
 	UpdatedAt   time.Time                            `json:"updatedAt"`
 }
 
-// HousingService manages Plot ownership index and Estate state serially inside its owning EstateActor (lock-free).
+// HousingService 在所属 EstateActor 内串行管理地块归属索引与庄园状态（全程无锁），
+// 并支持接入 MongoDB gsgen 增量持久化实现重启自动恢复。
 type HousingService struct {
 	plots        map[string]Plot
 	plotToEstate map[string]string

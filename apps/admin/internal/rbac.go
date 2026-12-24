@@ -7,25 +7,25 @@ import (
 	"time"
 )
 
-// Atomic RBAC permission codes (resource:action).
+// 原子级 RBAC 权限码（采用 resource:action 命名规范，所有接口按需校验）。
 const (
-	PermPlayerRead          = "player:read"
-	PermPlayerModerate      = "player:moderate"
-	PermPlayerAssetGrant    = "player:asset_grant"
-	PermPlayerDelete        = "player:delete"
-	PermMailSendDirect      = "mail:send_direct"
-	PermMailSendBroadcast   = "mail:send_broadcast"
-	PermOpsClusterRead      = "ops:cluster_read"
-	PermOpsMaintenance      = "ops:maintenance"
-	PermOpsRuntimeConfig    = "ops:runtime_config"
-	PermAuditRead           = "audit:read"
-	PermAdminUserManage     = "admin:user_manage"
-	PermAdminRoleManage     = "admin:role_manage"
-	PermAdminApprovalReview = "admin:approval_review"
-	PermAdminAPIKeyManage   = "admin:apikey_manage"
+	PermPlayerRead          = "player:read"           // 查询玩家账号与角色信息
+	PermPlayerModerate      = "player:moderate"       // 封禁、解封与踢玩家下线
+	PermPlayerAssetGrant    = "player:asset_grant"    // 发放/回收道具及调整金币
+	PermPlayerDelete        = "player:delete"         // 角色软注销（高危，强制双人审批）
+	PermMailSendDirect      = "mail:send_direct"      // 发送定向邮件及删除单封邮件
+	PermMailSendBroadcast   = "mail:send_broadcast"   // 全服广播邮件（高危，强制双人审批）
+	PermOpsClusterRead      = "ops:cluster_read"      // 查看集群拓扑、Gate 端点与监控指标
+	PermOpsMaintenance      = "ops:maintenance"       // 区服维护开关、全服公告与维护清场
+	PermOpsRuntimeConfig    = "ops:runtime_config"    // 运行时参数免重启热调控
+	PermAuditRead           = "audit:read"            // 查询实名操作审计日志
+	PermAdminUserManage     = "admin:user_manage"     // 管理后台实名员工账号
+	PermAdminRoleManage     = "admin:role_manage"     // 管理 RBAC 角色与权限矩阵
+	PermAdminApprovalReview = "admin:approval_review" // 审批中心高危工单复核（Checker）
+	PermAdminAPIKeyManage   = "admin:apikey_manage"   // 签发与吊销机器 Scoped API Key
 )
 
-// Built-in role identifiers.
+// 内置系统角色标识（服务启动时幂等写入，system=true 不可删除）。
 const (
 	RoleSuperAdmin  = "super_admin"
 	RoleViewer      = "viewer"
@@ -35,7 +35,7 @@ const (
 	RoleApprover    = "approver"
 )
 
-// PermissionMeta describes an atomic permission for UI rendering and validation.
+// PermissionMeta 描述原子权限的分组与中文展示名，供前端权限矩阵渲染与后端校验使用。
 type PermissionMeta struct {
 	Code  string `json:"code"`
 	Group string `json:"group"`
@@ -85,7 +85,7 @@ func ValidPermission(code string) bool {
 	return false
 }
 
-// SanitizePermissions deduplicates and validates a slice of permission codes.
+// SanitizePermissions 对权限码列表做去重、去空白与白名单合法性校验。
 func SanitizePermissions(in []string) ([]string, bool) {
 	seen := make(map[string]struct{}, len(in))
 	out := make([]string, 0, len(in))
@@ -106,7 +106,7 @@ func SanitizePermissions(in []string) ([]string, bool) {
 	return out, true
 }
 
-// AdminRole defines a named set of atomic RBAC permissions stored in MongoDB.
+// AdminRole 表示持久化在 MongoDB 中的 RBAC 角色及其原子权限集合。
 type AdminRole struct {
 	Name        string    `bson:"_id" json:"name"`
 	Description string    `bson:"description" json:"description"`
@@ -116,7 +116,7 @@ type AdminRole struct {
 	UpdatedAt   time.Time `bson:"updatedAt" json:"updatedAt"`
 }
 
-// BuiltInRoles returns the six default system roles seeded idempotently on startup.
+// BuiltInRoles 返回 6 个开箱即用的系统内置角色，在冷启动时幂等写入 admin_roles 集合。
 func BuiltInRoles(now time.Time) []AdminRole {
 	return []AdminRole{
 		{
@@ -173,8 +173,9 @@ func BuiltInRoles(now time.Time) []AdminRole {
 	}
 }
 
-// AdminUser represents a real-name administrative employee account stored in MongoDB.
-// Secret fields (PasswordHash, TOTPSecret) are tagged json:"-" so they never serialize to API responses.
+// AdminUser 表示后台实名员工账号（存入 MongoDB admin_users）。
+// 密码哈希与 TOTP 密钥均标记 json:"-"，确保任何 API 响应都不会泄露敏感凭据；
+// PermVersion 在修改角色、禁用、改密或重置 MFA 时递增，用于秒级失效该账号所有在线会话。
 type AdminUser struct {
 	ID                 string     `bson:"_id" json:"id"`
 	Username           string     `bson:"username" json:"username"`
@@ -193,7 +194,7 @@ type AdminUser struct {
 	UpdatedAt          time.Time  `bson:"updatedAt" json:"updatedAt"`
 }
 
-// AdminAPIKey represents a scoped machine-to-machine API key (only SHA-256 hash is stored).
+// AdminAPIKey 表示面向自动化脚本/CI 的受限机器密钥（数据库仅存 SHA-256 哈希，明文只在签发时返回一次）。
 type AdminAPIKey struct {
 	ID             string     `bson:"_id" json:"id"`
 	Name           string     `bson:"name" json:"name"`
@@ -209,19 +210,19 @@ type AdminAPIKey struct {
 	CreatedAt      time.Time  `bson:"createdAt" json:"createdAt"`
 }
 
-// ApprovalStatus tracks the Maker-Checker lifecycle of a high-risk operation ticket.
+// ApprovalStatus 标识高危操作 Maker-Checker 审批工单的生命周期状态。
 type ApprovalStatus string
 
 const (
-	ApprovalPending   ApprovalStatus = "pending"
-	ApprovalApproved  ApprovalStatus = "approved"
-	ApprovalRejected  ApprovalStatus = "rejected"
-	ApprovalCancelled ApprovalStatus = "cancelled"
-	ApprovalExecuted  ApprovalStatus = "executed"
-	ApprovalFailed    ApprovalStatus = "failed"
+	ApprovalPending   ApprovalStatus = "pending"   // 待复核
+	ApprovalApproved  ApprovalStatus = "approved"  // 已抢占审批权，执行中
+	ApprovalRejected  ApprovalStatus = "rejected"  // 复核拒绝
+	ApprovalCancelled ApprovalStatus = "cancelled" // 提单人主动撤销
+	ApprovalExecuted  ApprovalStatus = "executed"  // 已批准且执行成功
+	ApprovalFailed    ApprovalStatus = "failed"    // 已批准但下游执行失败
 )
 
-// ApprovalTicket persists a pending or resolved high-risk operation awaiting second-person approval.
+// ApprovalTicket 持久化高危操作的参数快照、申请理由、双人审批记录与执行结果。
 type ApprovalTicket struct {
 	ID            string          `bson:"_id" json:"id"`
 	Action        string          `bson:"action" json:"action"`
@@ -245,7 +246,7 @@ type ApprovalTicket struct {
 	ExecutedAt    *time.Time      `bson:"executedAt,omitempty" json:"executedAt,omitempty"`
 }
 
-// AdminSession is the stateful human session persisted in Redis.
+// AdminSession 为存入 Redis 的人类管理员有状态会话，支持滑动续期与按账号批量吊销。
 type AdminSession struct {
 	ID           string    `json:"id"`
 	UserID       string    `json:"userId"`
@@ -259,7 +260,7 @@ type AdminSession struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 }
 
-// Principal is the authenticated human operator or service API key attached to each request.
+// Principal 表示当前请求通过鉴权后的调用主体（人类员工或机器 API Key），绑定在请求 Context 中。
 type Principal struct {
 	OperatorType       string              `json:"operatorType"` // "human" | "service"
 	ID                 string              `json:"id"`
@@ -285,8 +286,8 @@ func (p *Principal) HasPerm(perm string) bool {
 	return ok
 }
 
-// CanAccessServer verifies whether the principal is allowed to operate on serverID.
-// Empty AllowedServers or "*" grants global access across all game servers.
+// CanAccessServer 校验调用主体是否有权操作指定区服。
+// AllowedServers 为空或包含 "*" 表示拥有全服操作权限，否则必须精确命中目标区服。
 func (p *Principal) CanAccessServer(serverID string) bool {
 	if p == nil {
 		return false
@@ -302,7 +303,7 @@ func (p *Principal) CanAccessServer(serverID string) bool {
 	return false
 }
 
-// ResolvePermissions unions all permissions granted by roleNames using roleMap.
+// ResolvePermissions 根据用户绑定的多个角色实时合并并排序去重后的原子权限集合。
 func ResolvePermissions(roleNames []string, roleMap map[string]AdminRole) (map[string]struct{}, []string) {
 	set := make(map[string]struct{})
 	for _, rn := range roleNames {

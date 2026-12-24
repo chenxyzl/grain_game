@@ -23,8 +23,8 @@ type ObservedPlayer struct {
 	Dead bool
 }
 
-// NPCAgent implements obstacle-aware patrol, aggro/threat tracking, cross-region chase,
-// leashing/disengage, offline-target cleanup, death, and timed respawn.
+// NPCAgent 实现野外怪物/NPC 的有限状态机（巡逻/追击/脱战回位/死亡刷新）：
+// 支持静态避障寻路、仇恨表追踪、跨 Region 追击、超距脱战满血回位、掉线目标清理与定时重生。
 type NPCAgent struct {
 	ID              world.ID
 	SpawnPos        world.Point

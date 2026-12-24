@@ -26,13 +26,16 @@ import (
 )
 
 const (
-	defaultPlayerSaveBase   = 5 * time.Second
-	defaultPlayerSaveJitter = 3 * time.Second
-	defaultPlayerIdleTTL    = 5 * time.Minute
+	defaultPlayerSaveBase   = 5 * time.Second // 定时增量存盘基础间隔
+	defaultPlayerSaveJitter = 3 * time.Second // 存盘间隔随机抖动上限，避免大并发玩家同时刷盘打爆 MongoDB
+	defaultPlayerIdleTTL    = 5 * time.Minute // 离线空闲超时，超过后主动 Poison 停止并触发 SaveAll 释放内存
 )
 
 var _ iface.IPlayer = (*Player)(nil)
 
+// Player 是单角色独占的业务根实体（PlayerActor），采用 BaseEntity + 9 个无锁 IPlayerModule 插件化架构：
+// 所有模块直连 gsgen *model.Character 自动标脏，Tick 末尾节流增量落盘（SaveDirty），
+// 高价值资产立即落盘，下线/PreStop 触发全量兜底（SaveAll）。
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
 	cancelTick   context.CancelFunc
@@ -85,8 +88,7 @@ func (p *Player) now() time.Time {
 	return time.Now()
 }
 
-// TouchActive records real business activity so internal self-ticks do not keep
-// offline PlayerActors alive forever.
+// TouchActive 仅在收到真实玩家业务消息时刷新活跃时间，避免 1s 内部 Tick 阻止离线 PlayerActor 空闲回收。
 func (p *Player) TouchActive() {
 	p.lastActiveAt = p.now()
 }

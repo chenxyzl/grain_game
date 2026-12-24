@@ -82,7 +82,7 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	return o
 }
 
-// ServerEntry advertises public server metadata without exposing raw Gate IPs, ports, or URLs.
+// ServerEntry 对外暴露的区服元数据（严格隐藏 Gate 真实 IP、端口与连接地址，防止未登录探测）。
 type ServerEntry struct {
 	ServerID   string   `json:"serverId"`
 	Status     string   `json:"status"`
@@ -90,7 +90,7 @@ type ServerEntry struct {
 	Transports []string `json:"transports,omitempty"`
 }
 
-// IssueTicketResult returns a short-lived one-time admission ticket bound to a single assigned Gate endpoint.
+// IssueTicketResult 为 Auth 签发的短期一次性入服票据，绑定单一目标 Gate 端点与传输协议。
 type IssueTicketResult struct {
 	Ticket    string    `json:"ticket"`
 	ServerID  string    `json:"serverId"`
@@ -99,7 +99,7 @@ type IssueTicketResult struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-// ConsumedTicket is returned to Gate when a ticket is atomically validated and consumed.
+// ConsumedTicket 为 Gate 原子核销票据后拿到的已认证会话身份（含单调递增 ConnGen 防旧连接回写）。
 type ConsumedTicket struct {
 	AccountID identity.AccountID `json:"accountId"`
 	SessionID identity.SessionID `json:"sessionId"`
@@ -131,7 +131,7 @@ type RateLimitError struct {
 func (e RateLimitError) Error() string { return ErrRateLimited.Error() }
 func (e RateLimitError) Unwrap() error { return ErrRateLimited }
 
-// Service implements Auth account lifecycle, login, ban, session revocation, and ticket issuance/consumption.
+// Service 实现账号注册、登录限流、封禁、会话撤销以及一次性入服票据的签发与核销。
 type Service struct {
 	store        Store
 	limiter      RateLimiter

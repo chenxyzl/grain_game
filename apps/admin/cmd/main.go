@@ -54,7 +54,7 @@ func main() {
 		defer sessions.Close()
 		defer limiter.Close()
 
-		// Break-glass privileged host CLI path: reset super_admin credentials without HTTP backdoor.
+		// 宿主机特权 CLI 应急恢复通道（Break-Glass）：重置超管密码并写入 cli 审计日志后直接退出，不开放 HTTP 后门。
 		if strings.TrimSpace(resetSuperAdmin) != "" {
 			newPass := os.Getenv("GRAIN_ADMIN_RESET_PASSWORD")
 			if newPass == "" {
@@ -79,7 +79,7 @@ func main() {
 			return
 		}
 
-		// Idempotent cold-start bootstrap (only creates initial super_admin when admin_users is empty).
+		// 幂等冷启动引导：补齐内置 RBAC 角色，仅当 admin_users 集合为空时创建首个 super_admin（绝不覆盖已有密码）。
 		bootCtx, bootCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := internal.BootstrapAdminStore(bootCtx, store, adminCfg.BootstrapUsername, adminCfg.BootstrapPassword, logger); err != nil {
 			bootCancel()

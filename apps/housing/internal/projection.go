@@ -7,7 +7,8 @@ import (
 	"grain_game/apps/shared/world"
 )
 
-// RegionProjection holds a Region's local collision & AOI view of committed estate structures (lock-free inside RegionActor).
+// RegionProjection 持有单个 Region 本地已提交庄园建筑的碰撞与 AOI 投影（由所属 RegionActor 独占无锁）：
+// 支持跨区建造前的两阶段占地预留（Reserve/Release），以及按单调版本号幂等应用布局投影（防旧版本覆盖）。
 type RegionProjection struct {
 	coord        world.Point
 	unavailable  bool

@@ -54,7 +54,8 @@ func NewTLSHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-// Handler returns the HTTP router for Auth endpoints.
+// Handler 注册 Auth 全部公开、内部（Gate 核销票据）与管理（Admin 封禁/维护开关）HTTP 路由，
+// 并挂载 rejectSensitiveQuery 中间件拦截通过 URL Query 误传密码或凭据的请求。
 func (h *HTTPServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.handleHealth)
@@ -75,6 +76,7 @@ func (h *HTTPServer) Handler() http.Handler {
 	return h.rejectSensitiveQuery(mux)
 }
 
+// rejectSensitiveQuery 拒绝在 URL Query 中携带密码/令牌/票据等敏感字段的请求，防止凭据落入代理或访问日志。
 func (h *HTTPServer) rejectSensitiveQuery(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {

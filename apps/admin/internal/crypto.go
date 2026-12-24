@@ -41,8 +41,7 @@ func DefaultArgon2Params() Argon2Params {
 	}
 }
 
-// ValidatePassword enforces minimum administrative password complexity:
-// at least 10 characters and at least 3 character classes (upper, lower, digit, symbol).
+// ValidatePassword 校验管理员密码强度：长度 10~128 位，且至少包含大写、小写、数字、符号中的 3 类。
 func ValidatePassword(password string) error {
 	if len(password) < 10 {
 		return errors.New("password must be at least 10 characters")
@@ -75,7 +74,7 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-// HashPassword hashes plaintext with a random salt using Argon2id and encodes it in PHC format.
+// HashPassword 使用随机盐与 Argon2id 计算密码哈希，并编码为标准 PHC 字符串。
 func HashPassword(password string, p Argon2Params) (string, error) {
 	if p.Memory == 0 || p.Time == 0 || p.Threads == 0 || p.KeyLen == 0 || p.SaltLen == 0 {
 		p = DefaultArgon2Params()
@@ -95,7 +94,7 @@ func HashPassword(password string, p Argon2Params) (string, error) {
 	), nil
 }
 
-// VerifyPassword compares plaintext against a PHC-encoded Argon2id hash in constant time.
+// VerifyPassword 使用恒定时间比对校验明文密码与 PHC 编码的 Argon2id 哈希是否一致。
 func VerifyPassword(password, encoded string) (bool, error) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
@@ -140,7 +139,7 @@ func NewEntityID(prefix string) (string, error) {
 	return prefix + raw, nil
 }
 
-// GenerateAPIKey creates a new scoped API key (raw plaintext shown once, prefix for display, SHA-256 hash for storage).
+// GenerateAPIKey 生成受限机器 API Key：返回仅展示一次的明文（gak_ 前缀）、列表展示前缀与落库用 SHA-256 哈希。
 func GenerateAPIKey() (rawKey, prefix, hash string, err error) {
 	tok, err := RandomHex(24)
 	if err != nil {
@@ -166,8 +165,7 @@ func EqualConstantTime(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
-// SignSessionID binds a session ID with an HMAC-SHA256 tag using sessionSecret so forged cookies
-// are rejected before hitting Redis.
+// SignSessionID 使用 sessionSecret 对会话 ID 附加 HMAC-SHA256 签名，拦截伪造 Cookie 避免穿透访问 Redis。
 func SignSessionID(secret, sid string) string {
 	if secret == "" {
 		return sid
@@ -178,7 +176,7 @@ func SignSessionID(secret, sid string) string {
 	return sid + "." + sig
 }
 
-// VerifySessionID validates an HMAC-signed session cookie and extracts the raw session ID.
+// VerifySessionID 校验带签名的会话 Cookie 并提取原始会话 ID。
 func VerifySessionID(secret, cookieVal string) (string, bool) {
 	cookieVal = strings.TrimSpace(cookieVal)
 	if cookieVal == "" {
@@ -200,11 +198,11 @@ func VerifySessionID(secret, cookieVal string) (string, bool) {
 	return sid, true
 }
 
-// --- RFC 6238 TOTP (Google Authenticator / Feishu / 1Password compatible) ---
+// --- RFC 6238 TOTP 动态口令实现（兼容 Google Authenticator / 飞书 / 1Password，零第三方依赖） ---
 
 var totpEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// GenerateTOTPSecret generates a 160-bit Base32 secret suitable for RFC 6238 TOTP.
+// GenerateTOTPSecret 生成 160 位 Base32 编码的 TOTP 密钥。
 func GenerateTOTPSecret() (string, error) {
 	buf := make([]byte, 20)
 	if _, err := rand.Read(buf); err != nil {
@@ -236,7 +234,7 @@ func GenerateTOTPCode(secret string, now time.Time) (string, error) {
 	return hotp(key, counter), nil
 }
 
-// VerifyTOTPCode checks a 6-digit user-provided code against ±1 30s time steps in constant time.
+// VerifyTOTPCode 校验 6 位动态验证码，允许前后 ±1 个 30 秒时间窗以容忍客户端时钟轻微漂移。
 func VerifyTOTPCode(secret, code string, now time.Time) bool {
 	code = strings.TrimSpace(code)
 	if len(code) != 6 {
@@ -274,14 +272,13 @@ func hotp(key []byte, counter uint64) string {
 	return fmt.Sprintf("%06d", truncated%1000000)
 }
 
-// IdentityProvider abstracts human credential verification so enterprise OIDC/SAML SSO
-// providers can be plugged in alongside local Argon2id + TOTP accounts without changing RBAC/sessions.
+// IdentityProvider 抽象人类管理员的认证源，后续接入企业 OIDC/SAML SSO 时无需改动 RBAC 与会话系统。
 type IdentityProvider interface {
 	Name() string
 	Authenticate(ctx context.Context, username, password, totpCode string, now time.Time) (*AdminUser, error)
 }
 
-// LocalIdentityProvider authenticates real-name admin accounts stored in AdminStore.
+// LocalIdentityProvider 基于本地 MongoDB 管理员表完成 Argon2id 密码与 TOTP 动态口令校验。
 type LocalIdentityProvider struct {
 	store AdminStore
 }

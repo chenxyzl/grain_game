@@ -9,7 +9,8 @@ type PendingInput struct {
 	Dy  int32
 }
 
-// MovePredictor maintains client-side prediction and authoritative server reconciliation.
+// MovePredictor 实现客户端移动本地预测与服务端权威位置校正（Reconcile）：
+// 保留未确认输入序号序列，收到服务端 ack_seq 后丢弃已确认输入并重放未确认输入；若被阻挡或限入则立即吸附至权威坐标。
 type MovePredictor struct {
 	NextSeq   uint64
 	AuthPos   Point

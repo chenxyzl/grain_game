@@ -11,11 +11,13 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
+// areaView 维护单条客户端连接的上一帧视野快照，通过 diff 计算增量 Entered/Updated/Left 推送包。
 type areaView struct {
 	seq  uint64
 	prev map[world.ID]*ret.Move_Nearby
 }
 
+// diff 对比当前周围实体与上一帧快照，生成带单调序号的 AreaDelta；无任何变化时返回 nil 避免空推。
 func (v *areaView) diff(rows []*ret.Move_Nearby) *ret.AreaDelta {
 	d := &ret.AreaDelta{Initial: v.prev == nil}
 	next := make(map[world.ID]*ret.Move_Nearby, len(rows))
@@ -68,6 +70,7 @@ func (s *socket) send(r *ret.ReplyPack) error {
 	return err
 }
 
+// watch 以 10Hz（100ms）周期采样本地 areaCache 中的近邻实体，并通过 AreaDelta 增量下发至客户端。
 func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 	var view areaView
 	tick := time.NewTicker(100 * time.Millisecond)

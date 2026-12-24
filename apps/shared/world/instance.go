@@ -15,7 +15,7 @@ var (
 	ErrInstanceFull     = errors.New("scene instance full")
 )
 
-// RegionAddress uniquely identifies a Region across World, Scene instance, and grid coordinates.
+// RegionAddress 用 "world:scene:x:y" 四元组唯一标识跨世界与跨副本实例的 Region，实现同坐标多副本彻底隔离。
 type RegionAddress struct {
 	WorldID string
 	SceneID string
@@ -53,8 +53,7 @@ type MapTemplate struct {
 	Statics    *StaticMap
 }
 
-// SceneInstance is a running isolated spatial instance of a MapTemplate.
-// Lock-free: owned by a single Actor (e.g. MatchActor or World CombatActor).
+// SceneInstance 表示某个 MapTemplate 的运行中隔离空间实例（由单一 Actor 独占无锁），回收时确保 0 残留订阅与实体。
 type SceneInstance struct {
 	WorldID string
 	MapID   string

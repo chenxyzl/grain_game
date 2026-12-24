@@ -10,6 +10,7 @@ type occupancy struct {
 func (s *Scene) change(cell point, delta int) {
 	adjust(s.cells, cell, delta, s.capAt(point{X: cell.X * 3200, Y: cell.Y * 3200}))
 }
+// place 更新实体在格子与重叠密度盘中的人数计数（NPC 不占用玩家限入名额）并刷新空间网格位置。
 func (s *Scene) place(p *avatar, to point) {
 	if !p.ID.NPC {
 		if p.Epoch != 0 {
@@ -33,6 +34,7 @@ func (s *Scene) place(p *avatar, to point) {
 	}
 	s.grid.Place(&p.Entity, to)
 }
+// spawn 在原点及周围 8 个邻接格内按 1 米步长搜寻首个未封锁且无碰撞的出生空位（玩家出生安全兜底）。
 func (s *Scene) spawn(id world.ID) *avatar {
 	// Spread overflow to the eight adjacent cells.
 	for _, offset := range []point{{}, {X: 3200}, {Y: 3200}, {X: 3200, Y: 3200}, {X: -3200}, {Y: -3200}, {X: -3200, Y: -3200}, {X: 3200, Y: -3200}, {X: -3200, Y: 3200}} {

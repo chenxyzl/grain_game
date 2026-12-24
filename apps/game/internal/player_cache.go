@@ -17,9 +17,9 @@ const (
 	SaveDirty = iface.SaveDirty
 )
 
-// CharacterCache provides the single-writer in-memory persistence handle owned exclusively
-// by one PlayerActor (lock-free). All IPlayerModule implementations mutate Character directly
-// and flow through Save(ctx, mode) without intermediate runtime diff/copy layers.
+// CharacterCache 是单一 PlayerActor 独占的无锁持久化句柄：
+// 所有 IPlayerModule 直接读写 *model.Character（由 gsgen 自动追踪嵌套脏字段），
+// 统一经 Save(ctx, SaveDirty/SaveAll) 落库，彻底消除中间态拷贝与手动 diff。
 type CharacterCache struct {
 	owner  identity.AccountID
 	charID identity.CharacterID

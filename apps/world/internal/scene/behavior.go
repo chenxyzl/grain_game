@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// Avatar and NPC share movement behavior but have separate Grain kinds.
-// The actor name determines identity, never the client payload.
-// Formal character avatars use the "c:<characterId>" actor name to isolate
-// runtime actors from legacy guest numeric UIDs.
+// behavior 是玩家 Avatar 与巡逻 NPC 共用的移动/同步行为 Actor（挂载在不同 Grain Kind 下）：
+// 实体身份始终由 Actor 名称权威决定（正式角色为 "c:<characterId>"，与历史游客数字 UID 隔离），绝不信任客户端载荷。
 type behavior struct {
 	grain.BaseActor
 	npc        bool

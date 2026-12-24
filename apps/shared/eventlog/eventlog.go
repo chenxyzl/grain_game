@@ -44,7 +44,7 @@ type Options struct {
 	Mirror     *slog.Logger // Optional mirror for Audit entries into runtime operational logs.
 }
 
-// AuditEvent records a real-name administrative operation with optional Maker-Checker approval linkage.
+// AuditEvent 记录后台实名操作审计事件（写入独立轮转 audit.log，支持关联 Maker-Checker 双人审批单号与复核人）。
 type AuditEvent struct {
 	ID           int64     `json:"id"`
 	Time         time.Time `json:"time"`
@@ -66,7 +66,7 @@ type AuditEvent struct {
 	RequestID    string    `json:"requestId,omitempty"`
 }
 
-// AuditFilter controls filtering when querying recent audit entries from audit.log.
+// AuditFilter 控制尾读 audit.log 时的多维过滤条件（域、操作人、动作、目标、条数上限）。
 type AuditFilter struct {
 	Role     string
 	Operator string

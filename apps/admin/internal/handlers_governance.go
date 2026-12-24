@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// --- Authentication & Personal Security Center ---
+// --- 实名认证与个人安全中心 ---
 
+// handleAuthLogin 执行双维度限流（IP 20次/分 + 用户名 8次/分）、密码与 TOTP 校验，并签发 Redis 会话与 CSRF Token。
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
@@ -126,6 +127,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleAuthChangePassword 校验旧密码与新密码强度，更新哈希并清除首登改密标记，同时吊销所有旧会话并轮换当前会话。
 func (s *Server) handleAuthChangePassword(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	if p.OperatorType != "human" {
@@ -296,8 +298,9 @@ func (s *Server) handleAuthMFADisable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"totpEnabled": false})
 }
 
-// --- Admin Users Management (admin:user_manage) ---
+// --- 管理员实名账号管理（需 admin:user_manage 权限） ---
 
+// handleAdminListUsers 返回全部管理员列表（密码哈希与 TOTP 密钥已通过 json:"-" 脱敏）。
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.opts.Store.ListUsers(r.Context())
 	if err != nil {
@@ -385,6 +388,8 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, u)
 }
 
+// handleAdminUpdateUser 更新管理员显示名、角色、区服范围或启停状态；
+// 禁止禁用自身或移除最后一个启用的 super_admin，变更权限/禁用时立即递增 PermVersion 并踢下线。
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -773,8 +778,9 @@ func (s *Server) handleAdminRevokeAPIKey(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true, "id": id})
 }
 
-// --- Maker-Checker High-Risk Approvals ---
+// --- 高危操作 Maker-Checker 双人审批中心 ---
 
+// submitApproval 将高危操作参数快照落库为 pending 审批单并返回 202 Accepted，等待另一名复核员审批后再执行。
 func (s *Server) submitApproval(w http.ResponseWriter, r *http.Request, domain, action, target, serverID, summary, reason string, payload any) {
 	p := principalFrom(r)
 	raw, err := json.Marshal(payload)
@@ -843,6 +849,8 @@ func (s *Server) handleAdminListApprovals(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"tickets": tickets})
 }
 
+// handleAdminApproveTicket 由另一名拥有 admin:approval_review 权限的复核员批准工单：
+// 先通过 MongoDB 原子条件更新抢占执行权（硬防自审与并发重放），再调用下游集群执行并固化双人实名审计记录。
 func (s *Server) handleAdminApproveTicket(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	id := strings.TrimSpace(r.PathValue("id"))

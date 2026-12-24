@@ -37,9 +37,8 @@ type seasonRecord struct {
 	finalTop    []SeasonRankEntry
 }
 
-// SeasonRankService extends the check-in leaderboard to multi-season rankings with
-// idempotent score reporting, clean season rollover, and once-only reward claims.
-// Owned serially by the singleton SeasonRankActor (lock-free).
+// SeasonRankService 实现多赛季排行榜（幂等分数上报、赛季冻结切换与一次性排名领奖）。
+// 生产环境由单例 SeasonRankActor 串行独占，完全无锁。
 type SeasonRankService struct {
 	activeSeason uint32
 	seasons      map[uint32]*seasonRecord

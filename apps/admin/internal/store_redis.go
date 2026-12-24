@@ -26,7 +26,7 @@ end
 return {current, ttl}
 `)
 
-// RedisSessionStore manages stateful admin sessions in Redis with O(k) per-user revocation.
+// RedisSessionStore 基于 Redis 存储管理员有状态会话，并维护用户活跃会话集合以实现 O(k) 实时踢下线。
 type RedisSessionStore struct {
 	pool   *redis.Pool
 	prefix string
@@ -108,6 +108,7 @@ func (s *RedisSessionStore) DeleteSession(_ context.Context, sid, userID string)
 	return nil
 }
 
+// RevokeUserSessions 一次性删除指定管理员名下的所有活跃会话（禁用、改密、变更角色时调用）。
 func (s *RedisSessionStore) RevokeUserSessions(_ context.Context, userID string) error {
 	conn := s.pool.Get()
 	defer conn.Close()
@@ -132,7 +133,7 @@ func (s *RedisSessionStore) Close() error {
 	return s.pool.Close()
 }
 
-// RedisRateLimiter implements fixed-window rate limiting backed by Redis.
+// RedisRateLimiter 使用 Redis Lua 原子脚本实现固定窗口登录防爆破限流。
 type RedisRateLimiter struct {
 	pool   *redis.Pool
 	prefix string
@@ -160,8 +161,8 @@ func (r *RedisRateLimiter) Close() error {
 	return nil
 }
 
-// OpenStores connects to MongoDB and Redis using layered private configuration.
-// Production Admin requires both MongoDB (users/roles/apiKeys/approvals) and Redis (sessions/rate-limiting).
+// OpenStores 从分层私有配置连接 MongoDB 与 Redis 并执行连通性校验。
+// 生产 Admin 后台强依赖 MongoDB（治理数据）与 Redis（会话/限流），缺配置或连不通时显式报错，不回退内存 Mock。
 func OpenStores() (*MongoAdminStore, *RedisSessionStore, *RedisRateLimiter, error) {
 	uri, user, password := config.Mongo()
 	addr, ru, rp := config.Redis()
