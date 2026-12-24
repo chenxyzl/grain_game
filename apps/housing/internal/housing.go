@@ -1,10 +1,8 @@
-// Package housing 实现开放世界地块（Plot）、庄园（Estate）、建筑/家具摆放、蓝图快照
-// 以及跨 Region 占地两阶段预留与版本化投影。
+// Package housing 实现开放世界庄园（Plot/Estate）归属、离线访问/编辑 ACL、建筑家具放置与蓝图应用。
 package housing
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -14,39 +12,27 @@ import (
 	"github.com/chenxyzl/gsgen/gsmodel"
 	model "grain_game/apps/housing/internal/housing_model"
 	"grain_game/apps/shared/identity"
-	"grain_game/apps/shared/world"
 )
 
 var (
 	ErrPlotNotFound       = errors.New("plot not found")
 	ErrPlotAlreadyClaimed = errors.New("plot already claimed")
 	ErrEstateNotFound     = errors.New("estate not found")
-	ErrNoEditPermission   = errors.New("character lacks edit permission on estate")
-	ErrNoVisitPermission  = errors.New("character lacks visit permission on estate")
-	ErrOutOfPlotBounds    = errors.New("structure exceeds plot boundaries")
-	ErrStructureOverlap   = errors.New("structure overlaps an existing placement")
+	ErrNoVisitPermission  = errors.New("no visit permission")
+	ErrNoEditPermission   = errors.New("no edit permission")
+	ErrOutOfPlotBounds    = errors.New("placement out of plot bounds")
+	ErrStructureOverlap   = errors.New("structure overlaps existing placement")
 	ErrStructureNotFound  = errors.New("structure not found")
-	ErrReservationFailed  = errors.New("cross-region footprint reservation failed")
 )
 
 type AccessLevel uint8
 
 const (
-	AccessNone AccessLevel = iota
-	AccessVisit
-	AccessEdit
+	AccessNone  AccessLevel = 0
+	AccessVisit AccessLevel = 1
+	AccessEdit  AccessLevel = 2
 )
 
-// Plot defines a claimable land parcel in world coordinates (may span multiple Regions).
-type Plot struct {
-	PlotID     string
-	WorldID    string
-	SceneID    string
-	MinX, MinY int32
-	MaxX, MaxY int32
-}
-
-// StructureKind differentiates buildings from interior/exterior furniture.
 type StructureKind string
 
 const (
@@ -54,7 +40,18 @@ const (
 	KindFurniture StructureKind = "furniture"
 )
 
-// Placement is an authoritative building or furniture item placed inside an Estate.
+// Plot describes a claimable open-world land parcel in world coordinates (cm).
+type Plot struct {
+	PlotID  string `json:"plotId"`
+	WorldID string `json:"worldId"`
+	SceneID string `json:"sceneId"`
+	MinX    int32  `json:"minX"`
+	MinY    int32  `json:"minY"`
+	MaxX    int32  `json:"maxX"`
+	MaxY    int32  `json:"maxY"`
+}
+
+// Placement is a placed building or furniture footprint inside an estate.
 type Placement struct {
 	ID         string        `json:"id"`
 	Kind       StructureKind `json:"kind"`
@@ -66,18 +63,17 @@ type Placement struct {
 	RotDeg     int32         `json:"rotDeg"`
 }
 
-// Blueprint is a reusable layout relative to plot origin (MinX, MinY).
+// Blueprint stores placements relative to plot origin (MinX, MinY) for portable export/apply.
 type Blueprint struct {
 	Name  string      `json:"name"`
 	Items []Placement `json:"items"`
 }
 
-// Estate is the authoritative record for a claimed plot, existing independently of owner online status.
+// Estate is an immutable read-only snapshot view projected from *model.EstateDoc.
 type Estate struct {
 	EstateID    string                               `json:"estateId"`
 	Plot        Plot                                 `json:"plot"`
 	Owner       identity.CharacterID                 `json:"owner"`
-	OwnerOnline bool                                 `json:"-"`
 	PublicVisit bool                                 `json:"publicVisit"`
 	ACL         map[identity.CharacterID]AccessLevel `json:"acl"`
 	Version     uint64                               `json:"version"`
@@ -85,14 +81,13 @@ type Estate struct {
 	UpdatedAt   time.Time                            `json:"updatedAt"`
 }
 
-// HousingService 在所属 EstateActor 内串行管理地块归属索引与庄园状态（全程无锁），
-// 并支持接入 MongoDB gsgen 增量持久化实现重启自动恢复。
+// HousingService 在所属 EstateActor 内串行管理地块与庄园状态（全程无锁）：
+// 遵循 PlayerActor 单一内存模型模式，直接以 gsgen *model.EstateDoc 作为唯一权威内存源，
+// 变更自动标脏并经 MongoDB 增量落盘，对外仅返回不可变快照视图。
 type HousingService struct {
 	plots        map[string]Plot
 	plotToEstate map[string]string
-	estates      map[string]*Estate
 	docs         map[string]*model.EstateDoc
-	ownerIndex   map[identity.CharacterID][]string
 	store        EstateStore
 	seq          uint64
 	now          func() time.Time
@@ -105,9 +100,7 @@ func NewHousingService(now func() time.Time) *HousingService {
 	return &HousingService{
 		plots:        make(map[string]Plot),
 		plotToEstate: make(map[string]string),
-		estates:      make(map[string]*Estate),
 		docs:         make(map[string]*model.EstateDoc),
-		ownerIndex:   make(map[identity.CharacterID][]string),
 		now:          now,
 	}
 }
@@ -124,7 +117,7 @@ func parseSeqSuffix(id, prefix string) uint64 {
 	return n
 }
 
-// AttachStore binds an EstateStore and hydrates all persisted estates into memory.
+// AttachStore binds an EstateStore and hydrates all persisted *model.EstateDoc into memory.
 func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) error {
 	h.store = store
 	if store == nil {
@@ -135,22 +128,31 @@ func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) err
 		return err
 	}
 	for _, doc := range loaded {
-		est := estateFromDoc(doc)
-		h.docs[est.EstateID] = doc
-		h.plots[est.Plot.PlotID] = est.Plot
-		h.plotToEstate[est.Plot.PlotID] = est.EstateID
-		h.estates[est.EstateID] = est
-		h.ownerIndex[est.Owner] = append(h.ownerIndex[est.Owner], est.EstateID)
-		if n := parseSeqSuffix(est.EstateID, "estate_"); n > h.seq {
+		id := doc.GetId()
+		h.docs[id] = doc
+		h.plots[doc.GetPlotId()] = Plot{
+			PlotID:  doc.GetPlotId(),
+			WorldID: doc.GetWorldId(),
+			SceneID: doc.GetSceneId(),
+			MinX:    doc.GetPlotMinX(),
+			MinY:    doc.GetPlotMinY(),
+			MaxX:    doc.GetPlotMaxX(),
+			MaxY:    doc.GetPlotMaxY(),
+		}
+		h.plotToEstate[doc.GetPlotId()] = id
+		if n := parseSeqSuffix(id, "estate_"); n > h.seq {
 			h.seq = n
 		}
-		for pid := range est.Placements {
-			if n := parseSeqSuffix(pid, "st_"); n > h.seq {
-				h.seq = n
-			}
-			if n := parseSeqSuffix(pid, "bp_"); n > h.seq {
-				h.seq = n
-			}
+		if pls := doc.GetPlacements(); pls != nil {
+			pls.Range(func(pid string, _ *model.PlacementDoc) bool {
+				if n := parseSeqSuffix(pid, "st_"); n > h.seq {
+					h.seq = n
+				}
+				if n := parseSeqSuffix(pid, "bp_"); n > h.seq {
+					h.seq = n
+				}
+				return true
+			})
 		}
 	}
 	return nil
@@ -185,7 +187,20 @@ func placementToDoc(p Placement) *model.PlacementDoc {
 	return d
 }
 
-func estateFromDoc(doc *model.EstateDoc) *Estate {
+func placementFromDoc(p *model.PlacementDoc) Placement {
+	return Placement{
+		ID:         p.GetId(),
+		Kind:       StructureKind(p.GetKind()),
+		TemplateID: p.GetTemplateId(),
+		MinX:       p.GetMinX(),
+		MinY:       p.GetMinY(),
+		MaxX:       p.GetMaxX(),
+		MaxY:       p.GetMaxY(),
+		RotDeg:     p.GetRotDeg(),
+	}
+}
+
+func estateSnapshot(doc *model.EstateDoc) *Estate {
 	est := &Estate{
 		EstateID: doc.GetId(),
 		Plot: Plot{
@@ -212,54 +227,13 @@ func estateFromDoc(doc *model.EstateDoc) *Estate {
 	}
 	if pls := doc.GetPlacements(); pls != nil {
 		pls.Range(func(id string, p *model.PlacementDoc) bool {
-			if p == nil {
-				return true
-			}
-			est.Placements[id] = Placement{
-				ID:         p.GetId(),
-				Kind:       StructureKind(p.GetKind()),
-				TemplateID: p.GetTemplateId(),
-				MinX:       p.GetMinX(),
-				MinY:       p.GetMinY(),
-				MaxX:       p.GetMaxX(),
-				MaxY:       p.GetMaxY(),
-				RotDeg:     p.GetRotDeg(),
+			if p != nil {
+				est.Placements[id] = placementFromDoc(p)
 			}
 			return true
 		})
 	}
 	return est
-}
-
-func (h *HousingService) ensureEstateDoc(est *Estate) (*model.EstateDoc, bool) {
-	if doc, ok := h.docs[est.EstateID]; ok {
-		return doc, false
-	}
-	doc := new(model.EstateDoc)
-	doc.SetId(est.EstateID)
-	doc.SetPlotId(est.Plot.PlotID)
-	doc.SetWorldId(est.Plot.WorldID)
-	doc.SetSceneId(est.Plot.SceneID)
-	doc.SetPlotMinX(est.Plot.MinX)
-	doc.SetPlotMinY(est.Plot.MinY)
-	doc.SetPlotMaxX(est.Plot.MaxX)
-	doc.SetPlotMaxY(est.Plot.MaxY)
-	doc.SetOwner(int64(est.Owner))
-	doc.SetPublicVisit(est.PublicVisit)
-	doc.SetVersion(est.Version)
-	doc.SetUpdatedAt(est.UpdatedAt.Unix())
-	acl := gsmodel.NewDMap[int64, uint8]()
-	for cid, lvl := range est.ACL {
-		acl.Set(int64(cid), uint8(lvl))
-	}
-	doc.SetAcl(acl)
-	pls := gsmodel.NewDMap[string, *model.PlacementDoc]()
-	for id, pl := range est.Placements {
-		pls.Set(id, placementToDoc(pl))
-	}
-	doc.SetPlacements(pls)
-	h.docs[est.EstateID] = doc
-	return doc, true
 }
 
 func (h *HousingService) persistEstate(doc *model.EstateDoc, isNew bool) {
@@ -293,111 +267,107 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 	}
 	h.seq++
 	estateID := fmt.Sprintf("estate_%d", h.seq)
-	est := &Estate{
-		EstateID:    estateID,
-		Plot:        plot,
-		Owner:       claimant,
-		OwnerOnline: true,
-		PublicVisit: true,
-		ACL:         make(map[identity.CharacterID]AccessLevel),
-		Version:     1,
-		Placements:  make(map[string]Placement),
-		UpdatedAt:   h.now(),
-	}
-	h.plotToEstate[plotID] = estateID
-	h.estates[estateID] = est
-	h.ownerIndex[claimant] = append(h.ownerIndex[claimant], estateID)
-	doc, isNew := h.ensureEstateDoc(est)
-	h.persistEstate(doc, isNew)
-	return cloneEstate(est), nil
-}
+	doc := new(model.EstateDoc)
+	doc.SetId(estateID)
+	doc.SetPlotId(plot.PlotID)
+	doc.SetWorldId(plot.WorldID)
+	doc.SetSceneId(plot.SceneID)
+	doc.SetPlotMinX(plot.MinX)
+	doc.SetPlotMinY(plot.MinY)
+	doc.SetPlotMaxX(plot.MaxX)
+	doc.SetPlotMaxY(plot.MaxY)
+	doc.SetOwner(int64(claimant))
+	doc.SetPublicVisit(true)
+	doc.SetAcl(gsmodel.NewDMap[int64, uint8]())
+	doc.SetVersion(1)
+	doc.SetPlacements(gsmodel.NewDMap[string, *model.PlacementDoc]())
+	doc.SetUpdatedAt(h.now().Unix())
 
-// SetOwnerOnline simulates the estate owner going offline/online without unloading the estate.
-func (h *HousingService) SetOwnerOnline(estateID string, online bool) {
-	if est, ok := h.estates[estateID]; ok {
-		est.OwnerOnline = online
-	}
+	h.plotToEstate[plotID] = estateID
+	h.docs[estateID] = doc
+	h.persistEstate(doc, true)
+	return estateSnapshot(doc), nil
 }
 
 func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.CharacterID, level AccessLevel) error {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
 	}
-	if est.Owner != actor {
+	if identity.CharacterID(doc.GetOwner()) != actor {
 		return ErrNoEditPermission
 	}
+	acl := doc.GetAcl()
+	if acl == nil {
+		acl = gsmodel.NewDMap[int64, uint8]()
+		doc.SetAcl(acl)
+	}
 	if level == AccessNone {
-		delete(est.ACL, grantee)
+		acl.Remove(int64(grantee))
 	} else {
-		est.ACL[grantee] = level
+		acl.Set(int64(grantee), uint8(level))
 	}
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		acl := doc.GetAcl()
-		if acl == nil {
-			acl = gsmodel.NewDMap[int64, uint8]()
-			doc.SetAcl(acl)
-		}
-		if level == AccessNone {
-			acl.Remove(int64(grantee))
-		} else {
-			acl.Set(int64(grantee), uint8(level))
-		}
-	}
-	h.persistEstate(doc, isNew)
+	h.persistEstate(doc, false)
 	return nil
 }
 
 func (h *HousingService) SetPublicVisit(estateID string, actor identity.CharacterID, public bool) error {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
 	}
-	if est.Owner != actor {
+	if identity.CharacterID(doc.GetOwner()) != actor {
 		return ErrNoEditPermission
 	}
-	est.PublicVisit = public
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		doc.SetPublicVisit(public)
-	}
-	h.persistEstate(doc, isNew)
+	doc.SetPublicVisit(public)
+	h.persistEstate(doc, false)
 	return nil
 }
 
-// VisitEstate works even when the estate owner is offline, enforcing visit permissions.
+func aclLevel(doc *model.EstateDoc, actor identity.CharacterID) AccessLevel {
+	if acl := doc.GetAcl(); acl != nil {
+		return AccessLevel(acl.Get(int64(actor)))
+	}
+	return AccessNone
+}
+
+// VisitEstate works independently of owner online status, enforcing visit permissions.
 func (h *HousingService) VisitEstate(estateID string, visitor identity.CharacterID) (*Estate, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return nil, ErrEstateNotFound
 	}
-	if est.Owner != visitor && !est.PublicVisit && est.ACL[visitor] < AccessVisit {
+	if identity.CharacterID(doc.GetOwner()) != visitor && !doc.GetPublicVisit() && aclLevel(doc, visitor) < AccessVisit {
 		return nil, ErrNoVisitPermission
 	}
-	return cloneEstate(est), nil
+	return estateSnapshot(doc), nil
 }
 
-func (h *HousingService) canEdit(est *Estate, actor identity.CharacterID) bool {
-	return est.Owner == actor || est.ACL[actor] >= AccessEdit
+func canEdit(doc *model.EstateDoc, actor identity.CharacterID) bool {
+	return identity.CharacterID(doc.GetOwner()) == actor || aclLevel(doc, actor) >= AccessEdit
 }
 
-func (h *HousingService) validatePlacement(est *Estate, p Placement, ignoreID string) error {
+func validatePlacement(doc *model.EstateDoc, p Placement, ignoreID string) error {
 	if p.MinX >= p.MaxX || p.MinY >= p.MaxY {
 		return ErrOutOfPlotBounds
 	}
-	if p.MinX < est.Plot.MinX || p.MaxX > est.Plot.MaxX || p.MinY < est.Plot.MinY || p.MaxY > est.Plot.MaxY {
+	if p.MinX < doc.GetPlotMinX() || p.MaxX > doc.GetPlotMaxX() || p.MinY < doc.GetPlotMinY() || p.MaxY > doc.GetPlotMaxY() {
 		return ErrOutOfPlotBounds
 	}
-	for id, other := range est.Placements {
-		if id == ignoreID {
-			continue
-		}
-		if rectsOverlap(p.MinX, p.MinY, p.MaxX, p.MaxY, other.MinX, other.MinY, other.MaxX, other.MaxY) {
-			return ErrStructureOverlap
-		}
+	var overlapErr error
+	if pls := doc.GetPlacements(); pls != nil {
+		pls.Range(func(id string, other *model.PlacementDoc) bool {
+			if id == ignoreID || other == nil {
+				return true
+			}
+			if rectsOverlap(p.MinX, p.MinY, p.MaxX, p.MaxY, other.GetMinX(), other.GetMinY(), other.GetMaxX(), other.GetMaxY()) {
+				overlapErr = ErrStructureOverlap
+				return false
+			}
+			return true
+		})
 	}
-	return nil
+	return overlapErr
 }
 
 func rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1 int32) bool {
@@ -406,149 +376,141 @@ func rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1 int32) bool {
 
 // PreviewPlacement checks bounds & overlap without mutating estate state.
 func (h *HousingService) PreviewPlacement(estateID string, actor identity.CharacterID, p Placement) error {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
 	}
-	if !h.canEdit(est, actor) {
+	if !canEdit(doc, actor) {
 		return ErrNoEditPermission
 	}
-	return h.validatePlacement(est, p, p.ID)
+	return validatePlacement(doc, p, p.ID)
 }
 
 // Place validates edit permission, plot bounds, and non-overlap, then commits the structure.
 func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEdit(est, actor) {
+	if !canEdit(doc, actor) {
 		return 0, ErrNoEditPermission
 	}
 	if p.ID == "" {
 		h.seq++
 		p.ID = fmt.Sprintf("st_%d", h.seq)
 	}
-	if err := h.validatePlacement(est, p, ""); err != nil {
+	if err := validatePlacement(doc, p, ""); err != nil {
 		return 0, err
 	}
-	est.Placements[p.ID] = p
-	est.Version++
-	est.UpdatedAt = h.now()
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		pls := doc.GetPlacements()
-		if pls == nil {
-			pls = gsmodel.NewDMap[string, *model.PlacementDoc]()
-			doc.SetPlacements(pls)
-		}
-		pls.Set(p.ID, placementToDoc(p))
-		doc.SetVersion(est.Version)
-		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	pls := doc.GetPlacements()
+	if pls == nil {
+		pls = gsmodel.NewDMap[string, *model.PlacementDoc]()
+		doc.SetPlacements(pls)
 	}
-	h.persistEstate(doc, isNew)
-	return est.Version, nil
+	pls.Set(p.ID, placementToDoc(p))
+	nextVer := doc.GetVersion() + 1
+	doc.SetVersion(nextVer)
+	doc.SetUpdatedAt(h.now().Unix())
+	h.persistEstate(doc, false)
+	return nextVer, nil
 }
 
 // Move relocates an existing structure after checking bounds and overlap.
 func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEdit(est, actor) {
+	if !canEdit(doc, actor) {
 		return 0, ErrNoEditPermission
 	}
-	if _, exists := est.Placements[p.ID]; !exists {
+	pls := doc.GetPlacements()
+	if pls == nil || pls.Get(p.ID) == nil {
 		return 0, ErrStructureNotFound
 	}
-	if err := h.validatePlacement(est, p, p.ID); err != nil {
+	if err := validatePlacement(doc, p, p.ID); err != nil {
 		return 0, err
 	}
-	est.Placements[p.ID] = p
-	est.Version++
-	est.UpdatedAt = h.now()
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		pls := doc.GetPlacements()
-		if pls == nil {
-			pls = gsmodel.NewDMap[string, *model.PlacementDoc]()
-			doc.SetPlacements(pls)
-		}
-		pls.Set(p.ID, placementToDoc(p))
-		doc.SetVersion(est.Version)
-		doc.SetUpdatedAt(est.UpdatedAt.Unix())
-	}
-	h.persistEstate(doc, isNew)
-	return est.Version, nil
+	pls.Set(p.ID, placementToDoc(p))
+	nextVer := doc.GetVersion() + 1
+	doc.SetVersion(nextVer)
+	doc.SetUpdatedAt(h.now().Unix())
+	h.persistEstate(doc, false)
+	return nextVer, nil
 }
 
 // Demolish removes a structure and increments estate version.
 func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, placementID string) (uint64, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEdit(est, actor) {
+	if !canEdit(doc, actor) {
 		return 0, ErrNoEditPermission
 	}
-	if _, exists := est.Placements[placementID]; !exists {
+	pls := doc.GetPlacements()
+	if pls == nil || pls.Get(placementID) == nil {
 		return 0, ErrStructureNotFound
 	}
-	delete(est.Placements, placementID)
-	est.Version++
-	est.UpdatedAt = h.now()
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		if pls := doc.GetPlacements(); pls != nil {
-			pls.Remove(placementID)
-		}
-		doc.SetVersion(est.Version)
-		doc.SetUpdatedAt(est.UpdatedAt.Unix())
-	}
-	h.persistEstate(doc, isNew)
-	return est.Version, nil
+	pls.Remove(placementID)
+	nextVer := doc.GetVersion() + 1
+	doc.SetVersion(nextVer)
+	doc.SetUpdatedAt(h.now().Unix())
+	h.persistEstate(doc, false)
+	return nextVer, nil
 }
 
 // ExportBlueprint exports the current layout relative to plot origin.
 func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return Blueprint{}, ErrEstateNotFound
 	}
-	bp := Blueprint{Name: name, Items: make([]Placement, 0, len(est.Placements))}
-	for _, p := range est.Placements {
-		rel := p
-		rel.MinX -= est.Plot.MinX
-		rel.MaxX -= est.Plot.MinX
-		rel.MinY -= est.Plot.MinY
-		rel.MaxY -= est.Plot.MinY
-		bp.Items = append(bp.Items, rel)
+	pls := doc.GetPlacements()
+	bp := Blueprint{Name: name}
+	if pls == nil {
+		return bp, nil
 	}
+	bp.Items = make([]Placement, 0, pls.Len())
+	minX, minY := doc.GetPlotMinX(), doc.GetPlotMinY()
+	pls.Range(func(_ string, p *model.PlacementDoc) bool {
+		if p == nil {
+			return true
+		}
+		rel := placementFromDoc(p)
+		rel.MinX -= minX
+		rel.MaxX -= minX
+		rel.MinY -= minY
+		rel.MaxY -= minY
+		bp.Items = append(bp.Items, rel)
+		return true
+	})
 	return bp, nil
 }
 
 // ApplyBlueprint validates all blueprint items atomically before applying them.
 func (h *HousingService) ApplyBlueprint(estateID string, actor identity.CharacterID, bp Blueprint) (uint64, error) {
-	est, ok := h.estates[estateID]
+	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
 	}
-	if !h.canEdit(est, actor) {
+	if !canEdit(doc, actor) {
 		return 0, ErrNoEditPermission
 	}
+	minX, minY := doc.GetPlotMinX(), doc.GetPlotMinY()
+	maxX, maxY := doc.GetPlotMaxX(), doc.GetPlotMaxY()
 	next := make(map[string]Placement, len(bp.Items))
 	for i, rel := range bp.Items {
 		h.seq++
 		abs := rel
 		abs.ID = fmt.Sprintf("bp_%d_%d", h.seq, i)
-		abs.MinX += est.Plot.MinX
-		abs.MaxX += est.Plot.MinX
-		abs.MinY += est.Plot.MinY
-		abs.MaxY += est.Plot.MinY
+		abs.MinX += minX
+		abs.MaxX += minX
+		abs.MinY += minY
+		abs.MaxY += minY
 		if abs.MinX >= abs.MaxX || abs.MinY >= abs.MaxY ||
-			abs.MinX < est.Plot.MinX || abs.MaxX > est.Plot.MaxX ||
-			abs.MinY < est.Plot.MinY || abs.MaxY > est.Plot.MaxY {
+			abs.MinX < minX || abs.MaxX > maxX ||
+			abs.MinY < minY || abs.MaxY > maxY {
 			return 0, ErrOutOfPlotBounds
 		}
 		for _, prev := range next {
@@ -558,70 +520,14 @@ func (h *HousingService) ApplyBlueprint(estateID string, actor identity.Characte
 		}
 		next[abs.ID] = abs
 	}
-	est.Placements = next
-	est.Version++
-	est.UpdatedAt = h.now()
-	doc, isNew := h.ensureEstateDoc(est)
-	if !isNew {
-		pls := gsmodel.NewDMap[string, *model.PlacementDoc]()
-		for id, pl := range next {
-			pls.Set(id, placementToDoc(pl))
-		}
-		doc.SetPlacements(pls)
-		doc.SetVersion(est.Version)
-		doc.SetUpdatedAt(est.UpdatedAt.Unix())
+	pls := gsmodel.NewDMap[string, *model.PlacementDoc]()
+	for id, pl := range next {
+		pls.Set(id, placementToDoc(pl))
 	}
-	h.persistEstate(doc, isNew)
-	return est.Version, nil
-}
-
-func (h *HousingService) MarshalEstate(estateID string) ([]byte, error) {
-	est, ok := h.estates[estateID]
-	if !ok {
-		return nil, ErrEstateNotFound
-	}
-	return json.Marshal(est)
-}
-
-func (h *HousingService) RestoreEstate(raw []byte) (*Estate, error) {
-	var est Estate
-	if err := json.Unmarshal(raw, &est); err != nil {
-		return nil, err
-	}
-	if est.ACL == nil {
-		est.ACL = make(map[identity.CharacterID]AccessLevel)
-	}
-	if est.Placements == nil {
-		est.Placements = make(map[string]Placement)
-	}
-	h.plots[est.Plot.PlotID] = est.Plot
-	h.plotToEstate[est.Plot.PlotID] = est.EstateID
-	h.estates[est.EstateID] = &est
-	return cloneEstate(&est), nil
-}
-
-func cloneEstate(e *Estate) *Estate {
-	cp := *e
-	cp.ACL = make(map[identity.CharacterID]AccessLevel, len(e.ACL))
-	for k, v := range e.ACL {
-		cp.ACL[k] = v
-	}
-	cp.Placements = make(map[string]Placement, len(e.Placements))
-	for k, v := range e.Placements {
-		cp.Placements[k] = v
-	}
-	return &cp
-}
-
-// AffectedRegions returns all Region grid coordinates touched by a placement box.
-func AffectedRegions(p Placement) []world.Point {
-	lo := (world.Point{X: p.MinX, Y: p.MinY}).Region()
-	hi := (world.Point{X: p.MaxX - 1, Y: p.MaxY - 1}).Region()
-	var out []world.Point
-	for rx := lo.X; rx <= hi.X; rx++ {
-		for ry := lo.Y; ry <= hi.Y; ry++ {
-			out = append(out, world.Point{X: rx, Y: ry})
-		}
-	}
-	return out
+	doc.SetPlacements(pls)
+	nextVer := doc.GetVersion() + 1
+	doc.SetVersion(nextVer)
+	doc.SetUpdatedAt(h.now().Unix())
+	h.persistEstate(doc, false)
+	return nextVer, nil
 }

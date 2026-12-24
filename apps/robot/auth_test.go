@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -11,8 +12,6 @@ import (
 	"time"
 
 	"github.com/chenxyzl/aconn"
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 	"grain_game/proto/gen/ret"
 )
@@ -83,30 +82,23 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 		epoch  uint64
 		node   uint64
 	}
+	type connState struct {
+		accID  int64
+		charID int64
+		seq    uint64
+	}
 	peers := map[int64]*peerState{}
 
-	gateMux := http.NewServeMux()
-	gateMux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("token") != "" || r.URL.Query().Get("ticket") != "" {
-			http.Error(w, "guest and query ticket disabled", http.StatusUnauthorized)
-			return
-		}
-		conn, _, _, err := ws.UpgradeHTTP(r, w)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		var accID, charID int64
-		var seq uint64
-		for {
-			raw, _, err := wsutil.ReadClientData(conn)
-			if err != nil {
-				return
-			}
+	gateSrv := aconn.NewServer(aconn.HandlerFuncs{
+		Open: func(c aconn.Conn) error {
+			c.SetUserData(&connState{})
+			return nil
+		},
+		Packet: func(c aconn.Conn, raw []byte) error {
+			st := c.UserData().(*connState)
 			var req ret.ReqPack
-			if proto.Unmarshal(raw, &req) != nil {
-				return
+			if err := proto.Unmarshal(raw, &req); err != nil {
+				return err
 			}
 			rep := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 			switch ret.Rpc_Id(req.RpcId) {
@@ -120,12 +112,12 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 				if !ok {
 					rep.Code = 401
 				} else {
-					accID = id
-					rep.Data, _ = proto.Marshal(&ret.AuthHandshake_Reply{AccountId: accID, SessionId: "s", ConnGen: 1})
+					st.accID = id
+					rep.Data, _ = proto.Marshal(&ret.AuthHandshake_Reply{AccountId: st.accID, SessionId: "s", ConnGen: 1})
 				}
 			case ret.Rpc_ListCharacters:
 				mu.Lock()
-				list := chars[accID]
+				list := chars[st.accID]
 				mu.Unlock()
 				rep.Data, _ = proto.Marshal(&ret.ListCharacters_Reply{Characters: list})
 			case ret.Rpc_CreateCharacter:
@@ -133,44 +125,45 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 				_ = proto.Unmarshal(req.Data, &in)
 				mu.Lock()
 				nextChar++
-				c := &ret.CharacterSummary{CharacterId: nextChar, Name: in.Name, SchemaVersion: 1}
-				chars[accID] = append(chars[accID], c)
+				ch := &ret.CharacterSummary{CharacterId: nextChar, Name: in.Name, SchemaVersion: 1}
+				chars[st.accID] = append(chars[st.accID], ch)
 				mu.Unlock()
-				rep.Data, _ = proto.Marshal(&ret.CreateCharacter_Reply{Character: c})
+				rep.Data, _ = proto.Marshal(&ret.CreateCharacter_Reply{Character: ch})
 			case ret.Rpc_SelectCharacter:
 				var in ret.SelectCharacter_Request
 				_ = proto.Unmarshal(req.Data, &in)
-				charID = in.CharacterId
+				st.charID = in.CharacterId
 				mu.Lock()
-				peers[charID] = &peerState{charID: charID, epoch: 1, node: 1}
+				peers[st.charID] = &peerState{charID: st.charID, epoch: 1, node: 1}
 				mu.Unlock()
 				rep.Data, _ = proto.Marshal(&ret.SelectCharacter_Reply{
-					Character: &ret.CharacterSummary{CharacterId: charID, Name: "Hero", SchemaVersion: 1},
+					Character: &ret.CharacterSummary{CharacterId: st.charID, Name: "Hero", SchemaVersion: 1},
 					Spawn:     &ret.Move_Reply{X: 0, Y: 0, Epoch: 1, Radius: 40, RegionNode: 1, WorldHalfCm: 6400},
 				})
 			case ret.Rpc_WatchArea:
 				rep.Data, _ = proto.Marshal(&ret.WatchArea_Reply{})
 				b, _ := proto.Marshal(rep)
-				_ = wsutil.WriteServerBinary(conn, b)
+				if err := c.Send(b); err != nil {
+					return err
+				}
 				// Push initial AOI snapshot containing other visible formal peer
 				mu.Lock()
 				var entered []*ret.Move_Nearby
 				for cid, ps := range peers {
-					if cid != charID {
+					if cid != st.charID {
 						entered = append(entered, &ret.Move_Nearby{Id: uint64(cid), X: ps.x, Y: ps.y})
 					}
 				}
 				mu.Unlock()
-				seq++
-				deltaRaw, _ := proto.Marshal(&ret.AreaDelta{Sequence: seq, Initial: true, Entered: entered})
+				st.seq++
+				deltaRaw, _ := proto.Marshal(&ret.AreaDelta{Sequence: st.seq, Initial: true, Entered: entered})
 				pushRaw, _ := proto.Marshal(&ret.ReplyPack{Sn: 0, RpcId: int32(ret.Rpc_AreaDelta), Data: deltaRaw})
-				_ = wsutil.WriteServerBinary(conn, pushRaw)
-				continue
+				return c.Send(pushRaw)
 			case ret.Rpc_Move:
 				var in ret.Move_Request
 				_ = proto.Unmarshal(req.Data, &in)
 				mu.Lock()
-				ps := peers[charID]
+				ps := peers[st.charID]
 				prevNeg := ps.x < 0
 				ps.x += in.Dx
 				ps.y += in.Dy
@@ -188,21 +181,27 @@ func TestRobotFormalAuthCharacterAndDualPeerCrossRegion(t *testing.T) {
 				rep.Data, _ = proto.Marshal(out)
 			case ret.Rpc_LeaveWorld:
 				mu.Lock()
-				delete(peers, charID)
+				delete(peers, st.charID)
 				mu.Unlock()
 				rep.Data, _ = proto.Marshal(&ret.LeaveWorld_Reply{})
 			}
 			b, _ := proto.Marshal(rep)
-			if wsutil.WriteServerBinary(conn, b) != nil {
-				return
+			return c.Send(b)
+		},
+	}, aconn.WithWS("127.0.0.1:0", "/ws",
+		aconn.WithWSTLS(authSrv.TLS.Clone()),
+		aconn.WithWSUpgradeHook(func(r *http.Request) (any, int, error) {
+			if r.URL.Query().Get("token") != "" || r.URL.Query().Get("ticket") != "" {
+				return nil, http.StatusUnauthorized, errors.New("guest and query ticket disabled")
 			}
-		}
-	})
-	gateSrv := httptest.NewUnstartedServer(gateMux)
-	gateSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	gateSrv.StartTLS()
-	defer gateSrv.Close()
-	gateWSSURL = "wss://" + gateSrv.Listener.Addr().String() + "/ws"
+			return nil, 0, nil
+		}),
+	))
+	if err := gateSrv.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer gateSrv.Shutdown(context.Background())
+	gateWSSURL = "wss://" + gateSrv.Addr(aconn.TransportWS).String() + "/ws"
 
 	ctx := context.Background()
 	opt := formalOptions{

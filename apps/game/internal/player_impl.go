@@ -227,7 +227,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			return nil, err
 		}
 		if r.RpcId == int32(ret.Rpc_Move) {
-			return p.move(uid, r), nil
+			return p.moveWithSnapshot(uid, 0, nil, r), nil
 		}
 		return s.dispatch(uid, r), nil
 	})
@@ -601,14 +601,6 @@ func (s *Services) dispatch(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
 }
 
 // The player owns derived stats. Only send simulation inputs to the scene.
-func (p *Player) move(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
-	return p.moveWithGen(uid, 0, r)
-}
-
-func (p *Player) moveWithGen(uid uint64, connGen int64, r *ret.ReqPack) *ret.ReplyPack {
-	return p.moveWithSnapshot(uid, connGen, nil, r)
-}
-
 func (p *Player) moveWithSnapshot(uid uint64, connGen int64, snap *pbi.AttrSnapshot, r *ret.ReqPack) *ret.ReplyPack {
 	result := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	input := new(ret.Move_Request)

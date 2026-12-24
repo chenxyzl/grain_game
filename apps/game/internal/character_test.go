@@ -57,16 +57,17 @@ func TestCharacterIsolation(t *testing.T) {
 		t.Fatalf("first visit: %v", err)
 	}
 	const owner identity.AccountID = 12
-	a, err := s.createCharacter(ctx, owner, "甲")
+	store := NewMongoCharacterStore(s.characters)
+	a, err := store.Create(ctx, owner, "s1", "甲", "req-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.createCharacter(ctx, owner, "乙")
+	b, err := store.Create(ctx, owner, "s1", "乙", "req-b")
 	if err != nil || a.GetId() == b.GetId() {
 		t.Fatalf("second character: %v", err)
 	}
 	for _, c := range []*model.Character{a, b} {
-		got, err := s.ownedCharacter(ctx, owner, identity.CharacterID(c.GetId()))
+		got, err := store.FindOwned(ctx, owner, identity.CharacterID(c.GetId()), "")
 		if err != nil || got.IsDirty() || c.IsDirty() || got.GetId() != c.GetId() || got.GetOwner() != c.GetOwner() || got.GetBase() == nil || got.GetBase().GetName() != c.GetBase().GetName() || got.GetSchema() != c.GetSchema() {
 			t.Fatalf("read: %+v %v", got, err)
 		}
@@ -83,14 +84,14 @@ func TestCharacterIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, other := range []identity.AccountID{0, 13} {
-		if _, err = s.ownedCharacter(ctx, other, identity.CharacterID(a.GetId())); !errors.Is(err, mongo.ErrNoDocuments) {
+		if _, err = store.FindOwned(ctx, other, identity.CharacterID(a.GetId()), ""); !errors.Is(err, mongo.ErrNoDocuments) {
 			t.Fatalf("unexpected ownership: %v", err)
 		}
 	}
 	if _, err = s.characters.UpdateByID(ctx, identity.CharacterID(a.GetId()), bson.M{"$set": bson.M{"schemaVersion": characterSchema + 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ownedCharacter(ctx, owner, identity.CharacterID(a.GetId())); !errors.Is(err, errCharacterSchema) {
+	if _, err = store.FindOwned(ctx, owner, identity.CharacterID(a.GetId()), ""); !errors.Is(err, errCharacterSchema) {
 		t.Fatalf("future schema: %v", err)
 	}
 	errs := make(chan error, 16)
@@ -108,7 +109,7 @@ func TestCharacterIsolation(t *testing.T) {
 	if err = db.Collection("character").Drop(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ownedCharacter(ctx, owner, identity.CharacterID(a.GetId())); !errors.Is(err, mongo.ErrNoDocuments) {
+	if _, err = store.FindOwned(ctx, owner, identity.CharacterID(a.GetId()), ""); !errors.Is(err, mongo.ErrNoDocuments) {
 		t.Fatalf("guest fallback: %v", err)
 	}
 	old, err := s.load(uint64(a.GetId()), false)
@@ -118,39 +119,38 @@ func TestCharacterIsolation(t *testing.T) {
 }
 
 func TestNestedDirtyPaths(t *testing.T) {
-	p := new(model.Player)
-	p.SetBase(new(model.Base))
-	p.SetGame(new(model.Game))
-	p.GetGame().SetMailbox(new(model.Mailbox))
-	p.CleanDirty()
-	p.GetBase().SetName("Guest")
-	p.GetGame().GetMailbox().SetLastGlobalMailTime(9)
+	c := new(model.Character)
+	c.SetBase(new(model.CharBase))
+	c.SetWallet(new(model.CharWallet))
+	c.CleanDirty()
+	c.GetBase().SetName("Hero")
+	c.GetWallet().SetGold(9)
 	m := bson.M{}
-	p.BuildBson(m, "")
-	want := bson.M{"$set": bson.M{"base.name": "Guest", "game.mailbox.last_global_mail_time": uint64(9)}}
+	c.BuildBson(m, "")
+	want := bson.M{"$set": bson.M{"base.name": "Hero", "wallet.gold": int64(9)}}
 	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("delta: %#v", m)
 	}
-	p.CleanDirty()
-	p.GetGame().SetBag(new(model.Bag))
-	p.CleanDirty()
-	p.GetGame().GetBag().SetItems(nil)
+	c.CleanDirty()
+	c.SetBag(new(model.CharBag))
+	c.CleanDirty()
+	c.GetBag().SetItems(nil)
 	m = bson.M{}
-	p.BuildBson(m, "")
-	if _, ok := m["$unset"].(bson.M)["game.bag.items"]; !ok {
+	c.BuildBson(m, "")
+	if _, ok := m["$unset"].(bson.M)["bag.items"]; !ok {
 		t.Fatalf("first field: %#v", m)
 	}
 }
 
 func TestAbsentChildren(t *testing.T) {
-	p := new(model.Player)
-	p.SetUid(10)
-	p.SetBase(new(model.Base))
-	raw, err := bson.Marshal(p)
+	c := new(model.Character)
+	c.SetId(10)
+	c.SetBase(new(model.CharBase))
+	raw, err := bson.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = bson.Raw(raw).LookupErr("game"); err == nil {
-		t.Fatal("expected absent game")
+	if _, err = bson.Raw(raw).LookupErr("bag"); err == nil {
+		t.Fatal("expected absent bag")
 	}
 }

@@ -323,9 +323,6 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 		}
 		return nil, err
 	}
-	if !created && debited {
-		// Idempotent retry matched an already-delivered mail; refund duplicate debit if txID differed.
-	}
 	if created {
 		s.notifyNewMail(ctx, saved, now)
 	}

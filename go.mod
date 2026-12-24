@@ -9,7 +9,6 @@ require (
 	github.com/chenxyzl/arank v1.0.1
 	github.com/chenxyzl/grain v1.3.2
 	github.com/chenxyzl/gsgen/gsmodel v0.0.0-20261222123440-5cbf5f6c0e92
-	github.com/gobwas/ws v1.4.0
 	github.com/gomodule/redigo v1.9.3
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2
@@ -34,6 +33,7 @@ require (
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/pool v0.2.1 // indirect
+	github.com/gobwas/ws v1.4.0 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect

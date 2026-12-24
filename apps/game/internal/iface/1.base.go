@@ -22,10 +22,6 @@ type IPlayerModule interface {
 	OnLoad(isNew bool)                    // 完成子模型自动绑定后调用一次（isNew=true 时初始化新手资产）
 	OnPreStop()                           // Player.PreStop 执行最终 SaveAll 全量兜底前调用
 	OnTickFun(nowUnix int64)              // 每次 Tick 末尾在检查定时 SaveDirty 前调用
-	OnCrossDay(natural bool, daysUnix ...int64)
-	OnCrossWeek(natural bool, daysUnix ...int64)
-	OnlineFun(nowUnix int64)
-	OfflineFun(nowUnix int64)
 }
 
 func (b *BasePlayerModule[M]) OnInit() {}
@@ -37,11 +33,3 @@ func (b *BasePlayerModule[M]) OnLoad(isNew bool) {}
 func (b *BasePlayerModule[M]) OnPreStop() {}
 
 func (b *BasePlayerModule[M]) OnTickFun(nowUnix int64) {}
-
-func (b *BasePlayerModule[M]) OnCrossDay(natural bool, daysUnix ...int64) {}
-
-func (b *BasePlayerModule[M]) OnCrossWeek(natural bool, daysUnix ...int64) {}
-
-func (b *BasePlayerModule[M]) OnlineFun(nowUnix int64) {}
-
-func (b *BasePlayerModule[M]) OfflineFun(nowUnix int64) {}

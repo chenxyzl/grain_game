@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/security"
 )
 
 var (
@@ -42,10 +43,9 @@ type ServiceOptions struct {
 	LoginAccountLimit int
 	RegisterIPLimit   int
 	RateWindow        time.Duration
-	Argon2            Argon2Params
+	Argon2            security.Argon2Params
 	Tickets           TicketStore
-	Directory         GateDirectory     // preferred Gate discovery source (etcd or static)
-	Servers           map[string]string // fallback static serverId -> endpoint spec when Directory is nil
+	Directory         GateDirectory // Gate discovery source (etcd or static)
 	Now               func() time.Time
 	Logger            *slog.Logger
 }
@@ -70,10 +70,7 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 		o.RateWindow = time.Minute
 	}
 	if o.Argon2.Memory == 0 {
-		o.Argon2 = DefaultArgon2Params()
-	}
-	if o.Directory == nil && len(o.Servers) > 0 {
-		o.Directory = NewStaticGateDirectory(o.Servers)
+		o.Argon2 = security.DefaultArgon2Params()
 	}
 	if o.Now == nil {
 		o.Now = func() time.Time { return time.Now().UTC() }
@@ -268,7 +265,7 @@ func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID, re
 	now := s.opts.Now()
 	expiresAt := now.Add(s.opts.TicketTTL)
 	t := &Ticket{
-		TicketHash:   HashToken(rawTicket),
+		TicketHash:   security.HashSHA256Hex(rawTicket),
 		AccountID:    info.AccountID,
 		SessionID:    info.SessionID,
 		TokenVersion: acc.TokenVersion,
@@ -303,7 +300,7 @@ func (s *Service) ConsumeTicket(ctx context.Context, rawTicket, expectedServerID
 		return nil, ErrStoreUnavailable
 	}
 	now := s.opts.Now()
-	t, err := s.tickets.ConsumeTicket(ctx, HashToken(rawTicket), now)
+	t, err := s.tickets.ConsumeTicket(ctx, security.HashSHA256Hex(rawTicket), now)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +395,7 @@ func (s *Service) Register(ctx context.Context, username, password, clientIP str
 	if err := validatePassword(password); err != nil {
 		return nil, err
 	}
-	hash, err := HashPassword(password, s.opts.Argon2)
+	hash, err := security.HashPassword(password, s.opts.Argon2)
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +416,7 @@ func (s *Service) Login(ctx context.Context, username, password, clientIP string
 	}
 	lower, _, err := normalizeUsername(username)
 	if err != nil {
-		DummyVerify(password, s.opts.Argon2)
+		security.DummyVerify(password, s.opts.Argon2)
 		return nil, ErrInvalidCredentials
 	}
 	if err := s.checkRate(ctx, "login:user:"+lower, s.opts.LoginAccountLimit, now); err != nil {
@@ -427,19 +424,19 @@ func (s *Service) Login(ctx context.Context, username, password, clientIP string
 		return nil, err
 	}
 	if len(password) == 0 || len(password) > 128 {
-		DummyVerify(password, s.opts.Argon2)
+		security.DummyVerify(password, s.opts.Argon2)
 		return nil, ErrInvalidCredentials
 	}
 	acc, err := s.store.GetAccountByUsername(ctx, lower)
 	if errors.Is(err, ErrAccountNotFound) {
-		DummyVerify(password, s.opts.Argon2)
+		security.DummyVerify(password, s.opts.Argon2)
 		s.logger.Warn("auth login rejected", "reason", "unknown_account", "ip", clientIP)
 		return nil, ErrInvalidCredentials
 	}
 	if err != nil {
 		return nil, ErrStoreUnavailable
 	}
-	matched, err := VerifyPassword(password, acc.PasswordHash)
+	matched, err := security.VerifyPassword(password, acc.PasswordHash)
 	if err != nil || !matched {
 		s.logger.Warn("auth login rejected", "reason", "bad_password", "account_id", int64(acc.ID), "ip", clientIP)
 		return nil, ErrInvalidCredentials
@@ -458,7 +455,7 @@ func (s *Service) Login(ctx context.Context, username, password, clientIP string
 	}
 	sess := &Session{
 		SessionID:    sessionID,
-		TokenHash:    HashToken(rawToken),
+		TokenHash:    security.HashSHA256Hex(rawToken),
 		AccountID:    acc.ID,
 		TokenVersion: acc.TokenVersion,
 		ExpiresAt:    now.Add(s.opts.SessionTTL),
@@ -482,7 +479,7 @@ func (s *Service) ValidateSession(ctx context.Context, rawToken string) (*Sessio
 		return nil, ErrSessionNotFound
 	}
 	now := s.opts.Now()
-	sess, err := s.store.GetSessionByTokenHash(ctx, HashToken(rawToken))
+	sess, err := s.store.GetSessionByTokenHash(ctx, security.HashSHA256Hex(rawToken))
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +512,7 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 		return ErrSessionNotFound
 	}
 	now := s.opts.Now()
-	if err := s.store.RevokeSessionByTokenHash(ctx, HashToken(rawToken), now); err != nil {
+	if err := s.store.RevokeSessionByTokenHash(ctx, security.HashSHA256Hex(rawToken), now); err != nil {
 		return err
 	}
 	s.logger.Info("auth session logged out")

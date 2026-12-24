@@ -52,7 +52,6 @@ type CharacterStore interface {
 	FindOwned(ctx context.Context, owner identity.AccountID, id identity.CharacterID, serverID string) (*model.Character, error)
 	FindByID(ctx context.Context, id identity.CharacterID) (*model.Character, error)
 	SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error)
-	SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error)
 	SaveCharacterDirty(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error)
 	SaveCharacterFull(ctx context.Context, doc *model.Character, expectedVersion int64) (int64, error)
 }
@@ -300,56 +299,4 @@ func (m *MongoCharacterStore) SaveCharacterFull(ctx context.Context, doc *model.
 	}
 	doc.CleanDirty()
 	return nextVer, nil
-}
-
-func (m *MongoCharacterStore) SaveLocation(ctx context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error) {
-	c, err := m.FindOwned(ctx, owner, id, "")
-	if err != nil {
-		return 0, err
-	}
-	curVer := c.GetSaveVersion()
-	if curVer != expectedVersion {
-		return 0, errSaveVersionConflict
-	}
-	base := c.EnsureBase()
-	base.SetMapId(mapID)
-	base.SetSceneId(sceneID)
-	base.SetPosX(x)
-	base.SetPosY(y)
-	return m.SaveCharacterDirty(ctx, c, expectedVersion)
-}
-
-// Legacy A06 internal helpers kept intact for existing tests.
-func (s *Services) createCharacter(ctx context.Context, owner identity.AccountID, name string) (*model.Character, error) {
-	if owner <= 0 || name == "" {
-		return nil, errors.New("invalid character owner or name")
-	}
-	for range 3 {
-		var raw [8]byte
-		if _, err := rand.Read(raw[:]); err != nil {
-			return nil, err
-		}
-		id := identity.CharacterID(binary.BigEndian.Uint64(raw[:]) >> 1)
-		if id == 0 {
-			continue
-		}
-		c := new(model.Character)
-		c.SetId(int64(id))
-		c.SetOwner(int64(owner))
-		c.SetSchema(characterSchema)
-		c.EnsureBase().SetName(name)
-		_, err := mongo_helper.WrapCollection[model.Character](s.characters).InsertOne(ctx, c)
-		if mongo.IsDuplicateKeyError(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
-	}
-	return nil, errors.New("character ID allocation failed")
-}
-
-func (s *Services) ownedCharacter(ctx context.Context, owner identity.AccountID, id identity.CharacterID) (*model.Character, error) {
-	return NewMongoCharacterStore(s.characters).FindOwned(ctx, owner, id, "")
 }

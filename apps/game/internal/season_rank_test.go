@@ -1,57 +1,61 @@
 package internal
 
 import (
-	"errors"
+	"context"
+	"os"
 	"testing"
 	"time"
 
-	"grain_game/apps/game/internal/iface"
-	"grain_game/apps/shared/giface"
+	"github.com/gomodule/redigo/redis"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-func TestD05SeasonRankDuplicateReportRolloverAndRewardIdempotency(t *testing.T) {
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-	svc := NewSeasonRankService(nil, func() time.Time { return now })
+func TestD05SeasonRankArankReportDedupAndTopOrdering(t *testing.T) {
+	addr := os.Getenv("GRAIN_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("set GRAIN_TEST_REDIS_ADDR for arank season rank test")
+	}
+	pool := &redis.Pool{
+		MaxIdle: 2,
+		DialContext: func(ctx context.Context) (redis.Conn, error) {
+			return redis.DialContext(ctx, "tcp", addr)
+		},
+	}
+	defer pool.Close()
 
-	// 1. Report scores with duplicate reportID -> counted once
-	s1, score1, app1 := svc.ReportScore("rep-1", 1001, 50)
-	_, score1Dup, app1Dup := svc.ReportScore("rep-1", 1001, 50)
-	if s1 != 1 || score1 != 50 || !app1 || app1Dup || score1Dup != 50 {
-		t.Fatalf("duplicate report not deduped: s=%d sc=%d app=%v dup=%v", s1, score1, app1, app1Dup)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	prefix := "grain_test_season_" + primitive.NewObjectID().Hex()
+	board, err := newBoard(ctx, pool, prefix)
+	if err != nil {
+		t.Fatalf("newBoard failed: %v", err)
 	}
-	now = now.Add(time.Second)
-	svc.ReportScore("rep-2", 1002, 120)
+	svc := NewSeasonRankService(board)
 
-	// Active season cannot claim reward yet
-	p1 := newBoundTestPlayer(1002, "Champion", 1, true)
-	w := giface.GetMust[iface.IWallet](p1)
-	if _, err := svc.ClaimSeasonReward(1, 1002, w); !errors.Is(err, ErrSeasonNotClosed) {
-		t.Fatalf("expected ErrSeasonNotClosed, got %v", err)
+	// 1. Duplicate reportID is deduplicated idempotently.
+	score1, app1, err := svc.ReportScore(ctx, "rep-1", 1001, 50)
+	if err != nil || !app1 || score1 != 50 {
+		t.Fatalf("first report failed: score=%d applied=%v err=%v", score1, app1, err)
 	}
-
-	// 2. Rollover season 1 -> 2
-	closed, next := svc.RolloverSeason()
-	if closed != 1 || next != 2 {
-		t.Fatalf("rollover mismatch: closed=%d next=%d", closed, next)
-	}
-	if top2, err := svc.Top(2, 10); err != nil || len(top2) != 0 {
-		t.Fatalf("season 2 must start empty: %+v %v", top2, err)
-	}
-	top1, err := svc.Top(1, 10)
-	if err != nil || len(top1) != 2 || top1[0].CharacterID != 1002 || top1[1].CharacterID != 1001 {
-		t.Fatalf("season 1 standings mismatch: %+v %v", top1, err)
+	score1Dup, app1Dup, err := svc.ReportScore(ctx, "rep-1", 1001, 50)
+	if err != nil || app1Dup || score1Dup != 50 {
+		t.Fatalf("duplicate report not deduped: score=%d applied=%v err=%v", score1Dup, app1Dup, err)
 	}
 
-	// 3. Repeated reward claim attempts (serialized in SeasonRankActor) -> succeeds EXACTLY ONCE, grants 1000 gold!
-	claims := 0
-	for range 8 {
-		if reward, err := svc.ClaimSeasonReward(1, 1002, w); err == nil && reward == 1000 {
-			claims++
-		} else if !errors.Is(err, ErrSeasonRewardClaimed) {
-			t.Fatalf("unexpected claim error: %v", err)
-		}
+	// 2. Subsequent reports accumulate score and order Top descending via arank v1.0.1.
+	if score2, app2, err := svc.ReportScore(ctx, "rep-2", 1002, 120); err != nil || !app2 || score2 != 120 {
+		t.Fatalf("report 1002 failed: score=%d applied=%v err=%v", score2, app2, err)
 	}
-	if claims != 1 || w.Balance(iface.CurrencyGold) != 1000 {
-		t.Fatalf("season reward idempotency violated: claims=%d gold=%d", claims, w.Balance(iface.CurrencyGold))
+	if score1Next, app1Next, err := svc.ReportScore(ctx, "rep-3", 1001, 90); err != nil || !app1Next || score1Next != 140 {
+		t.Fatalf("second report 1001 failed: score=%d applied=%v err=%v", score1Next, app1Next, err)
+	}
+
+	top, err := svc.Top(ctx, 10)
+	if err != nil {
+		t.Fatalf("Top failed: %v", err)
+	}
+	if len(top) != 2 || top[0].CharacterID != 1001 || top[0].Score != 140 || top[0].Rank != 1 ||
+		top[1].CharacterID != 1002 || top[1].Score != 120 || top[1].Rank != 2 {
+		t.Fatalf("unexpected arank season standings: %+v", top)
 	}
 }

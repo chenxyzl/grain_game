@@ -93,7 +93,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 			SessionId:        string(p.auth.SessionID),
 			ConnGen:          p.auth.ConnGen,
 			ServerId:         p.auth.ServerID,
-			BoundCharacterId: int64(p.auth.CharacterID),
+			BoundCharacterId: int64(p.auth.CharacterID()),
 			Req:              req,
 		})
 		if err != nil || out == nil || out.Reply == nil {
@@ -102,7 +102,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 			return reply
 		}
 		if out.BoundCharacterId > 0 {
-			p.auth.CharacterID = identity.CharacterID(out.BoundCharacterId)
+			p.auth.SetCharacterID(identity.CharacterID(out.BoundCharacterId))
 			charName := "c:" + strconv.FormatInt(out.BoundCharacterId, 10)
 			if ref, err := p.System().ClusterRef(common.PlayerKind, charName); err == nil {
 				p.player = ref
@@ -111,13 +111,14 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 				p.avatar = ref
 			}
 		} else if out.LeftWorld {
-			p.auth.CharacterID = 0
+			p.auth.SetCharacterID(0)
 			p.player = nil
 			p.avatar = nil
 		}
 		return out.Reply
 	}
-	if p.auth.CharacterID <= 0 {
+	charID := p.auth.CharacterID()
+	if charID <= 0 {
 		reply.Code = 403
 		reply.Msg = "character not selected"
 		return reply
@@ -133,7 +134,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 		defer cancel()
 		out, err := p.AskContext[*ret.ReplyPack](deadline, ref, &pbi.ServiceRPC{
 			AccountId:   int64(p.auth.AccountID),
-			CharacterId: int64(p.auth.CharacterID),
+			CharacterId: int64(charID),
 			SessionId:   string(p.auth.SessionID),
 			ConnGen:     p.auth.ConnGen,
 			GateId:      strconv.FormatUint(p.System().NodeID(), 10),
@@ -146,7 +147,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 		}
 		return out
 	}
-	charActorName := "c:" + strconv.FormatInt(int64(p.auth.CharacterID), 10)
+	charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
 	if p.directMove && req.RpcId == int32(ret.Rpc_Move) {
 		return p.forwardDirectMove(charActorName, req)
 	}
@@ -161,7 +162,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 	}
 	env := &pbi.CharacterRPC{
 		AccountId:   int64(p.auth.AccountID),
-		CharacterId: int64(p.auth.CharacterID),
+		CharacterId: int64(charID),
 		SessionId:   string(p.auth.SessionID),
 		ConnGen:     p.auth.ConnGen,
 		Req:         req,
@@ -213,8 +214,9 @@ func (p *session) forwardDirectMove(charActorName string, req *ret.ReqPack) *ret
 		reply.Code = 400
 		return reply
 	}
+	charID := p.auth.CharacterID()
 	moveMsg := &pbi.SceneMove{
-		Uid:      uint64(p.auth.CharacterID),
+		Uid:      uint64(charID),
 		Input:    &input,
 		Revision: 1,
 		SpeedCm:  600,
@@ -260,7 +262,7 @@ func (p *session) forwardDirectMove(charActorName string, req *ret.ReqPack) *ret
 			if p.player != nil {
 				p.player.Tell(&pbi.MoveSync{
 					AccountId:   int64(p.auth.AccountID),
-					CharacterId: int64(p.auth.CharacterID),
+					CharacterId: int64(charID),
 					Move:        out,
 				})
 			}

@@ -227,15 +227,6 @@ func NewEtcdGateDirectory(endpoints []string, prefix string, logger *slog.Logger
 	return d, nil
 }
 
-// newMemoryEtcdGateDirectory creates an in-memory EtcdGateDirectory without an etcd network client (for unit tests).
-func newMemoryEtcdGateDirectory(prefix string) *EtcdGateDirectory {
-	return &EtcdGateDirectory{
-		prefix: prefix,
-		logger: NewRedactedLogger(nil),
-		nodes:  make(map[string]common.GateEndpointRecord),
-	}
-}
-
 // ApplyEvent updates the local Gate endpoint cache from an etcd PUT or DELETE event.
 func (d *EtcdGateDirectory) ApplyEvent(key string, val []byte, deleted bool) {
 	d.mu.Lock()

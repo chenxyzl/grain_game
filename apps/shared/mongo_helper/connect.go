@@ -9,6 +9,16 @@ import (
 	"grain_game/apps/shared/config"
 )
 
+// Connect connects to MongoDB using layered private configuration (base/dev/release + secret/env)
+// and returns an error when no MongoDB URI is configured.
+func Connect(ctx context.Context) (*mongo.Client, *mongo.Database, error) {
+	uri, _, _ := config.Mongo()
+	if uri == "" {
+		return nil, nil, errors.New("MongoDB configuration required")
+	}
+	return ConnectOptional(ctx)
+}
+
 // ConnectOptional connects to MongoDB using the layered config (base/dev/release + secret/env).
 // When no MongoDB URI is configured, it returns (nil, nil, nil) so callers can gracefully fall back
 // to in-memory operation in minimal local setups or tests.

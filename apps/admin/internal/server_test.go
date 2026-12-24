@@ -458,7 +458,7 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		t.Fatalf("audit query failed: %d %s", r.StatusCode, string(raw))
 	}
 	var auditResp struct {
-		Entries []AuditEntry `json:"entries"`
+		Entries []eventlog.AuditEvent `json:"entries"`
 	}
 	_ = json.Unmarshal(raw, &auditResp)
 	if len(auditResp.Entries) < 10 {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/security"
 )
 
 const maxJSONBodyBytes = 4096
@@ -211,7 +212,7 @@ func (h *HTTPServer) requireInternal(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		supplied := r.Header.Get("X-Internal-Token")
-		if !EqualSecret(supplied, h.internalToken) {
+		if !security.EqualConstantTime(supplied, h.internalToken) {
 			h.logger.Warn("auth internal request unauthorized", "path", r.URL.Path, "ip", clientIP(r))
 			writeError(w, http.StatusUnauthorized, "unauthorized", "invalid internal credentials")
 			return
@@ -248,7 +249,7 @@ func (h *HTTPServer) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 		if supplied == "" {
 			supplied = bearerToken(r)
 		}
-		if !EqualSecret(supplied, h.adminToken) {
+		if !security.EqualConstantTime(supplied, h.adminToken) {
 			h.logger.Warn("auth admin request unauthorized", "path", r.URL.Path, "ip", clientIP(r))
 			writeError(w, http.StatusUnauthorized, "unauthorized", "invalid admin credentials")
 			return

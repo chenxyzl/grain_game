@@ -4,8 +4,10 @@ import (
 	"errors"
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +20,9 @@ type behavior struct {
 	npc        bool
 	patrolling bool
 	scheduled  bool
-	leg, steps int
+	ai         *NPCAgent
+	observed   map[world.ID]ObservedPlayer
+	statics    *world.StaticMap
 	pos        point
 	busy       bool
 	last       time.Time
@@ -37,7 +41,13 @@ func parseActorID(name string) (uint64, error) {
 }
 
 func NewAvatar() grain.Actor { return &behavior{} }
-func NewNPC() grain.Actor    { return &behavior{npc: true, npcHP: 240, npcMaxHP: 240} }
+func NewNPC() grain.Actor {
+	b := &behavior{npc: true, npcHP: 240, npcMaxHP: 240}
+	if os.Getenv("GRAIN_STATIC_COLLISION") == "1" {
+		b.statics = world.DefaultStaticMap()
+	}
+	return b
+}
 func (*behavior) Started()   {}
 func (*behavior) PreStop()   {}
 func (b *behavior) Receive(ctx grain.Context) {
@@ -60,6 +70,20 @@ func (b *behavior) Receive(ctx grain.Context) {
 			b.npcHP = b.npcMaxHP
 		}
 		b.npcDead = ns.Dead
+		if b.ai != nil {
+			if b.npcDead {
+				b.ai.State = NPCDead
+				b.ai.DeadAt = time.Now().UTC()
+				b.ai.Aggro = make(map[world.ID]int32)
+				b.ai.Target = nil
+			} else if b.ai.State == NPCDead {
+				b.ai.State = NPCPatrol
+				b.ai.Pos = b.ai.SpawnPos
+				b.ai.Aggro = make(map[world.ID]int32)
+				b.ai.Target = nil
+				b.ai.Stats.Heal(b.ai.Stats.MaxHP())
+			}
+		}
 		if b.busy {
 			return
 		}

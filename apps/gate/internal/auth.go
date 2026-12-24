@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/identity"
-	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
@@ -18,23 +18,6 @@ const defaultHandshakeTimeout = 5 * time.Second
 // TicketVerifier consumes one-time admission tickets against Auth, binding serverID and transport.
 type TicketVerifier interface {
 	ConsumeTicket(ctx context.Context, ticket, serverID, transport string) (*authclient.ConsumedTicket, error)
-}
-
-// LocalAccountHandler optionally handles AccountRPC/CharacterRPC in standalone unit tests without Grain.
-type LocalAccountHandler interface {
-	HandleAccount(ctx context.Context, rpc *pbi.AccountRPC) *pbi.AccountRPCReply
-	HandleCharacter(ctx context.Context, rpc *pbi.CharacterRPC) *ret.ReplyPack
-}
-
-// LocalAvatarHandler optionally handles direct Gate->Avatar SceneMove in standalone unit tests.
-type LocalAvatarHandler interface {
-	HandleDirectMove(ctx context.Context, move *pbi.SceneMove) (*ret.Move_Reply, error)
-}
-
-// SessionRevalidator periodically checks whether a verified login session is still active
-// (not revoked, banned, or lease-expired).
-type SessionRevalidator interface {
-	Revalidate(ctx context.Context, s *VerifiedSession) error
 }
 
 // GateOptions configures multi-transport listeners (WSS, TCP+TLS, KCP/UDP) and formal first-frame ticket auth on Gate.
@@ -49,25 +32,38 @@ type GateOptions struct {
 	KCPDataShards      int
 	KCPParityShards    int
 	Verifier           TicketVerifier
-	Revalidator        SessionRevalidator
 	LeaseCheckInterval time.Duration
 	StatsLogInterval   time.Duration
 	ServerID           string
 	HandshakeTimeout   time.Duration
 	AllowGuest         bool
 	DirectMove         bool
-	LocalHandler       LocalAccountHandler
-	LocalAvatar        LocalAvatarHandler
 }
 
 // VerifiedSession holds server-verified identity bound to an authenticated Gate connection.
+// characterID is stored atomically because it is written by the session Grain Actor and read
+// concurrently by the connection readLoop and lease monitor goroutine.
 type VerifiedSession struct {
 	AccountID   identity.AccountID
 	SessionID   identity.SessionID
 	ConnGen     int64
 	ServerID    string
-	CharacterID identity.CharacterID
+	characterID atomic.Int64
 	ExpiresAt   time.Time
+}
+
+func (v *VerifiedSession) CharacterID() identity.CharacterID {
+	if v == nil {
+		return 0
+	}
+	return identity.CharacterID(v.characterID.Load())
+}
+
+func (v *VerifiedSession) SetCharacterID(id identity.CharacterID) {
+	if v == nil {
+		return
+	}
+	v.characterID.Store(int64(id))
 }
 
 func (g *GateServer) authenticateFirstFrame(parent context.Context, transport string, data []byte, sock *socket) (*VerifiedSession, bool) {

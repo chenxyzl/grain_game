@@ -13,6 +13,7 @@ import (
 
 	"github.com/gomodule/redigo/redis"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"grain_game/apps/shared/security"
 )
 
 func TestTicketLifecycleConcurrentConsumeAndSecurity(t *testing.T) {
@@ -29,11 +30,11 @@ func TestTicketLifecycleConcurrentConsumeAndSecurity(t *testing.T) {
 		SessionTTL: 2 * time.Hour,
 		TicketTTL:  30 * time.Second,
 		Argon2:     fastArgon2(),
-		Tickets:    tickets,
-		Servers: map[string]string{
+		Tickets: tickets,
+		Directory: NewStaticGateDirectory(map[string]string{
 			"s1": "wss://127.0.0.1:8444/ws",
 			"s2": "wss://127.0.0.1:8445/ws",
-		},
+		}),
 		Now:    clock.Now,
 		Logger: logger,
 	})
@@ -183,7 +184,7 @@ func TestRedisTicketStoreIntegration(t *testing.T) {
 	store := NewRedisTicketStore(pool, "grain_test_ticket_"+primitive.NewObjectID().Hex())
 	ctx := context.Background()
 	now := time.Now().UTC()
-	hash := HashToken("redis-one-time-ticket")
+	hash := security.HashSHA256Hex("redis-one-time-ticket")
 	if err := store.StoreTicket(ctx, &Ticket{
 		TicketHash:   hash,
 		AccountID:    42,

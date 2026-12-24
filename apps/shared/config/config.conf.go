@@ -10,8 +10,7 @@ import (
 )
 
 type Gate struct {
-	wsPath   string `json:"wsPath"`
-	wsSubKey string `json:"wsSubKey"`
+	wsPath string `json:"wsPath"`
 }
 
 type Config struct {

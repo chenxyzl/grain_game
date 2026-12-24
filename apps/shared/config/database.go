@@ -214,16 +214,6 @@ func GateConfig() GateSettings {
 	return g
 }
 
-// GateAllowGuest returns the configured gate.allowGuest setting, or nil if unset.
-func GateAllowGuest() *bool {
-	return GateConfig().AllowGuest
-}
-
-// GateKCPKey returns the private KCP pre-shared encryption key (never exposed in config.Get()).
-func GateKCPKey() string {
-	return GateConfig().KCPKey
-}
-
 // Admin returns GM/Ops management console settings after a successful Reload.
 func Admin() AdminSettings {
 	s := globalConfig.Load()

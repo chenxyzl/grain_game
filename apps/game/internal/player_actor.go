@@ -17,12 +17,9 @@ import (
 	"grain_game/apps/game/internal/impl/quest"
 	"grain_game/apps/game/internal/impl/wallet"
 	model "grain_game/apps/game/internal/player_model"
-	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
-	"grain_game/apps/shared/utils"
 	pbi "grain_game/proto/gen/inner"
-	"grain_game/proto/gen/ret"
 )
 
 const (
@@ -238,23 +235,5 @@ func (p *Player) PreStop() {
 	}
 	if p.onFlush != nil {
 		_ = p.onFlush(iface.SaveAll)
-	}
-}
-
-func (p *Player) Receive(ctx grain.Context) {
-	defer utils.Recover(func(e any, trace string) {
-		if err, ok := e.(*ret.Error); ok {
-			p.Logger().Warn("receive catch err code", "code", err.Code, "des", err.Des)
-		} else {
-			p.Logger().Error("receive unexpect panic", "err", e)
-		}
-	})
-	if p.Dispatch(ctx) {
-		return
-	}
-	if ctx.Sender() != nil && ctx.Sender().Kind() == common.SessionKind {
-		//todo 外部rpc分发
-	} else {
-		//todo 内部rpc分发
 	}
 }

@@ -2,9 +2,11 @@ package scene
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -20,6 +22,46 @@ func StartPatrols(sys *grain.System, count int) error {
 	}
 	return nil
 }
+
+func (b *behavior) ensureNPCAI(uid uint64, spawn world.Point) *NPCAgent {
+	if b.ai != nil {
+		return b.ai
+	}
+	maxHP := b.npcMaxHP
+	if maxHP <= 0 {
+		maxHP = 240
+	}
+	ai := NewNPCAgent(world.ID{Number: uid, NPC: true}, spawn, maxHP)
+	ai.SpeedCm = 240
+	ai.Waypoints = []world.Point{
+		{X: spawn.X, Y: spawn.Y + 400},
+		{X: spawn.X + 400, Y: spawn.Y + 400},
+		{X: spawn.X + 400, Y: spawn.Y},
+		spawn,
+	}
+	b.ai = ai
+	return ai
+}
+
+func (b *behavior) refreshObserved(nearby []*ret.Move_Nearby) {
+	if b.observed == nil {
+		b.observed = make(map[world.ID]ObservedPlayer, len(nearby))
+	} else {
+		clear(b.observed)
+	}
+	for _, nb := range nearby {
+		if nb == nil || nb.Npc {
+			continue
+		}
+		id := world.ID{Number: nb.Id}
+		b.observed[id] = ObservedPlayer{
+			ID:   id,
+			Pos:  world.Point{X: nb.X, Y: nb.Y},
+			Dead: nb.MaxHp > 0 && nb.Hp <= 0,
+		}
+	}
+}
+
 func (b *behavior) patrol(r *pbi.Patrol) {
 	if !b.npc || b.patrolling || b.scheduled && !r.Tick {
 		return
@@ -39,11 +81,14 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 	}
 	b.busy = true
 	defer func() { b.busy = false }()
+
 	d := &ret.Move_Request{}
 	if !b.last.IsZero() {
-		dirs := [4][2]int32{{0, 40}, {40, 0}, {0, -40}, {-40, 0}}
-		dir := dirs[b.leg]
-		d.Dx, d.Dy = dir[0], dir[1]
+		ai := b.ensureNPCAI(r.Uid, b.pos)
+		ai.Pos = b.pos
+		ai.Tick(4*framePeriod, time.Now().UTC(), b.observed, b.statics)
+		d.Dx = ai.Pos.X - b.pos.X
+		d.Dy = ai.Pos.Y - b.pos.Y
 	}
 	maxHP := b.npcMaxHP
 	hp := b.npcHP
@@ -55,9 +100,8 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 	if err != nil {
 		return
 	}
-	b.steps++
-	if out.Blocked || b.steps >= 10 {
-		b.leg = (b.leg + 1) % 4
-		b.steps = 0
-	}
+	authPos := world.Point{X: out.X, Y: out.Y}
+	ai := b.ensureNPCAI(r.Uid, authPos)
+	ai.Pos = authPos
+	b.refreshObserved(out.Nearby)
 }

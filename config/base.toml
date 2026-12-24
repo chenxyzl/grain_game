@@ -31,7 +31,6 @@ internalToken = ""
 # Gate 网关配置（证书路径与 kcpKey 保持空值占位，由 secret.toml 或环境变量注入）
 [gate]
 wsPath = "/ws"
-wsSubKey = "gate"
 host = "127.0.0.1"
 publicHost = ""
 port = "8080"

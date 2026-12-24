@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -11,9 +12,12 @@ import (
 	"time"
 
 	"github.com/chenxyzl/aconn"
+	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/testkit"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -72,39 +76,193 @@ func (s *stubTicketVerifier) ConsumeTicket(_ context.Context, ticket, serverID, 
 	}, nil
 }
 
+// testClusterState shares mock Game/World actor state across Grain test actors in a test cluster.
+type testClusterState struct {
+	mu       sync.Mutex
+	bound    map[int64]int64
+	leaves   int
+	lastChar int64
+	revoked  atomic.Bool
+}
+
+type testAccountActor struct {
+	grain.BaseActor
+	st *testClusterState
+}
+
+func (*testAccountActor) Started() {}
+func (*testAccountActor) PreStop() {}
+func (a *testAccountActor) Receive(ctx grain.Context) {
+	switch msg := ctx.Message().(type) {
+	case *pbi.AccountRPC:
+		a.st.mu.Lock()
+		if a.st.bound == nil {
+			a.st.bound = make(map[int64]int64)
+		}
+		rep := &ret.ReplyPack{Sn: msg.Req.Sn, RpcId: msg.Req.RpcId}
+		var out *pbi.AccountRPCReply
+		switch ret.Rpc_Id(msg.Req.RpcId) {
+		case ret.Rpc_CreateCharacter:
+			var req ret.CreateCharacter_Request
+			_ = proto.Unmarshal(msg.Req.Data, &req)
+			b, _ := proto.Marshal(&ret.CreateCharacter_Reply{Character: &ret.CharacterSummary{CharacterId: 9001, Name: req.Name, SchemaVersion: 1}})
+			rep.Data = b
+			out = &pbi.AccountRPCReply{Reply: rep}
+		case ret.Rpc_SelectCharacter:
+			var req ret.SelectCharacter_Request
+			_ = proto.Unmarshal(msg.Req.Data, &req)
+			a.st.bound[msg.AccountId] = req.CharacterId
+			b, _ := proto.Marshal(&ret.SelectCharacter_Reply{
+				Character: &ret.CharacterSummary{CharacterId: req.CharacterId, Name: "Hero", SchemaVersion: 1},
+				Spawn:     &ret.Move_Reply{X: 0, Y: 0, Epoch: 1, WorldHalfCm: 6400},
+			})
+			rep.Data = b
+			out = &pbi.AccountRPCReply{Reply: rep, BoundCharacterId: req.CharacterId}
+		case ret.Rpc_LeaveWorld:
+			delete(a.st.bound, msg.AccountId)
+			a.st.leaves++
+			out = &pbi.AccountRPCReply{Reply: rep, LeftWorld: true}
+		default:
+			rep.Code = 404
+			out = &pbi.AccountRPCReply{Reply: rep}
+		}
+		a.st.mu.Unlock()
+		ctx.Reply(out)
+	case *pbi.SessionDisconnect:
+		a.st.mu.Lock()
+		delete(a.st.bound, msg.AccountId)
+		a.st.leaves++
+		a.st.mu.Unlock()
+	case *pbi.SessionLeaseRenew:
+		ctx.Reply(&pbi.SessionLeaseReply{Ok: !a.st.revoked.Load()})
+	}
+}
+
+type testPlayerActor struct {
+	grain.BaseActor
+	st *testClusterState
+}
+
+func (*testPlayerActor) Started() {}
+func (*testPlayerActor) PreStop() {}
+func (a *testPlayerActor) Receive(ctx grain.Context) {
+	switch msg := ctx.Message().(type) {
+	case *pbi.CharacterRPC:
+		a.st.mu.Lock()
+		a.st.lastChar = msg.CharacterId
+		a.st.mu.Unlock()
+		b, _ := proto.Marshal(&ret.Move_Reply{X: 20, Y: 0, Epoch: 1, WorldHalfCm: 6400})
+		ctx.Reply(&ret.ReplyPack{Sn: msg.Req.Sn, RpcId: msg.Req.RpcId, Data: b})
+	case *pbi.MoveSync:
+	}
+}
+
+type testAvatarState struct {
+	mu          sync.Mutex
+	minGen      int64
+	moves       int
+	x           int32
+	epoch       uint64
+	entryDenied bool
+	routeDown   bool
+}
+
+type testAvatarActor struct {
+	grain.BaseActor
+	st *testAvatarState
+}
+
+func (*testAvatarActor) Started() {}
+func (*testAvatarActor) PreStop() {}
+func (a *testAvatarActor) Receive(ctx grain.Context) {
+	m, ok := ctx.Message().(*pbi.SceneMove)
+	if !ok {
+		return
+	}
+	a.st.mu.Lock()
+	defer a.st.mu.Unlock()
+	if a.st.routeDown {
+		ctx.ReplyError(errors.New("avatar route unavailable"))
+		return
+	}
+	if m.ConnGen < a.st.minGen {
+		ctx.ReplyError(errors.New("stale connection generation"))
+		return
+	}
+	if m.ConnGen > a.st.minGen {
+		a.st.minGen = m.ConnGen
+	}
+	a.st.moves++
+	if a.st.entryDenied {
+		ctx.Reply(&ret.Move_Reply{X: a.st.x, Epoch: a.st.epoch, EntryDenied: true, Blocked: true})
+		return
+	}
+	prevNeg := a.st.x < 0
+	a.st.x += m.Input.Dx
+	if prevNeg != (a.st.x < 0) {
+		a.st.epoch++
+	}
+	ctx.Reply(&ret.Move_Reply{X: a.st.x, Epoch: a.st.epoch, RegionNode: 2})
+}
+
 type testWSSGate struct {
+	sys     *grain.System
 	gate    *GateServer
 	srv     *aconn.Server
 	httpCli *http.Client
 	httpURL string
 	wssURL  string
+	tcpAddr string
+	kcpAddr string
 }
 
-func startWSSGate(t *testing.T, opts GateOptions) *testWSSGate {
+func startWSSGate(t *testing.T, opts GateOptions, extraKinds ...grain.Option) *testWSSGate {
 	t.Helper()
 	if opts.TLSConfig == nil && opts.TLSCert == "" {
 		certFile, keyFile := generateTestTLSFiles(t)
 		opts.TLSCert = certFile
 		opts.TLSKey = keyFile
 	}
-	gate := NewGateServer("/ws", "127.0.0.1", "0", opts)
-	srv, err := gate.StartServer(context.Background())
-	if err != nil {
-		t.Fatalf("StartServer failed: %v", err)
+	if opts.ServerID == "" {
+		opts.ServerID = "s1"
 	}
-	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+	sys := testkit.StartGrainSystem(t, "", extraKinds...)
+	gate := NewGateServer("/ws", "127.0.0.1", "0", opts)
+	if _, err := sys.Spawn(func() grain.Actor { return gate }, grain.WithKindName(common.GateKind)); err != nil {
+		t.Fatalf("spawn gate actor failed: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var srv *aconn.Server
+	for time.Now().Before(deadline) {
+		if s := gate.transportSrv.Load(); s != nil && s.Addr(aconn.TransportWS) != nil {
+			srv = s
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if srv == nil {
+		t.Fatal("timed out waiting for GateServer aconn listener")
+	}
 	addr := srv.Addr(aconn.TransportWS).String()
 	httpCli := &http.Client{
 		Timeout:   3 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}},
 	}
-	return &testWSSGate{
+	tg := &testWSSGate{
+		sys:     sys,
 		gate:    gate,
 		srv:     srv,
 		httpCli: httpCli,
 		httpURL: "https://" + addr,
 		wssURL:  "wss://" + addr + "/ws",
 	}
+	if a := srv.Addr(aconn.TransportTCP); a != nil {
+		tg.tcpAddr = a.String()
+	}
+	if a := srv.Addr(aconn.TransportKCP); a != nil {
+		tg.kcpAddr = a.String()
+	}
+	return tg
 }
 
 func dialWSS(t *testing.T, rawURL string) *aconn.ClientConn {
@@ -268,72 +426,24 @@ func TestGateWSSFirstFrameAuthAndRejectionCases(t *testing.T) {
 	}
 }
 
-type stubLocalAccount struct {
-	mu       sync.Mutex
-	bound    map[int64]int64
-	leaves   int
-	lastChar int64
-}
-
-func (s *stubLocalAccount) HandleAccount(_ context.Context, rpc *pbi.AccountRPC) *pbi.AccountRPCReply {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.bound == nil {
-		s.bound = make(map[int64]int64)
-	}
-	rep := &ret.ReplyPack{Sn: rpc.Req.Sn, RpcId: rpc.Req.RpcId}
-	switch ret.Rpc_Id(rpc.Req.RpcId) {
-	case ret.Rpc_CreateCharacter:
-		var req ret.CreateCharacter_Request
-		_ = proto.Unmarshal(rpc.Req.Data, &req)
-		b, _ := proto.Marshal(&ret.CreateCharacter_Reply{Character: &ret.CharacterSummary{CharacterId: 9001, Name: req.Name, SchemaVersion: 1}})
-		rep.Data = b
-		return &pbi.AccountRPCReply{Reply: rep}
-	case ret.Rpc_SelectCharacter:
-		var req ret.SelectCharacter_Request
-		_ = proto.Unmarshal(rpc.Req.Data, &req)
-		s.bound[rpc.AccountId] = req.CharacterId
-		b, _ := proto.Marshal(&ret.SelectCharacter_Reply{
-			Character: &ret.CharacterSummary{CharacterId: req.CharacterId, Name: "Hero", SchemaVersion: 1},
-			Spawn:     &ret.Move_Reply{X: 0, Y: 0, Epoch: 1, WorldHalfCm: 6400},
-		})
-		rep.Data = b
-		return &pbi.AccountRPCReply{Reply: rep, BoundCharacterId: req.CharacterId}
-	case ret.Rpc_LeaveWorld:
-		delete(s.bound, rpc.AccountId)
-		s.leaves++
-		return &pbi.AccountRPCReply{Reply: rep, LeftWorld: true}
-	default:
-		rep.Code = 404
-		return &pbi.AccountRPCReply{Reply: rep}
-	}
-}
-
-func (s *stubLocalAccount) HandleCharacter(_ context.Context, rpc *pbi.CharacterRPC) *ret.ReplyPack {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lastChar = rpc.CharacterId
-	b, _ := proto.Marshal(&ret.Move_Reply{X: 20, Y: 0, Epoch: 1, WorldHalfCm: 6400})
-	return &ret.ReplyPack{Sn: rpc.Req.Sn, RpcId: rpc.Req.RpcId, Data: b}
-}
-
 func TestGateFormalCharacterBindMoveAndLeaveOnDisconnect(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	local := &stubLocalAccount{}
+	st := &testClusterState{}
 	tg := startWSSGate(t, GateOptions{
-		Verifier:     verifier,
-		ServerID:     "s1",
-		AllowGuest:   false,
-		LocalHandler: local,
-	})
-	wssURL := tg.wssURL
+		Verifier:   verifier,
+		ServerID:   "s1",
+		AllowGuest: false,
+	},
+		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
+		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
+	)
 	verifier.add("t-char", stubTicket{
 		accountID: 500,
 		sessionID: "sess_500",
 		serverID:  "s1",
 		expiresAt: time.Now().Add(time.Minute),
 	})
-	conn := dialWSS(t, wssURL)
+	conn := dialWSS(t, tg.wssURL)
 	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-char"}); rep.Code != 0 {
 		t.Fatalf("handshake failed: %d", rep.Code)
 	}
@@ -341,51 +451,51 @@ func TestGateFormalCharacterBindMoveAndLeaveOnDisconnect(t *testing.T) {
 	if rep := sendRPC(t, conn, 2, ret.Rpc_WatchArea, &ret.WatchArea_Request{Enabled: true}); rep.Code != 403 {
 		t.Fatalf("expected 403 WatchArea before select, got %d", rep.Code)
 	}
-	// Create & select character
+	// Create & select character through real Grain AccountKind
 	if rep := sendRPC(t, conn, 3, ret.Rpc_CreateCharacter, &ret.CreateCharacter_Request{Name: "Hero", RequestId: "r1"}); rep.Code != 0 {
 		t.Fatalf("create failed: %d", rep.Code)
 	}
 	if rep := sendRPC(t, conn, 4, ret.Rpc_SelectCharacter, &ret.SelectCharacter_Request{CharacterId: 9001}); rep.Code != 0 {
 		t.Fatalf("select failed: %d", rep.Code)
 	}
-	// In-world Move uses Gate-bound CharacterID 9001
+	// In-world Move routes through real Grain PlayerKind with Gate-bound CharacterID 9001
 	if rep := sendRPC(t, conn, 5, ret.Rpc_Move, &ret.Move_Request{Dx: 20}); rep.Code != 0 {
 		t.Fatalf("move failed: %d", rep.Code)
 	}
-	local.mu.Lock()
-	gotChar := local.lastChar
-	local.mu.Unlock()
+	st.mu.Lock()
+	gotChar := st.lastChar
+	st.mu.Unlock()
 	if gotChar != 9001 {
 		t.Fatalf("expected bound character 9001, got %d", gotChar)
 	}
-	// Disconnect triggers LeaveWorld cleanup automatically
+	// Disconnect triggers SessionDisconnect cleanup automatically on AccountKind
 	_ = conn.Close()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		local.mu.Lock()
-		leaves := local.leaves
-		local.mu.Unlock()
+		st.mu.Lock()
+		leaves := st.leaves
+		st.mu.Unlock()
 		if leaves > 0 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("expected LeaveWorld cleanup on disconnect")
+	t.Fatal("expected SessionDisconnect cleanup on disconnect")
 }
 
 func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	local := &stubLocalAccount{}
+	st := &testClusterState{}
 	tg := startWSSGate(t, GateOptions{
-		Verifier:     verifier,
-		ServerID:     "s1",
-		AllowGuest:   false,
-		LocalHandler: local,
-	})
-	gate := tg.gate
-	wssURL := tg.wssURL
+		Verifier:   verifier,
+		ServerID:   "s1",
+		AllowGuest: false,
+	},
+		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
+		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
+	)
 	// Populate Gate's AOI cache with an entity so WatchArea yields a full initial snapshot.
-	gate.cache.accept(&pbi.RegionBatch{
+	tg.gate.cache.accept(&pbi.RegionBatch{
 		X: 0, Y: 0, Started: 1, BaseVersion: 0,
 		Delta: &pbi.RegionDelta{
 			Cursor:  &pbi.RegionCursor{X: 0, Y: 0, Generation: "g1", Version: 1},
@@ -396,14 +506,14 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 
 	// Conn 1 authenticates with gen 1
 	verifier.add("t-gen1", stubTicket{accountID: 700, sessionID: "sess_1", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
-	c1 := dialWSS(t, wssURL)
+	c1 := dialWSS(t, tg.wssURL)
 	if rep := sendRPC(t, c1, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-gen1"}); rep.Code != 0 {
 		t.Fatalf("conn1 handshake failed: %d", rep.Code)
 	}
 
 	// Conn 2 authenticates with gen 2 for SAME account -> Gate immediately closes Conn 1!
 	verifier.add("t-gen2", stubTicket{accountID: 700, sessionID: "sess_2", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
-	c2 := dialWSS(t, wssURL)
+	c2 := dialWSS(t, tg.wssURL)
 	if rep := sendRPC(t, c2, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-gen2"}); rep.Code != 0 {
 		t.Fatalf("conn2 handshake failed: %d", rep.Code)
 	}
@@ -411,7 +521,7 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 		t.Fatal("expected old conn1 to be evicted/closed when conn2 logged in")
 	}
 
-	// Conn 2 selects char 9001 and subscribes WatchArea -> receives full initial AOI snapshot (sequence=1, initial=true, entity 8888)!
+	// Conn 2 selects char 9001 and subscribes WatchArea -> receives full initial AOI snapshot!
 	if rep := sendRPC(t, c2, 2, ret.Rpc_SelectCharacter, &ret.SelectCharacter_Request{CharacterId: 9001}); rep.Code != 0 {
 		t.Fatalf("conn2 select failed: %d", rep.Code)
 	}
@@ -432,27 +542,18 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 	}
 }
 
-type stubRevoker struct {
-	revoked atomic.Bool
-}
-
-func (r *stubRevoker) Revalidate(_ context.Context, _ *VerifiedSession) error {
-	if r.revoked.Load() {
-		return authclient.ErrUnauthorized
-	}
-	return nil
-}
-
-func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) {
+func TestGatePeriodicSessionLeaseRevocationDisconnectsActiveConnection(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	revoker := &stubRevoker{}
+	st := &testClusterState{}
 	tg := startWSSGate(t, GateOptions{
 		Verifier:           verifier,
-		Revalidator:        revoker,
 		LeaseCheckInterval: 40 * time.Millisecond,
 		ServerID:           "s1",
 		AllowGuest:         false,
-	})
+	},
+		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
+		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
+	)
 	verifier.add("t-rev", stubTicket{
 		accountID: 999,
 		sessionID: "sess_999",
@@ -463,27 +564,31 @@ func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) 
 	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-rev"}); rep.Code != 0 {
 		t.Fatalf("handshake failed: %d", rep.Code)
 	}
+	if rep := sendRPC(t, conn, 2, ret.Rpc_SelectCharacter, &ret.SelectCharacter_Request{CharacterId: 9001}); rep.Code != 0 {
+		t.Fatalf("select failed: %d", rep.Code)
+	}
 	// Session is healthy initially
-	if hb := sendRPC(t, conn, 2, ret.Rpc_Heartbeat, nil); hb.Code != 0 {
+	if hb := sendRPC(t, conn, 3, ret.Rpc_Heartbeat, nil); hb.Code != 0 {
 		t.Fatalf("heartbeat failed: %d", hb.Code)
 	}
-	// Revoke session -> Gate lease monitor closes connection promptly!
-	revoker.revoked.Store(true)
+	// Revoke lease on AccountKind -> Gate monitorSessionLease closes connection promptly!
+	st.revoked.Store(true)
 	if _, err := conn.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
-		t.Fatal("expected Gate to close connection after session revocation")
+		t.Fatal("expected Gate to close connection after AccountKind lease revocation")
 	}
 }
 
 func TestGateDirectPushDeliversNewMailAndChatInstantly(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	local := &stubLocalAccount{}
+	st := &testClusterState{}
 	tg := startWSSGate(t, GateOptions{
-		Verifier:     verifier,
-		ServerID:     "s1",
-		AllowGuest:   false,
-		LocalHandler: local,
-	})
-	gate := tg.gate
+		Verifier:   verifier,
+		ServerID:   "s1",
+		AllowGuest: false,
+	},
+		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
+		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
+	)
 
 	verifier.add("t-push", stubTicket{accountID: 777, sessionID: "sess_push", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
 	conn := dialWSS(t, tg.wssURL)
@@ -494,16 +599,15 @@ func TestGateDirectPushDeliversNewMailAndChatInstantly(t *testing.T) {
 		t.Fatalf("select failed: %d", rep.Code)
 	}
 
-	// Push NewMailNotify (10003) directly to character 9001 over WSS!
+	// Push NewMailNotify (10003) via real Grain PublishGlobal -> Gate DirectPush subscriber!
 	mailPayload, _ := proto.Marshal(&ret.NewMailNotify{
 		Header:         &ret.MailHeader{MailId: 42, Title: "Auction Sold", Gold: 500, HasAttachments: true},
 		UnreadCount:    1,
 		UnclaimedCount: 1,
 	})
-	if !gate.DeliverDirectPush(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailPayload}) {
-		t.Fatal("DeliverDirectPush returned false for active character 9001")
-	}
-	raw, err := conn.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize)
+	tg.sys.PublishGlobal(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailPayload})
+
+	raw, err := conn.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 	if err != nil {
 		t.Fatalf("failed reading NewMail push: %v", err)
 	}

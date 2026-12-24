@@ -326,7 +326,7 @@ func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
 	return u.Stats.CurrentHP, u.Stats.MaxHP, u.Dead, true
 }
 
-func (c *Engine) IsOffensiveSkill(skillID uint32) bool {
-	def, ok := c.skills[skillID]
-	return ok && !def.SelfOnly
+// IsOffensiveSkillID reports whether a built-in skill ID is an offensive (non-self-only) skill.
+func IsOffensiveSkillID(skillID uint32) bool {
+	return skillID == 1
 }

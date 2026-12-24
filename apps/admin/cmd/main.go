@@ -20,6 +20,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/security"
 )
 
 func main() {
@@ -90,7 +91,7 @@ func main() {
 		sessionSecret := strings.TrimSpace(adminCfg.SessionSecret)
 		if sessionSecret == "" {
 			var genErr error
-			sessionSecret, genErr = internal.RandomHex(32)
+			sessionSecret, genErr = security.RandomHex(32)
 			if genErr != nil {
 				panic(genErr)
 			}
@@ -115,10 +116,7 @@ func main() {
 		}
 		defer func() { _ = system.Shutdown(context.Background()) }()
 
-		clusterBackend, err := internal.NewGrainClusterBackend(system, config.Get().GetEtcd().ToList(), config.Get().GetApp())
-		if err != nil {
-			panic(err)
-		}
+		clusterBackend := internal.NewGrainClusterBackend(system)
 		defer clusterBackend.Close()
 
 		var authBackend internal.AuthBackend

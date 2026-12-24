@@ -10,7 +10,6 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -18,28 +17,8 @@ import (
 	"time"
 	"unicode"
 
-	"golang.org/x/crypto/argon2"
+	"grain_game/apps/shared/security"
 )
-
-// Argon2Params defines Argon2id password hashing parameters.
-type Argon2Params struct {
-	Memory  uint32 // KiB
-	Time    uint32
-	Threads uint8
-	KeyLen  uint32
-	SaltLen uint32
-}
-
-// DefaultArgon2Params follows OWASP Argon2id guidance for interactive logins.
-func DefaultArgon2Params() Argon2Params {
-	return Argon2Params{
-		Memory:  64 * 1024,
-		Time:    1,
-		Threads: 4,
-		KeyLen:  32,
-		SaltLen: 16,
-	}
-}
 
 // ValidatePassword 校验管理员密码强度：长度 10~128 位，且至少包含大写、小写、数字、符号中的 3 类。
 func ValidatePassword(password string) error {
@@ -74,65 +53,9 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-// HashPassword 使用随机盐与 Argon2id 计算密码哈希，并编码为标准 PHC 字符串。
-func HashPassword(password string, p Argon2Params) (string, error) {
-	if p.Memory == 0 || p.Time == 0 || p.Threads == 0 || p.KeyLen == 0 || p.SaltLen == 0 {
-		p = DefaultArgon2Params()
-	}
-	salt := make([]byte, p.SaltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	sum := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, p.KeyLen)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version,
-		p.Memory,
-		p.Time,
-		p.Threads,
-		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(sum),
-	), nil
-}
-
-// VerifyPassword 使用恒定时间比对校验明文密码与 PHC 编码的 Argon2id 哈希是否一致。
-func VerifyPassword(password, encoded string) (bool, error) {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
-		return false, errors.New("unsupported password hash format")
-	}
-	var version int
-	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
-		return false, errors.New("unsupported argon2 version")
-	}
-	var memory, iterations uint32
-	var threads uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil {
-		return false, errors.New("invalid argon2 parameters")
-	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil {
-		return false, errors.New("invalid argon2 salt")
-	}
-	expected, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil {
-		return false, errors.New("invalid argon2 digest")
-	}
-	actual := argon2.IDKey([]byte(password), salt, iterations, memory, threads, uint32(len(expected)))
-	return subtle.ConstantTimeCompare(actual, expected) == 1, nil
-}
-
-// RandomHex returns n cryptographically random bytes encoded as lowercase hex.
-func RandomHex(nBytes int) (string, error) {
-	buf := make([]byte, nBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf), nil
-}
-
 // NewEntityID generates a unique, URL-safe ID with the given prefix (e.g. "usr_", "apr_", "key_").
 func NewEntityID(prefix string) (string, error) {
-	raw, err := RandomHex(12)
+	raw, err := security.RandomHex(12)
 	if err != nil {
 		return "", err
 	}
@@ -141,28 +64,14 @@ func NewEntityID(prefix string) (string, error) {
 
 // GenerateAPIKey 生成受限机器 API Key：返回仅展示一次的明文（gak_ 前缀）、列表展示前缀与落库用 SHA-256 哈希。
 func GenerateAPIKey() (rawKey, prefix, hash string, err error) {
-	tok, err := RandomHex(24)
+	tok, err := security.RandomHex(24)
 	if err != nil {
 		return "", "", "", err
 	}
 	rawKey = "gak_" + tok
 	prefix = rawKey[:12]
-	hash = HashSHA256Hex(rawKey)
+	hash = security.HashSHA256Hex(rawKey)
 	return rawKey, prefix, hash, nil
-}
-
-// HashSHA256Hex computes a lowercase hex SHA-256 digest for storing API keys and tokens safely.
-func HashSHA256Hex(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
-}
-
-// EqualConstantTime compares two strings in constant time (returns false when either is empty).
-func EqualConstantTime(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 // SignSessionID 使用 sessionSecret 对会话 ID 附加 HMAC-SHA256 签名，拦截伪造 Cookie 避免穿透访问 Redis。
@@ -303,7 +212,7 @@ func (p *LocalIdentityProvider) Authenticate(ctx context.Context, username, pass
 	if !u.Enabled {
 		return nil, ErrAccountDisabled
 	}
-	ok, err := VerifyPassword(password, u.PasswordHash)
+	ok, err := security.VerifyPassword(password, u.PasswordHash)
 	if err != nil || !ok {
 		return nil, ErrInvalidCredentials
 	}

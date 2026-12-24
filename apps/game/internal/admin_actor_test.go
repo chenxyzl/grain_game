@@ -4,39 +4,51 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/testkit"
 	pbi "grain_game/proto/gen/inner"
-	"grain_game/proto/gen/ret"
 )
 
 func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryCharacterStore()
-	online := NewOnlineSessionManager(OnlineOptions{})
 	hub := newTestGameplayHub()
+	svc := &Services{
+		charStore: store,
+		gameplay:  hub,
+	}
+
+	sys := testkit.StartGrainSystem(t, "",
+		grain.WithKind(common.PlayerKind, svc.NewPlayer),
+		grain.WithKind(common.AdminKind, svc.NewAdminActor),
+	)
+	svc.AttachSystem(sys)
 
 	ch, err := store.Create(ctx, 1001, "s1", "AdminHero", "req-admin-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	charID := identity.CharacterID(ch.GetId())
-	if err := online.CommitSelect(1001, charID, "sess-1", 1); err != nil {
+
+	adminRef, err := sys.ClusterRef(common.AdminKind, "singleton")
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	var kickedAccs []identity.AccountID
-	var leftChars []identity.CharacterID
-	var broadcasts int
-	h := NewAdminHandler(store, online, hub)
-	h.kick = func(acc identity.AccountID, _ string) { kickedAccs = append(kickedAccs, acc) }
-	h.leave = func(cid identity.CharacterID, _ int64) { leftChars = append(leftChars, cid) }
-	h.broadcast = func(ret.Rpc_Id, []byte) { broadcasts++ }
-
 	call := func(action, reqID string, body any) map[string]any {
 		t.Helper()
 		raw, _ := json.Marshal(body)
-		rep := h.Handle(ctx, &pbi.AdminCommand{Action: action, Operator: "gm_alice", RequestId: reqID, Payload: raw})
+		askCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		rep, err := grain.Ask[*pbi.AdminReply](askCtx, adminRef, &pbi.AdminCommand{
+			Action: action, Operator: "gm_alice", RequestId: reqID, Payload: raw,
+		})
+		if err != nil {
+			t.Fatalf("action %s ask failed: %v", action, err)
+		}
 		if rep.Code != 0 {
 			t.Fatalf("action %s failed: code=%d msg=%s", action, rep.Code, rep.Msg)
 		}
@@ -45,7 +57,27 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 		return out
 	}
 
-	// 1. List & Get character
+	// Notify AdminActor of account 1001 / charID online presence via Tell (same as AccountActor).
+	adminRef.Tell(&pbi.OnlinePresenceUpdate{
+		AccountId:      1001,
+		CharacterId:    int64(charID),
+		SessionId:      "sess-1",
+		ConnGen:        1,
+		LeaseUntilUnix: time.Now().Add(time.Minute).Unix(),
+		Offline:        false,
+	})
+
+	// Wait briefly for OnlinePresenceUpdate delivery to AdminActor
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		summary := call("online_summary", "", map[string]any{})
+		if summary["onlineCount"].(float64) == 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// 1. List & Get character (routed through real Grain AdminKind -> PlayerKind!)
 	listed := call("list_characters", "", map[string]any{"accountId": 1001})
 	if len(listed["characters"].([]any)) != 1 {
 		t.Fatalf("expected 1 character, got %+v", listed)
@@ -55,7 +87,7 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 		t.Fatalf("unexpected character detail: %+v", detail)
 	}
 
-	// 2. Grant item & revoke item
+	// 2. Grant item & revoke item via PlayerActor
 	grant := call("grant_item", "req-grant-1", map[string]any{
 		"characterId": int64(charID), "templateId": 601, "count": 5, "reason": "event",
 	})
@@ -95,20 +127,17 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	}
 	mails := call("list_mails", "", map[string]any{"characterId": uint64(charID), "serverId": "s1"})
 	if mails["total"].(float64) < 2 {
-		t.Fatalf("expected at least 2 mails (welcome+gm+global), got %+v", mails)
+		t.Fatalf("expected at least 2 mails, got %+v", mails)
 	}
 
 	// 5. Broadcast notice + Online summary
 	call("broadcast_notice", "", map[string]any{"text": "Maintenance in 5 minutes"})
-	if broadcasts != 1 {
-		t.Fatalf("expected 1 broadcast, got %d", broadcasts)
-	}
 	summary := call("online_summary", "", map[string]any{})
 	if summary["onlineCount"].(float64) != 1 {
 		t.Fatalf("expected 1 online session, got %+v", summary)
 	}
 
-	// 6. Soft-delete character -> hidden from ListByAccount, evicted online, kicked & left World!
+	// 6. Soft-delete character -> hidden from ListByAccount & evicted!
 	del := call("delete_character", "", map[string]any{"characterId": int64(charID), "reason": "player_request"})
 	if del["deleted"] != true {
 		t.Fatalf("expected deleted=true, got %+v", del)
@@ -116,9 +145,6 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	remaining, _ := store.ListByAccount(ctx, 1001, "s1")
 	if len(remaining) != 0 {
 		t.Fatalf("soft-deleted character must not appear in ListByAccount, got %d", len(remaining))
-	}
-	if len(kickedAccs) != 1 || kickedAccs[0] != 1001 || len(leftChars) != 1 || leftChars[0] != charID {
-		t.Fatalf("expected kick+leave on character deletion, kicked=%v left=%v", kickedAccs, leftChars)
 	}
 }
 

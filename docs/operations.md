@@ -83,7 +83,7 @@ unset GRAFANA_ADMIN_PASSWORD
 | 帧耗时 | grain_frame_seconds | 只计 Region 帧邮箱处理，边界协调延迟另看 Robot |
 | 空间争用 | grain_lease_waits_total、grain_lease_rejections_total | 前者统计排队，后者统计超时和队列满 |
 | 视野 | grain_area_batches_total、grain_area_pushes_total | World 批次和 Gate 客户端推送分别计数 |
-| 网络 | grain_connections、grain_ws_bytes_total | 会话数和下行 Protobuf 字节，未含 WS/TCP 头 |
+| 网络 | grain_connections、grain_ws_bytes_total | 活跃连接数和下行 Protobuf 字节，未含 WS/TCP 头 |
 | 可用性 | grain_safe_retries_total、grain_unavailable_total | 会话层实际重试次数与最终 503 |
 | 进程 | process_cpu_seconds_total、go_memstats_heap_alloc_bytes | CPU 秒数的速率为使用核数，堆存量与每帧分配量不同 |
 
@@ -146,7 +146,7 @@ go test ./...
 GRAIN_TEST_MONGO_URI=mongodb://127.0.0.1:37017 go test -race -count=1 ./apps/game/internal/...
 ```
 
-平时按改动选择 make model、make table 或 make config。生成时间戳也会变化。make model 先生成公共模型再生成玩家模型，并运行嵌套路径、空子模型、列表编码和替换测试。协议文件仍使用原 protobuf 流程。升级后 Gate 读取 GetWsPath 和 GetWsSubKey，TOML 键不变。
+平时按改动选择 make model、make table 或 make config。生成时间戳也会变化。make model 重新生成各服务 gsgen 模型并运行嵌套路径、空子模型与列表编码测试。协议文件仍使用原 protobuf 流程。升级后 Gate 读取 GetWsPath（旧 wsSubKey 已由 `gate_endpoints` 替代并移除）。
 
 **旧数据检查** 需在升级已有数据库前按 BSON 类型检查 player.game.mailbox.mail_ids 和 mail.rewards。新版列表以数组保存。若历史数据存在数字键文档，先备份并在副本按数字下标迁移，验证元素顺序与数量后再切换。不要把缺失字段当作空文档批量覆盖。本轮只验证独立测试库和构造样本，未检查或迁移云数据库。
 
@@ -296,7 +296,7 @@ GRAIN_ADMIN_RESET_PASSWORD='NewStrong#Password2026' \
 ```
 
 ```bash
-# 全仓库构建与竞态验证（含 GM/Ops 控制台、WS/TCP+TLS/KCP 多协议、跨协议顶号、正式版邮件、配置基线校验与 Redis 集成）
+# 全仓库构建与竞态验证（需本地 etcd + Redis，CI 已自动拉起）
 go build ./apps/...
-GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...
+GRAIN_TEST_ETCD_ENDPOINTS=127.0.0.1:2379 GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...
 ```

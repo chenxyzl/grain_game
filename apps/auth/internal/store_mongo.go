@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gomodule/redigo/redis"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/security"
 )
 
 // MongoStore persists Auth accounts and sessions in MongoDB.
@@ -268,102 +268,26 @@ func (s *MongoStore) Close() error {
 	return s.client.Disconnect(ctx)
 }
 
-var rateLimitScript = redis.NewScript(1, `
-local current = redis.call("INCR", KEYS[1])
-if current == 1 then
-    redis.call("PEXPIRE", KEYS[1], ARGV[1])
-end
-local ttl = redis.call("PTTL", KEYS[1])
-if ttl < 0 then
-    redis.call("PEXPIRE", KEYS[1], ARGV[1])
-    ttl = tonumber(ARGV[1])
-end
-return {current, ttl}
-`)
-
-// RedisRateLimiter implements fixed-window rate limiting backed by Redis.
-type RedisRateLimiter struct {
-	pool   *redis.Pool
-	prefix string
-}
-
-func NewRedisRateLimiter(pool *redis.Pool, prefix string) *RedisRateLimiter {
-	return &RedisRateLimiter{pool: pool, prefix: prefix}
-}
-
-func (r *RedisRateLimiter) Ping(context.Context) error {
-	conn := r.pool.Get()
-	defer conn.Close()
-	if _, err := redis.String(conn.Do("PING")); err != nil {
-		return ErrStoreUnavailable
-	}
-	return nil
-}
-
-func (r *RedisRateLimiter) Allow(_ context.Context, key string, limit int, window time.Duration, _ time.Time) (bool, time.Duration, error) {
-	conn := r.pool.Get()
-	defer conn.Close()
-	res, err := redis.Int64s(rateLimitScript.Do(conn, r.prefix+":"+key, window.Milliseconds()))
-	if err != nil || len(res) != 2 {
-		return false, 0, ErrStoreUnavailable
-	}
-	if int(res[0]) > limit {
-		return false, time.Duration(res[1]) * time.Millisecond, nil
-	}
-	return true, 0, nil
-}
-
-func (r *RedisRateLimiter) Close() error {
-	return r.pool.Close()
-}
-
 // OpenStores connects to MongoDB and Redis using private configuration.
-func OpenStores() (*MongoStore, *RedisRateLimiter, *RedisTicketStore, error) {
-	uri, user, password := config.Mongo()
-	addr, ru, rp := config.Redis()
-	if uri == "" || addr == "" {
-		return nil, nil, nil, errors.New("MongoDB and Redis configuration required for Auth")
-	}
-	opts := options.Client().ApplyURI(uri)
-	if user != "" {
-		opts.SetAuth(options.Credential{Username: user, Password: password, AuthSource: "admin"})
-	}
+func OpenStores() (*MongoStore, *security.RedisRateLimiter, *RedisTicketStore, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx, opts)
+	client, db, err := mongo_helper.Connect(ctx)
 	if err != nil {
-		return nil, nil, nil, errors.New("invalid MongoDB configuration")
+		return nil, nil, nil, err
 	}
-	if err := client.Ping(ctx, nil); err != nil {
-		_ = client.Disconnect(context.Background())
-		return nil, nil, nil, mongo_helper.FormatPingError(err)
-	}
-	app := config.Get().GetApp()
-	store, err := NewMongoStore(ctx, client, app)
+	store, err := NewMongoStore(ctx, client, db.Name())
 	if err != nil {
 		_ = client.Disconnect(context.Background())
 		return nil, nil, nil, err
 	}
-	pool := &redis.Pool{
-		MaxIdle:     3,
-		MaxActive:   16,
-		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr,
-				redis.DialUsername(ru),
-				redis.DialPassword(rp),
-				redis.DialConnectTimeout(time.Second),
-				redis.DialReadTimeout(time.Second),
-				redis.DialWriteTimeout(time.Second),
-			)
-		},
-	}
-	limiter := NewRedisRateLimiter(pool, app+":auth:rl")
-	if err := limiter.Ping(ctx); err != nil {
+	pool, err := security.OpenRedisPool()
+	if err != nil {
 		_ = store.Close()
-		_ = limiter.Close()
-		return nil, nil, nil, errors.New("Redis ping failed")
+		return nil, nil, nil, err
 	}
+	app := config.Get().GetApp()
+	limiter := security.NewRedisRateLimiter(pool, app+":auth:rl", ErrStoreUnavailable, true)
 	tickets := NewRedisTicketStore(pool, app+":auth:ticket")
 	return store, limiter, tickets, nil
 }

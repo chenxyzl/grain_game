@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+
+	"grain_game/apps/shared/security"
 )
 
 // 后台认证、RBAC 与审批流共用的领域错误定义。
@@ -104,7 +106,7 @@ func BootstrapAdminStore(ctx context.Context, store AdminStore, username, passwo
 	if err := ValidatePassword(password); err != nil {
 		return fmt.Errorf("invalid bootstrap password: %w", err)
 	}
-	hash, err := HashPassword(password, DefaultArgon2Params())
+	hash, err := security.HashPassword(password, security.DefaultArgon2Params())
 	if err != nil {
 		return fmt.Errorf("hash bootstrap password: %w", err)
 	}
@@ -152,7 +154,7 @@ func BreakGlassResetPassword(ctx context.Context, store AdminStore, sessions Ses
 	if err := store.EnsureBuiltInRoles(ctx, BuiltInRoles(now)); err != nil {
 		return nil, err
 	}
-	hash, err := HashPassword(newPassword, DefaultArgon2Params())
+	hash, err := security.HashPassword(newPassword, security.DefaultArgon2Params())
 	if err != nil {
 		return nil, err
 	}

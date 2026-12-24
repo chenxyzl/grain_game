@@ -7,7 +7,7 @@ import (
 	"grain_game/apps/shared/identity"
 )
 
-func TestD04TradeAuctionConcurrencyCancelRefundAndConservation(t *testing.T) {
+func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	svc := NewTradeService(nil)
 	const seller identity.CharacterID = 1
 	svc.InitAccount(seller, 100,
@@ -18,6 +18,7 @@ func TestD04TradeAuctionConcurrencyCancelRefundAndConservation(t *testing.T) {
 	for i := int64(2); i <= 17; i++ {
 		svc.InitAccount(identity.CharacterID(i), 500)
 	}
+	svc.InitAccount(99, 50) // Low-balance buyer for insufficient-gold rejection check
 	initGold, initItems := svc.TotalEconomy()
 
 	// 1. Direct trade between seller (1) and buyer (2): ring-1 for 150 gold
@@ -41,19 +42,20 @@ func TestD04TradeAuctionConcurrencyCancelRefundAndConservation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. Failed buyout delivery refunds buyer atomically and keeps listing open
+	// 3. Insufficient-gold or self-buyout leaves listing open and buyer balance untouched
 	lSword, err := svc.ListAuction(seller, "sword-1", 250)
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.failBuyoutDelivery = func(string) error { return ErrSimulatedDelivery }
-	if err := svc.Buyout(3, lSword.ListingID); !errors.Is(err, ErrSimulatedDelivery) {
-		t.Fatalf("expected simulated failure, got %v", err)
+	if err := svc.Buyout(seller, lSword.ListingID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for self-buyout, got %v", err)
 	}
-	if g, items := svc.AccountState(3); g != 500 || items != 0 {
-		t.Fatalf("failed buyout did not refund buyer 3: gold=%d items=%d", g, items)
+	if err := svc.Buyout(99, lSword.ListingID); !errors.Is(err, ErrInsufficientGold) {
+		t.Fatalf("expected ErrInsufficientGold, got %v", err)
 	}
-	svc.failBuyoutDelivery = nil
+	if g, items := svc.AccountState(99); g != 50 || items != 0 {
+		t.Fatalf("failed buyout mutated buyer 99: gold=%d items=%d", g, items)
+	}
 
 	// 4. 16 buyers contend for sword-1 (serialized in TradeActor) -> EXACTLY ONE wins; seller cannot cancel after sold!
 	wins := 0

@@ -10,7 +10,6 @@ import (
 
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
-	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
@@ -73,7 +72,7 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 	case "send_mail":
 		return h.handleSendMail(ctx, cmd.RequestId, cmd.Payload)
 	case "send_global_mail":
-		return h.handleSendGlobalMail(ctx, cmd.RequestId, cmd.Payload)
+		return h.handleSendGlobalMail(ctx, cmd.Payload)
 	case "list_mails":
 		return h.handleListMails(ctx, cmd.Payload)
 	case "delete_mail":
@@ -92,6 +91,9 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 }
 
 func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.CharacterID, cmd *pbi.AdminCommand) *pbi.AdminReply {
+	if h.execPlayerOp == nil {
+		return errReply(503, "player actor router unavailable")
+	}
 	op := &pbi.PlayerAdminOp{
 		CharacterId: int64(charID),
 		Action:      cmd.Action,
@@ -99,34 +101,7 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		RequestId:   cmd.RequestId,
 		Payload:     cmd.Payload,
 	}
-	if h.execPlayerOp != nil {
-		return h.execPlayerOp(ctx, charID, op)
-	}
-	// Standalone fallback for unit tests without a running Grain system:
-	// instantiates a standard Player with all IPlayerModule implementations bound to CharacterCache.
-	svc := &Services{
-		charStore: h.charStore,
-		gameplay:  h.gameplay,
-	}
-	p := NewPlayer()
-	cache := NewCharacterCache(h.charStore, 0, charID)
-	ensureLoaded := func(lCtx context.Context, _ identity.AccountID, _ identity.CharacterID, allowDeleted bool) (*model.Character, bool, error) {
-		var (
-			c   *model.Character
-			err error
-		)
-		if allowDeleted {
-			c, err = cache.LoadAllowDeleted(lCtx)
-		} else {
-			c, err = cache.Load(lCtx)
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		firstInit := p.BindCharacter(cache)
-		return c, firstInit, nil
-	}
-	rep := svc.execPlayerAdminOp(ctx, p, ensureLoaded, op)
+	rep := h.execPlayerOp(ctx, charID, op)
 	if op.Action == "get_character" && rep != nil && rep.Code == 0 && h.online != nil {
 		var m map[string]any
 		if json.Unmarshal(rep.Payload, &m) == nil {
@@ -312,7 +287,7 @@ func (h *AdminHandler) handleSendMail(ctx context.Context, reqID string, raw []b
 	return okReply(map[string]any{"mailId": sent.ID, "toCharacterId": sent.ToUID})
 }
 
-func (h *AdminHandler) handleSendGlobalMail(ctx context.Context, reqID string, raw []byte) *pbi.AdminReply {
+func (h *AdminHandler) handleSendGlobalMail(ctx context.Context, raw []byte) *pbi.AdminReply {
 	var req struct {
 		ServerID string               `json:"serverId"`
 		Title    string               `json:"title"`

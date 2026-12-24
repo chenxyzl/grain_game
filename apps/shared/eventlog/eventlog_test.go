@@ -52,14 +52,14 @@ func TestEventLogCategorySeparationJSONLAndAuditTail(t *testing.T) {
 		}
 	}
 
-	// ReadRecentAudit returns newest-first and supports role filtering across restarts.
-	all := l.ReadRecentAudit("", 10)
+	// ReadAuditFiltered returns newest-first and supports role filtering across restarts.
+	all := l.ReadAuditFiltered(AuditFilter{Limit: 10})
 	if len(all) != 2 || all[0].Action != "broadcast_notice" || all[1].Action != "adjust_gold" {
-		t.Fatalf("unexpected ReadRecentAudit all: %+v", all)
+		t.Fatalf("unexpected ReadAuditFiltered all: %+v", all)
 	}
-	gmOnly := l.ReadRecentAudit("gm", 10)
+	gmOnly := l.ReadAuditFiltered(AuditFilter{Role: "gm", Limit: 10})
 	if len(gmOnly) != 1 || gmOnly[0].Operator != "alice" {
-		t.Fatalf("unexpected ReadRecentAudit gm: %+v", gmOnly)
+		t.Fatalf("unexpected ReadAuditFiltered gm: %+v", gmOnly)
 	}
 }
 
@@ -84,7 +84,7 @@ func TestEventLogConcurrentWritesRaceFree(t *testing.T) {
 	}
 	wg.Wait()
 
-	got := l.ReadRecentAudit("gm", 200)
+	got := l.ReadAuditFiltered(AuditFilter{Role: "gm", Limit: 200})
 	if len(got) != 160 {
 		t.Fatalf("expected 160 audit entries, got %d", len(got))
 	}

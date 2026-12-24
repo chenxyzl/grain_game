@@ -19,9 +19,13 @@ import (
 )
 
 const (
-	defaultNPCRespawnDelay = 3 * time.Second
-	combatActorName        = "overworld"
-	seasonRankActorName    = "global"
+	combatActorName     = "overworld"
+	seasonRankActorName = "global"
+)
+
+var (
+	errCombatActorUnavailable = errors.New("world combat actor unavailable")
+	errSeasonActorUnavailable = errors.New("season rank actor unavailable")
 )
 
 // GameplayHub 负责将邮件、战斗（路由至 World CombatActor）、赛季排行（路由至 SeasonRankActor）
@@ -29,30 +33,12 @@ const (
 type GameplayHub struct {
 	sys                 *grain.System
 	mail                *MailService
-	combat              *combat.Engine
-	seasons             *SeasonRankService
-	instances           *world.InstanceManager
-	npcRespawnDelay     time.Duration
-	pendingNPCRespawns  map[uint64]time.Time
-	syncNPC             func(npcID uint64, hp, maxHP int32, dead bool)
 	notifyPlayerDamaged func(ctx context.Context, charID identity.CharacterID)
 	teleportPlayer      func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
 }
 
 func NewGameplayHub(mail *MailService) *GameplayHub {
-	instMgr := world.NewInstanceManager(nil)
-	instMgr.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
-	instMgr.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
-	_, _ = instMgr.CreateInstance("w1", "main", "overworld")
-
-	return &GameplayHub{
-		mail:               mail,
-		combat:             combat.NewDefaultEngine(),
-		seasons:            NewSeasonRankService(nil, nil),
-		instances:          instMgr,
-		npcRespawnDelay:    defaultNPCRespawnDelay,
-		pendingNPCRespawns: make(map[uint64]time.Time),
-	}
+	return &GameplayHub{mail: mail}
 }
 
 // AttachSystem binds the Grain system so Combat and SeasonRank route via lock-free cluster actors.
@@ -60,43 +46,15 @@ func (h *GameplayHub) AttachSystem(sys *grain.System) {
 	h.sys = sys
 }
 
-// SetWorldSyncers attaches push callbacks used in standalone tests or PvP victim refresh.
-func (h *GameplayHub) SetWorldSyncers(syncNPC func(npcID uint64, hp, maxHP int32, dead bool), notifyPlayerDamaged func(ctx context.Context, charID identity.CharacterID)) {
-	h.syncNPC = syncNPC
-	h.notifyPlayerDamaged = notifyPlayerDamaged
+// SetPlayerDamageNotifier attaches a callback to refresh a PvP victim's Avatar HP snapshot.
+func (h *GameplayHub) SetPlayerDamageNotifier(fn func(ctx context.Context, charID identity.CharacterID)) {
+	h.notifyPlayerDamaged = fn
 }
 
 // SetPlayerTeleporter attaches an authoritative World teleport callback used by Respawn.
 func (h *GameplayHub) SetPlayerTeleporter(fn func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)) {
 	h.teleportPlayer = fn
 }
-
-// SetNPCRespawnDelay configures the respawn delay for standalone combat tests.
-func (h *GameplayHub) SetNPCRespawnDelay(d time.Duration) {
-	if d <= 0 {
-		d = defaultNPCRespawnDelay
-	}
-	h.npcRespawnDelay = d
-}
-
-// StepNPCRespawns advances any pending NPC respawns due at or before now (used in standalone tests
-// without background time.AfterFunc goroutines; production uses World CombatActor.ScheduleOnce).
-func (h *GameplayHub) StepNPCRespawns(now time.Time) {
-	for npcID, readyAt := range h.pendingNPCRespawns {
-		if now.Before(readyAt) {
-			continue
-		}
-		delete(h.pendingNPCRespawns, npcID)
-		targetID := world.ID{Number: npcID, NPC: true}
-		spawnPos := world.Point{X: int32(150 * npcID), Y: 0}
-		if err := h.combat.Respawn(targetID, spawnPos); err == nil && h.syncNPC != nil {
-			hp, maxHP, _, _ := h.combat.UnitStatus(targetID)
-			h.syncNPC(npcID, hp, maxHP, false)
-		}
-	}
-}
-
-func (h *GameplayHub) Close() {}
 
 func (h *GameplayHub) Mail() *MailService { return h.mail }
 
@@ -116,15 +74,10 @@ func (h *GameplayHub) seasonRef() (grain.ActorRef, bool) {
 	return ref, err == nil
 }
 
-func isOffensiveSkillID(skillID uint32) bool {
-	return skillID == 1
-}
-
-// RegisterPlayerCombat registers a loaded PlayerActor into Combat (World CombatActor in cluster mode)
+// RegisterPlayerCombat registers a loaded PlayerActor into World CombatActor
 // and sends welcome mail ONLY when isNew == true (first-ever character load).
 func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnapshot {
 	charID := p.CharID()
-	uid := world.ID{Number: uint64(charID)}
 	baseMod := giface.GetMust[iface.IBase](p)
 	attrMod := giface.GetMust[iface.IAttr](p)
 	snap := h.RefreshPlayerStats(p)
@@ -137,19 +90,8 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 			Defense: snap.Defense,
 			Faction: baseMod.GetFaction(),
 		})
-	} else {
-		if _, _, _, exists := h.combat.UnitStatus(uid); !exists {
-			h.combat.UpsertUnit(uid, world.Point{}, snap.MaxHp, snap.Attack, snap.Defense)
-			h.combat.SetUnitFaction(uid, baseMod.GetFaction())
-			_ = h.combat.LearnSkill(uid, 1)
-			_ = h.combat.LearnSkill(uid, 2)
-			_ = h.combat.LearnSkill(uid, 3)
-		} else {
-			h.combat.SetUnitFaction(uid, baseMod.GetFaction())
-			h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
-		}
 	}
-	if isNew {
+	if isNew && h.mail != nil {
 		_, _ = h.mail.SendSystemMail(context.Background(), &MailRecord{
 			ToUID:          uint64(charID),
 			Title:          "Welcome to Grain Frontier",
@@ -163,9 +105,8 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 }
 
 // RefreshPlayerStats recomputes derived attributes from PlayerActor's modules (IBase, IEquip, IMount)
-// and synchronizes combat unit maxHP/attack/defense.
+// and synchronizes World CombatActor unit maxHP/attack/defense.
 func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
-	uid := world.ID{Number: uint64(p.CharID())}
 	attrMod := giface.GetMust[iface.IAttr](p)
 	var (
 		hp int32
@@ -188,53 +129,36 @@ func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
 		})
 		return snap
 	}
-	hp, _, _, ok = h.combat.UnitStatus(uid)
-	snap := attrMod.Recompute(hp, ok)
-	if ok {
-		h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
-	}
-	return snap
+	return attrMod.Recompute(0, false)
 }
 
-// SyncMovement keeps combat coordinates and safe-zone state aligned with authoritative World replies.
+// SyncMovement keeps World CombatActor coordinates and safe-zone state aligned with authoritative World replies.
 func (h *GameplayHub) SyncMovement(charID identity.CharacterID, mv *ret.Move_Reply) {
 	if mv == nil || charID <= 0 {
 		return
 	}
-	if ref, ok := h.combatRef(); ok {
-		ref.Tell(&pbi.CombatUpsertUnit{
-			Uid:           uint64(charID),
-			X:             mv.X,
-			Y:             mv.Y,
-			NonCombat:     mv.NonCombat,
-			UpdatePosOnly: true,
-		})
-		for _, n := range mv.Nearby {
-			if n == nil || !n.Npc {
-				continue
-			}
-			ref.Tell(&pbi.CombatUpsertUnit{
-				Uid:           n.Id,
-				Npc:           true,
-				X:             n.X,
-				Y:             n.Y,
-				UpdatePosOnly: true,
-			})
-		}
+	ref, ok := h.combatRef()
+	if !ok {
 		return
 	}
-	h.combat.UpdateUnitPosition(world.ID{Number: uint64(charID)}, world.Point{X: mv.X, Y: mv.Y}, mv.NonCombat)
+	ref.Tell(&pbi.CombatUpsertUnit{
+		Uid:           uint64(charID),
+		X:             mv.X,
+		Y:             mv.Y,
+		NonCombat:     mv.NonCombat,
+		UpdatePosOnly: true,
+	})
 	for _, n := range mv.Nearby {
 		if n == nil || !n.Npc {
 			continue
 		}
-		npcID := world.ID{Number: n.Id, NPC: true}
-		if _, _, _, ok := h.combat.UnitStatus(npcID); !ok {
-			h.combat.UpsertUnit(npcID, world.Point{X: n.X, Y: n.Y}, 240, 35, 5)
-			h.combat.SetUnitFaction(npcID, combat.FactionHostile)
-		} else {
-			h.combat.UpdateUnitPosition(npcID, world.Point{X: n.X, Y: n.Y}, false)
-		}
+		ref.Tell(&pbi.CombatUpsertUnit{
+			Uid:           n.Id,
+			Npc:           true,
+			X:             n.X,
+			Y:             n.Y,
+			UpdatePosOnly: true,
+		})
 	}
 }
 
@@ -280,8 +204,6 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 				ref.Tell(&pbi.CombatUpsertUnit{
 					Uid: uint64(charID), MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense, Faction: snap.Faction, UpdateStatsOnly: true,
 				})
-			} else {
-				h.combat.UpdateUnitStats(uid, snap.MaxHp, snap.Attack, snap.Defense)
 			}
 			return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: snap.MaxHp}, nil
 		}
@@ -342,15 +264,17 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			reply.Code = 400
 			return reply
 		}
-		if ref, ok := h.combatRef(); ok {
-			rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatLearnSkill{Uid: uint64(charID), SkillId: req.SkillId})
-			if askErr != nil {
-				err = askErr
-			} else if !rep.Ok {
-				err = errors.New(rep.Msg)
-			}
-		} else {
-			err = h.combat.LearnSkill(uid, req.SkillId)
+		ref, ok := h.combatRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errCombatActorUnavailable.Error()
+			return reply
+		}
+		rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatLearnSkill{Uid: uint64(charID), SkillId: req.SkillId})
+		if askErr != nil {
+			err = askErr
+		} else if !rep.Ok {
+			err = errors.New(rep.Msg)
 		}
 		out = &ret.LearnSkill_Reply{SkillId: req.SkillId}
 
@@ -360,15 +284,17 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			reply.Code = 400
 			return reply
 		}
-		if ref, ok := h.combatRef(); ok {
-			rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatSelectTarget{Uid: uint64(charID), TargetId: req.TargetId, Npc: req.Npc})
-			if askErr != nil {
-				err = askErr
-			} else if !rep.Ok {
-				err = errors.New(rep.Msg)
-			}
-		} else {
-			err = h.combat.SelectTarget(uid, world.ID{Number: req.TargetId, NPC: req.Npc})
+		ref, ok := h.combatRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errCombatActorUnavailable.Error()
+			return reply
+		}
+		rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatSelectTarget{Uid: uint64(charID), TargetId: req.TargetId, Npc: req.Npc})
+		if askErr != nil {
+			err = askErr
+		} else if !rep.Ok {
+			err = errors.New(rep.Msg)
 		}
 		out = &ret.SelectTarget_Reply{TargetId: req.TargetId, Npc: req.Npc}
 
@@ -378,46 +304,27 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			reply.Code = 400
 			return reply
 		}
-		if mountMod.ActiveMount() != 0 && isOffensiveSkillID(req.SkillId) {
+		if mountMod.ActiveMount() != 0 && combat.IsOffensiveSkillID(req.SkillId) {
 			reply.Code = 409
 			reply.Msg = "cannot attack while mounted"
 			return reply
 		}
+		ref, ok := h.combatRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errCombatActorUnavailable.Error()
+			return reply
+		}
 		var castReply *ret.CastSkill_Reply
-		if ref, ok := h.combatRef(); ok {
-			cr, askErr := grain.Ask[*pbi.CombatCastReply](ctx, ref, &pbi.CombatCastSkill{
-				Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
-			})
-			if askErr != nil {
-				err = askErr
-			} else if !cr.Ok {
-				err = errors.New(cr.Msg)
-			} else {
-				castReply = cr.Result
-			}
+		cr, askErr := grain.Ask[*pbi.CombatCastReply](ctx, ref, &pbi.CombatCastSkill{
+			Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
+		})
+		if askErr != nil {
+			err = askErr
+		} else if !cr.Ok {
+			err = errors.New(cr.Msg)
 		} else {
-			now := time.Now().UTC()
-			res, castErr := h.combat.CastSkill(uid, req.SkillId, req.CastId, now)
-			err = castErr
-			if err == nil && res != nil {
-				if res.TargetID.NPC && res.Damage > 0 {
-					if res.TargetDead {
-						if h.syncNPC != nil {
-							h.syncNPC(res.TargetID.Number, 0, res.TargetMaxHP, true)
-						}
-						h.pendingNPCRespawns[res.TargetID.Number] = now.Add(h.npcRespawnDelay)
-					} else if h.syncNPC != nil {
-						h.syncNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
-					}
-				}
-				castReply = &ret.CastSkill_Reply{
-					TargetId: res.TargetID.Number, TargetNpc: res.TargetID.NPC,
-					Damage: res.Damage, Healed: res.Healed, TargetHp: res.TargetHP,
-					TargetMaxHp: res.TargetMaxHP, TargetDead: res.TargetDead, BuffApplied: res.BuffApplied,
-					CasterHp: res.CasterHP, CasterMaxHp: res.CasterMaxHP,
-					CounterDamage: res.CounterDamage, CasterDead: res.CasterDead,
-				}
-			}
+			castReply = cr.Result
 		}
 		if err == nil && castReply != nil {
 			if castReply.TargetNpc && castReply.TargetDead {
@@ -426,8 +333,6 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 				_, _ = achMod.Unlock("first_kill", time.Now().UTC())
 				if sRef, ok := h.seasonRef(); ok {
 					sRef.Tell(&pbi.SeasonReportScore{ReportId: killEvt, CharacterId: int64(charID), Delta: 100})
-				} else {
-					h.seasons.ReportScore(killEvt, charID, 100)
 				}
 			}
 			if castReply.Healed > 0 || castReply.CounterDamage > 0 {
@@ -441,25 +346,23 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 		}
 
 	case ret.Rpc_Respawn:
+		ref, ok := h.combatRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errCombatActorUnavailable.Error()
+			return reply
+		}
 		spawnPos := world.Point{X: 0, Y: 0}
 		var hp, maxHP int32
-		if ref, ok := h.combatRef(); ok {
-			cr, askErr := grain.Ask[*pbi.CombatRespawnReply](ctx, ref, &pbi.CombatRespawn{
-				Uid: uint64(charID), X: spawnPos.X, Y: spawnPos.Y,
-			})
-			if askErr != nil {
-				err = askErr
-			} else if !cr.Ok {
-				err = errors.New(cr.Msg)
-			} else {
-				hp, maxHP = cr.Hp, cr.MaxHp
-			}
+		cr, askErr := grain.Ask[*pbi.CombatRespawnReply](ctx, ref, &pbi.CombatRespawn{
+			Uid: uint64(charID), X: spawnPos.X, Y: spawnPos.Y,
+		})
+		if askErr != nil {
+			err = askErr
+		} else if !cr.Ok {
+			err = errors.New(cr.Msg)
 		} else {
-			err = h.combat.Respawn(uid, spawnPos)
-			if err == nil {
-				h.combat.UpdateUnitPosition(uid, spawnPos, true)
-				hp, maxHP, _, _ = h.combat.UnitStatus(uid)
-			}
+			hp, maxHP = cr.Hp, cr.MaxHp
 		}
 		if err == nil {
 			snap := h.RefreshPlayerStats(p)
@@ -550,54 +453,23 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			reply.Code = 400
 			return reply
 		}
-		if sRef, ok := h.seasonRef(); ok {
-			sr, askErr := grain.Ask[*pbi.SeasonQueryTopReply](ctx, sRef, &pbi.SeasonQueryTop{SeasonId: req.SeasonId, Limit: req.Limit})
-			if askErr != nil {
-				err = askErr
-			} else {
-				out = &ret.GetSeasonRank_Reply{SeasonId: sr.SeasonId, Rows: sr.Rows}
-			}
+		sRef, ok := h.seasonRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errSeasonActorUnavailable.Error()
+			return reply
+		}
+		sr, askErr := grain.Ask[*pbi.SeasonQueryTopReply](ctx, sRef, &pbi.SeasonQueryTop{SeasonId: req.SeasonId, Limit: req.Limit})
+		if askErr != nil {
+			err = askErr
 		} else {
-			sid := req.SeasonId
-			if sid == 0 {
-				sid = h.seasons.ActiveSeason()
-			}
-			var rows []SeasonRankEntry
-			rows, err = h.seasons.Top(sid, int(req.Limit))
-			if err == nil {
-				rep := &ret.GetSeasonRank_Reply{SeasonId: sid}
-				for _, row := range rows {
-					rep.Rows = append(rep.Rows, &ret.SeasonRankRow{Rank: int32(row.Rank), CharacterId: int64(row.CharacterID), Score: row.Score})
-				}
-				out = rep
-			}
+			out = &ret.GetSeasonRank_Reply{SeasonId: sr.SeasonId, Rows: sr.Rows}
 		}
 
 	case ret.Rpc_ClaimSeasonReward:
-		var req ret.ClaimSeasonReward_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.SeasonId == 0 {
-			reply.Code = 400
-			return reply
-		}
-		var reward int64
-		if sRef, ok := h.seasonRef(); ok {
-			sr, askErr := grain.Ask[*pbi.SeasonClaimRewardReply](ctx, sRef, &pbi.SeasonClaimReward{SeasonId: req.SeasonId, CharacterId: int64(charID)})
-			if askErr != nil {
-				err = askErr
-			} else if !sr.Ok {
-				err = errors.New(sr.Msg)
-			} else {
-				reward = sr.RewardGold
-				if reward > 0 {
-					_, _ = walletMod.Credit(fmt.Sprintf("season:%d:%d", req.SeasonId, charID), iface.CurrencyGold, reward)
-				}
-			}
-		} else {
-			reward, err = h.seasons.ClaimSeasonReward(req.SeasonId, charID, walletMod)
-		}
-		if err == nil {
-			out = &ret.ClaimSeasonReward_Reply{SeasonId: req.SeasonId, RewardGold: reward}
-		}
+		reply.Code = 501
+		reply.Msg = "season settlement not enabled"
+		return reply
 
 	case ret.Rpc_SwitchInstance:
 		var req ret.SwitchInstance_Request
@@ -605,40 +477,26 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			reply.Code = 400
 			return reply
 		}
-		if cRef, ok := h.combatRef(); ok {
-			ir, askErr := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
-				Uid:         uid.Number,
-				WorldId:     "w1",
-				MapId:       req.MapId,
-				FromSceneId: p.curSceneID,
-				ToSceneId:   req.SceneId,
-			})
-			if askErr != nil {
-				err = askErr
-			} else if !ir.Ok {
-				err = errors.New(ir.Msg)
-			} else {
-				p.curSceneID = ir.SceneId
-				out = &ret.SwitchInstance_Reply{WorldId: ir.WorldId, MapId: ir.MapId, SceneId: ir.SceneId}
-			}
+		cRef, ok := h.combatRef()
+		if !ok {
+			reply.Code = 503
+			reply.Msg = errCombatActorUnavailable.Error()
+			return reply
+		}
+		ir, askErr := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
+			Uid:         uid.Number,
+			WorldId:     "w1",
+			MapId:       req.MapId,
+			FromSceneId: p.curSceneID,
+			ToSceneId:   req.SceneId,
+		})
+		if askErr != nil {
+			err = askErr
+		} else if !ir.Ok {
+			err = errors.New(ir.Msg)
 		} else {
-			var target *world.SceneInstance
-			if req.SceneId != "" {
-				var ok bool
-				target, ok = h.instances.GetInstance("w1", req.SceneId)
-				if !ok {
-					target, err = h.instances.CreateInstance("w1", req.MapId, req.SceneId)
-				}
-			} else {
-				target, err = h.instances.CreateInstance("w1", req.MapId, "")
-			}
-			if err == nil && target != nil {
-				err = h.instances.SwitchInstance("w1", uid, p.curSceneID, target.SceneID, world.Point{})
-				if err == nil {
-					p.curSceneID = target.SceneID
-					out = &ret.SwitchInstance_Reply{WorldId: target.WorldID, MapId: target.MapID, SceneId: target.SceneID}
-				}
-			}
+			p.curSceneID = ir.SceneId
+			out = &ret.SwitchInstance_Reply{WorldId: ir.WorldId, MapId: ir.MapId, SceneId: ir.SceneId}
 		}
 
 	default:

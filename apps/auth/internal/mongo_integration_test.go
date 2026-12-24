@@ -11,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"grain_game/apps/shared/security"
 )
 
 func TestMongoStoreIntegration(t *testing.T) {
@@ -81,7 +82,7 @@ func TestRedisRateLimiterIntegration(t *testing.T) {
 	defer pool.Close()
 
 	prefix := "grain_test_rl_" + primitive.NewObjectID().Hex()
-	rl := NewRedisRateLimiter(pool, prefix)
+	rl := security.NewRedisRateLimiter(pool, prefix, ErrStoreUnavailable, false)
 	ctx := context.Background()
 	if err := rl.Ping(ctx); err != nil {
 		t.Fatal(err)

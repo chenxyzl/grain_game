@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
+	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
 	"grain_game/proto/gen/ret"
 )
@@ -165,7 +163,7 @@ func (s *runStats) playFormal(opt formalOptions, index, steps int) error {
 func (s *runStats) play(host string, index, steps int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	c, _, _, err := ws.Dial(ctx, host+"?token="+randomKey())
+	c, err := aconn.DialWS(ctx, host+"?token="+randomHex(32))
 	if err != nil {
 		return fmt.Errorf("connect failed")
 	}
@@ -178,10 +176,11 @@ func (s *runStats) play(host string, index, steps int) error {
 			return nil, err
 		}
 		packet, err := proto.Marshal(&ret.ReqPack{Sn: sn, RpcId: int32(id), Data: data})
-		if err != nil || c.SetDeadline(time.Now().Add(12*time.Second)) != nil || wsutil.WriteClientBinary(c, packet) != nil {
+		deadline := time.Now().Add(12 * time.Second)
+		if err != nil || c.WritePacket(packet, deadline) != nil {
 			return nil, fmt.Errorf("send failed")
 		}
-		return s.read(c, sn, &seq, id)
+		return s.read(c, deadline, sn, &seq, id)
 	}
 	var state ret.Move_Reply
 	r, err := call(ret.Rpc_Move, &ret.Move_Request{})
@@ -233,9 +232,9 @@ func (s *runStats) play(host string, index, steps int) error {
 	}
 	return nil
 }
-func (s *runStats) read(c net.Conn, sn uint64, seq *uint64, id ret.Rpc_Id) (*ret.ReplyPack, error) {
+func (s *runStats) read(c *aconn.ClientConn, deadline time.Time, sn uint64, seq *uint64, id ret.Rpc_Id) (*ret.ReplyPack, error) {
 	for {
-		data, _, err := wsutil.ReadServerData(c)
+		data, err := c.ReadPacket(deadline, aconn.DefaultMaxPacketSize)
 		if err != nil {
 			return nil, err
 		}

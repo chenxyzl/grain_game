@@ -20,7 +20,9 @@ import (
 	"time"
 
 	"github.com/chenxyzl/aconn"
+	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/common"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -92,12 +94,12 @@ func sendPacketRPC(t *testing.T, pkt *aconn.ClientConn, sn uint64, rpcID ret.Rpc
 
 func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	local := &stubLocalAccount{}
+	st := &testClusterState{}
 	certFile, keyFile := generateTestTLSFiles(t)
 	const kcpSecret = "gate-test-kcp-aes256-secret"
 
-	// Single GateServer starts ONE aconn.Server hosting WSS + TCP/TLS + KCP simultaneously!
-	gate := NewGateServer("/ws", "127.0.0.1", "0", GateOptions{
+	// Single GateServer actor on real etcd-backed Grain cluster hosts WSS + TCP/TLS + KCP simultaneously!
+	tg := startWSSGate(t, GateOptions{
 		TLSCert:          certFile,
 		TLSKey:           keyFile,
 		TCPPort:          "0",
@@ -107,8 +109,12 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		ServerID:         "s1",
 		HandshakeTimeout: 300 * time.Millisecond,
 		AllowGuest:       false,
-		LocalHandler:     local,
-	})
+	},
+		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
+		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
+	)
+	gate := tg.gate
+	srv := tg.srv
 	gate.cache.accept(&pbi.RegionBatch{
 		X: 0, Y: 0, Started: 1, BaseVersion: 0,
 		Delta: &pbi.RegionDelta{
@@ -118,14 +124,9 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		},
 	}, time.Now())
 
-	srv, err := gate.StartServer(context.Background())
-	if err != nil {
-		t.Fatalf("gate.StartServer failed: %v", err)
-	}
-	defer srv.Shutdown(context.Background())
-	wssURL := "wss://" + srv.Addr(aconn.TransportWS).String() + "/ws"
-	tcpAddr := srv.Addr(aconn.TransportTCP).String()
-	kcpAddr := srv.Addr(aconn.TransportKCP).String()
+	wssURL := tg.wssURL
+	tcpAddr := tg.tcpAddr
+	kcpAddr := tg.kcpAddr
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
 
@@ -330,18 +331,21 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 			t.Fatalf("stat kcp handshake: %d", rep.Code)
 		}
 
-		// Wait briefly for all three connections to be tracked after handshake reply.
+		// Verify GateServer.ConnectionStats delegates directly to aconn.Server.Stats().
 		deadline := time.Now().Add(time.Second)
-		var total, wsC, tcpC, kcpC int64
+		var st aconn.Stats
 		for time.Now().Before(deadline) {
-			total, wsC, tcpC, kcpC = gate.ConnectionStats()
-			if wsC >= 1 && tcpC >= 1 && kcpC >= 1 {
+			st = gate.ConnectionStats()
+			if st.WS >= 1 && st.TCP >= 1 && st.KCP >= 1 {
 				break
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		if wsC < 1 || tcpC < 1 || kcpC < 1 || total != wsC+tcpC+kcpC {
-			t.Fatalf("unexpected connection stats: total=%d ws=%d tcp=%d kcp=%d", total, wsC, tcpC, kcpC)
+		if st.WS < 1 || st.TCP < 1 || st.KCP < 1 || st.Total != st.WS+st.TCP+st.KCP {
+			t.Fatalf("unexpected connection stats: %+v", st)
+		}
+		if srvStats := srv.Stats(); st != srvStats {
+			t.Fatalf("gate.ConnectionStats()=%+v != srv.Stats()=%+v", st, srvStats)
 		}
 
 		var buf bytes.Buffer

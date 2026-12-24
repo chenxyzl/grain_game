@@ -11,7 +11,7 @@ import (
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
-	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/utils"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -29,10 +29,9 @@ type formalConnState struct {
 	sess        grain.ActorRef
 	authed      atomic.Bool
 	rejected    bool
-	hsTimer     *time.Timer
-	stopLease   context.CancelFunc
-	stopWatch   func()
-	releaseConn func()
+	hsTimer   *time.Timer
+	stopLease context.CancelFunc
+	stopWatch func()
 }
 
 func (st *formalConnState) stopArea() {
@@ -46,9 +45,8 @@ type guestConnState struct {
 	uid         string
 	sock        *socket
 	sess        grain.ActorRef
-	joined      bool
-	stopWatch   func()
-	releaseConn func()
+	joined    bool
+	stopWatch func()
 }
 
 func (st *guestConnState) stopArea() {
@@ -78,13 +76,12 @@ func (g *GateServer) onConnOpen(c aconn.Conn) error {
 		if err != nil {
 			return err
 		}
-		g.sessions.Set(sess.ID(), c)
 		c.SetUserData(&guestConnState{
-			uid:         gu.uid,
-			sock:        &socket{conn: c},
-			sess:        sess,
-			releaseConn: g.trackConn(c.Transport()),
+			uid:  gu.uid,
+			sock: &socket{conn: c},
+			sess: sess,
 		})
+		metrics.Connections.Inc()
 		return nil
 	}
 	if g.verifier == nil {
@@ -101,6 +98,7 @@ func (g *GateServer) onConnOpen(c aconn.Conn) error {
 		}
 	})
 	c.SetUserData(st)
+	metrics.Connections.Inc()
 	return nil
 }
 
@@ -175,21 +173,21 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 		}
 		st.verified = verified
 		st.authed.Store(true)
+		sys := g.system()
+		if sys == nil {
+			return errGateAuthUnavailable
+		}
+		sess, err := sys.Spawn(func() grain.Actor {
+			return &session{auth: verified, directMove: g.directMove}
+		}, grain.WithKindName(common.SessionKind))
+		if err != nil {
+			return err
+		}
+		st.sess = sess
 		g.registerFormalConn(verified.AccountID, verified.ConnGen, c)
 		leaseCtx, stopLease := context.WithCancel(c.Context())
 		st.stopLease = stopLease
 		go g.monitorSessionLease(leaseCtx, verified, c)
-		st.releaseConn = g.trackConn(c.Transport())
-		if sys := g.system(); sys != nil {
-			sess, err := sys.Spawn(func() grain.Actor {
-				return &session{auth: verified, directMove: g.directMove}
-			}, grain.WithKindName(common.SessionKind))
-			if err != nil {
-				return err
-			}
-			st.sess = sess
-			g.sessions.Set(sess.ID(), c)
-		}
 		return nil
 	}
 
@@ -203,7 +201,8 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 	if req.RpcId == int32(ret.Rpc_WatchArea) {
 		opt := new(ret.WatchArea_Request)
 		ack := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
-		if st.verified.CharacterID <= 0 {
+		charID := st.verified.CharacterID()
+		if charID <= 0 {
 			ack.Code = 403
 			ack.Msg = "character not selected"
 		} else if proto.Unmarshal(req.Data, opt) != nil {
@@ -215,7 +214,7 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 			return err
 		}
 		if ack.Code == 0 && opt.Enabled {
-			uid := uint64(st.verified.CharacterID)
+			uid := uint64(charID)
 			watch, cancel := context.WithCancel(c.Context())
 			done := make(chan struct{})
 			go func() { defer close(done); st.sock.watch(watch, &g.cache, uid) }()
@@ -225,40 +224,31 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 	}
 	if req.RpcId == int32(ret.Rpc_LeaveWorld) {
 		st.stopArea()
-		g.unbindCharSocket(st.verified.CharacterID, st.sock)
+		g.unbindCharSocket(st.verified.CharacterID(), st.sock)
 	}
-	var (
-		reply *ret.ReplyPack
-		err   error
-	)
-	if st.sess != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		reply, err = grain.Ask[*ret.ReplyPack](ctx, st.sess, req)
-		cancel()
-		if err != nil {
-			return err
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	reply, err := grain.Ask[*ret.ReplyPack](ctx, st.sess, req)
+	cancel()
+	if err != nil {
+		return err
+	}
+	if req.RpcId == int32(ret.Rpc_SelectCharacter) && reply.Code == 0 {
+		if charID := st.verified.CharacterID(); charID > 0 {
+			g.bindCharSocket(charID, st.sock)
 		}
-	} else {
-		reply = g.dispatchLocalFormal(c.Context(), st.verified, req)
-	}
-	if req.RpcId == int32(ret.Rpc_SelectCharacter) && reply.Code == 0 && st.verified.CharacterID > 0 {
-		g.bindCharSocket(st.verified.CharacterID, st.sock)
 	}
 	return st.sock.send(reply)
 }
 
 func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
+	defer metrics.Connections.Dec()
 	switch st := c.UserData().(type) {
 	case *guestConnState:
 		st.stopArea()
 		if st.sess != nil {
-			g.sessions.Delete(st.sess.ID())
 			if sys := g.system(); sys != nil {
 				sys.Poison(st.sess)
 			}
-		}
-		if st.releaseConn != nil {
-			st.releaseConn()
 		}
 	case *formalConnState:
 		if st.hsTimer != nil {
@@ -269,116 +259,26 @@ func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
 			st.stopLease()
 		}
 		if st.verified != nil {
-			if st.verified.CharacterID > 0 {
-				g.unbindCharSocket(st.verified.CharacterID, st.sock)
+			if charID := st.verified.CharacterID(); charID > 0 {
+				g.unbindCharSocket(charID, st.sock)
 				if sys := g.system(); sys != nil {
 					if accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(st.verified.AccountID), 10)); err == nil {
 						accRef.Tell(&pbi.SessionDisconnect{
 							AccountId:   int64(st.verified.AccountID),
-							CharacterId: int64(st.verified.CharacterID),
+							CharacterId: int64(charID),
 							SessionId:   string(st.verified.SessionID),
 							ConnGen:     st.verified.ConnGen,
 						})
 					}
-				} else if g.localHandler != nil {
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					_ = g.localHandler.HandleAccount(ctx, &pbi.AccountRPC{
-						AccountId:        int64(st.verified.AccountID),
-						SessionId:        string(st.verified.SessionID),
-						ConnGen:          st.verified.ConnGen,
-						ServerId:         st.verified.ServerID,
-						BoundCharacterId: int64(st.verified.CharacterID),
-						Req:              &ret.ReqPack{RpcId: int32(ret.Rpc_LeaveWorld)},
-					})
-					cancel()
 				}
-				st.verified.CharacterID = 0
+				st.verified.SetCharacterID(0)
 			}
 			g.unregisterFormalConn(st.verified.AccountID, c)
 		}
 		if st.sess != nil {
-			g.sessions.Delete(st.sess.ID())
 			if sys := g.system(); sys != nil {
 				sys.Poison(st.sess)
 			}
 		}
-		if st.releaseConn != nil {
-			st.releaseConn()
-		}
 	}
-}
-
-func (g *GateServer) dispatchLocalFormal(ctx context.Context, verified *VerifiedSession, req *ret.ReqPack) *ret.ReplyPack {
-	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
-	if req.RpcId == int32(ret.Rpc_Heartbeat) {
-		if len(req.Data) > 0 {
-			reply.Code = 400
-		}
-		return reply
-	}
-	if g.localHandler == nil {
-		reply.Code = 403
-		reply.Msg = "character not selected"
-		return reply
-	}
-	if isAccountRPC(req.RpcId) {
-		out := g.localHandler.HandleAccount(ctx, &pbi.AccountRPC{
-			AccountId:        int64(verified.AccountID),
-			SessionId:        string(verified.SessionID),
-			ConnGen:          verified.ConnGen,
-			ServerId:         verified.ServerID,
-			BoundCharacterId: int64(verified.CharacterID),
-			Req:              req,
-		})
-		if out == nil || out.Reply == nil {
-			reply.Code = 503
-			return reply
-		}
-		if out.BoundCharacterId > 0 {
-			verified.CharacterID = identity.CharacterID(out.BoundCharacterId)
-		} else if out.LeftWorld {
-			verified.CharacterID = 0
-		}
-		return out.Reply
-	}
-	if verified.CharacterID <= 0 {
-		reply.Code = 403
-		reply.Msg = "character not selected"
-		return reply
-	}
-	if g.directMove && req.RpcId == int32(ret.Rpc_Move) && g.localAvatar != nil {
-		var input ret.Move_Request
-		if proto.Unmarshal(req.Data, &input) != nil {
-			reply.Code = 400
-			return reply
-		}
-		out, err := g.localAvatar.HandleDirectMove(ctx, &pbi.SceneMove{
-			Uid:      uint64(verified.CharacterID),
-			Input:    &input,
-			Revision: 1,
-			SpeedCm:  600,
-			ConnGen:  verified.ConnGen,
-		})
-		if err != nil || out == nil {
-			reply.Code = 503
-			if err != nil {
-				reply.Msg = err.Error()
-			}
-			return reply
-		}
-		raw, err := proto.Marshal(out)
-		if err != nil {
-			reply.Code = 500
-			return reply
-		}
-		reply.Data = raw
-		return reply
-	}
-	return g.localHandler.HandleCharacter(ctx, &pbi.CharacterRPC{
-		AccountId:   int64(verified.AccountID),
-		CharacterId: int64(verified.CharacterID),
-		SessionId:   string(verified.SessionID),
-		ConnGen:     verified.ConnGen,
-		Req:         req,
-	})
 }

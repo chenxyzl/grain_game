@@ -7,8 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"github.com/chenxyzl/aconn"
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
 	"grain_game/proto/gen/ret"
 	"log"
@@ -103,7 +101,7 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	conn, _, _, err := ws.Dial(ctx, guestURL+"?token="+hex.EncodeToString(key))
+	conn, err := aconn.DialWS(ctx, guestURL+"?token="+hex.EncodeToString(key))
 	if err != nil {
 		log.Fatal("gate connection failed")
 	}
@@ -120,10 +118,11 @@ func main() {
 		}
 		sn++
 		req, err := proto.Marshal(&ret.ReqPack{Data: dataIn, Sn: sn, RpcId: int32(id)})
-		if err != nil || conn.SetDeadline(time.Now().Add(12*time.Second)) != nil || wsutil.WriteClientBinary(conn, req) != nil {
+		deadline := time.Now().Add(12 * time.Second)
+		if err != nil || conn.WritePacket(req, deadline) != nil {
 			log.Fatal("send failed")
 		}
-		data, _, err := wsutil.ReadServerData(conn)
+		data, err := conn.ReadPacket(deadline, aconn.DefaultMaxPacketSize)
 		reply := new(ret.ReplyPack)
 		if err != nil || proto.Unmarshal(data, reply) != nil || reply.Sn != sn || reply.RpcId != int32(id) || reply.Code != 0 || proto.Unmarshal(reply.Data, out) != nil {
 			log.Fatalf("%v failed code=%d", id, reply.Code)
@@ -137,9 +136,7 @@ func main() {
 	}
 	if *watch {
 		call(ret.Rpc_WatchArea, new(ret.WatchArea_Reply), &ret.WatchArea_Request{Enabled: true})
-		cli := aconn.WrapClientConn(conn, aconn.TransportWS)
-		defer cli.Close()
-		verifyPatrol(cli)
+		verifyPatrol(conn)
 		return
 	}
 	if *cross {

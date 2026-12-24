@@ -42,7 +42,7 @@ func main() {
 			grain.WithKind(common.AccountKind, services.NewAccountActor, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.PlayerKind, services.NewPlayer, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.AdminKind, services.NewAdminActor),
-			grain.WithKind(common.SeasonRankKind, internal.NewSeasonRankActor),
+			grain.WithKind(common.SeasonRankKind, services.NewSeasonRankActor),
 		}
 		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
 		if err != nil {

@@ -4,39 +4,66 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/chenxyzl/grain"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"grain_game/apps/shared/common"
 	pbi "grain_game/proto/gen/inner"
 )
 
-// GrainClusterBackend connects the Admin/Ops console to the live Grain cluster and etcd directory.
+// GrainClusterBackend connects the Admin/Ops console to the live Grain cluster,
+// reusing the Grain System's etcd watch for Gate endpoints instead of opening a second etcd client.
 type GrainClusterBackend struct {
-	sys        *grain.System
-	etcd       *clientv3.Client
-	gatePrefix string
+	sys       *grain.System
+	cancel    context.CancelFunc
+	mu        sync.RWMutex
+	endpoints map[string]common.GateEndpointRecord
 }
 
-func NewGrainClusterBackend(sys *grain.System, etcdEndpoints []string, app string) (*GrainClusterBackend, error) {
-	cli, err := clientv3.New(clientv3.Config{
-		Endpoints:   etcdEndpoints,
-		DialTimeout: 5 * time.Second,
-	})
-	if err != nil {
-		return nil, err
+func NewGrainClusterBackend(sys *grain.System) *GrainClusterBackend {
+	ctx, cancel := context.WithCancel(context.Background())
+	b := &GrainClusterBackend{
+		sys:       sys,
+		cancel:    cancel,
+		endpoints: make(map[string]common.GateEndpointRecord),
 	}
-	return &GrainClusterBackend{
-		sys:        sys,
-		etcd:       cli,
-		gatePrefix: "/" + app + "/member_ext/" + common.GateEndpointsExtKey + "/",
-	}, nil
+	if sys != nil {
+		go b.watchGateEndpoints(ctx)
+	}
+	return b
+}
+
+func (b *GrainClusterBackend) watchGateEndpoints(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := b.sys.WatchNodeExtData(ctx, common.GateEndpointsExtKey, func(ev grain.NodeEvent) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			switch ev.Type {
+			case grain.NodePut:
+				var rec common.GateEndpointRecord
+				if json.Unmarshal([]byte(ev.Value), &rec) == nil {
+					b.endpoints[ev.Key] = rec
+				}
+			case grain.NodeDelete:
+				delete(b.endpoints, ev.Key)
+			}
+		})
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 func (b *GrainClusterBackend) Close() error {
-	if b.etcd != nil {
-		return b.etcd.Close()
+	if b.cancel != nil {
+		b.cancel()
 	}
 	return nil
 }
@@ -78,22 +105,24 @@ func (b *GrainClusterBackend) ClusterNodes(_ context.Context) ([]ClusterNodeInfo
 	return out, nil
 }
 
-func (b *GrainClusterBackend) GateEndpoints(ctx context.Context) ([]GateEndpointView, error) {
-	if b.etcd == nil {
-		return nil, errors.New("etcd client unavailable")
+func (b *GrainClusterBackend) GateEndpoints(_ context.Context) ([]GateEndpointView, error) {
+	if b.sys == nil {
+		return nil, errors.New("grain system unavailable")
 	}
-	qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	resp, err := b.etcd.Get(qCtx, b.gatePrefix, clientv3.WithPrefix())
-	if err != nil {
-		return nil, err
+	b.mu.RLock()
+	out := make([]GateEndpointView, 0, len(b.endpoints))
+	for k, rec := range b.endpoints {
+		out = append(out, GateEndpointView{Key: k, Rec: rec})
 	}
-	out := make([]GateEndpointView, 0, len(resp.Kvs))
-	for _, kv := range resp.Kvs {
-		var rec common.GateEndpointRecord
-		if json.Unmarshal(kv.Value, &rec) == nil {
-			out = append(out, GateEndpointView{Key: string(kv.Key), Rec: rec})
+	b.mu.RUnlock()
+	slices.SortFunc(out, func(a, b GateEndpointView) int {
+		if a.Key < b.Key {
+			return -1
 		}
-	}
+		if a.Key > b.Key {
+			return 1
+		}
+		return 0
+	})
 	return out, nil
 }

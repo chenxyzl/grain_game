@@ -260,27 +260,6 @@ func (m *MemoryCharacterStore) SaveCharacterFull(_ context.Context, doc *model.C
 	return nextVer, nil
 }
 
-func (m *MemoryCharacterStore) SaveLocation(_ context.Context, owner identity.AccountID, id identity.CharacterID, expectedVersion int64, mapID, sceneID string, x, y int32) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	c, ok := m.byID[id]
-	if !ok || identity.AccountID(c.GetOwner()) != owner {
-		return 0, mongo.ErrNoDocuments
-	}
-	if c.GetSaveVersion() != expectedVersion {
-		return 0, errSaveVersionConflict
-	}
-	nextVer := expectedVersion + 1
-	base := c.EnsureBase()
-	base.SetMapId(mapID)
-	base.SetSceneId(sceneID)
-	base.SetPosX(x)
-	base.SetPosY(y)
-	c.SetSaveVersion(nextVer)
-	c.CleanDirty()
-	return nextVer, nil
-}
-
 // MemoryMailStore provides an in-memory MailStore for unit tests only.
 type MemoryMailStore struct {
 	mu           sync.Mutex

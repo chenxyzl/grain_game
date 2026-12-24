@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/security"
 )
 
-func fastArgon2() Argon2Params {
-	return Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16}
+func fastArgon2() security.Argon2Params {
+	return security.Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16}
 }
 
 type lockedBuffer struct {
@@ -201,7 +202,7 @@ func TestAuthHTTPSLifecycleAndCredentialSafety(t *testing.T) {
 	if _, err := store.GetSessionByTokenHash(context.Background(), loginOut.SessionToken); err == nil {
 		t.Fatal("raw session token must not be stored directly")
 	}
-	storedSess, err := store.GetSessionByTokenHash(context.Background(), HashToken(loginOut.SessionToken))
+	storedSess, err := store.GetSessionByTokenHash(context.Background(), security.HashSHA256Hex(loginOut.SessionToken))
 	if err != nil {
 		t.Fatal(err)
 	}

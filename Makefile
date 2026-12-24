@@ -86,11 +86,9 @@ proto: version
 
 
 
-IgnoreModelRef := "grain_game/apps/shared/common_model,grain_game/apps/shared/common_model.Item"
 GSGEN_TOOLS ?= go tool gsgen_tools
 model:version
-	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/shared/common_model/" -f=".model.go" -s -b
-	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/game/internal/player_model" -f=".model.go" -s -b -i=$(IgnoreModelRef)
+	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/game/internal/player_model" -f=".model.go" -s -b
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/housing/internal/housing_model" -f=".model.go" -s -b
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/trade/internal/trade_model" -f=".model.go" -s -b
 	$(GSGEN_TOOLS) -d="$(CURRENT_DIR)/apps/social/internal/social_model" -f=".model.go" -s -b

@@ -7,24 +7,10 @@ import (
 	"time"
 
 	"github.com/gomodule/redigo/redis"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/security"
 )
-
-var adminRateLimitScript = redis.NewScript(1, `
-local current = redis.call("INCR", KEYS[1])
-if current == 1 then
-    redis.call("PEXPIRE", KEYS[1], ARGV[1])
-end
-local ttl = redis.call("PTTL", KEYS[1])
-if ttl < 0 then
-    redis.call("PEXPIRE", KEYS[1], ARGV[1])
-    ttl = tonumber(ARGV[1])
-end
-return {current, ttl}
-`)
 
 // RedisSessionStore 基于 Redis 存储管理员有状态会话，并维护用户活跃会话集合以实现 O(k) 实时踢下线。
 type RedisSessionStore struct {
@@ -133,85 +119,30 @@ func (s *RedisSessionStore) Close() error {
 	return s.pool.Close()
 }
 
-// RedisRateLimiter 使用 Redis Lua 原子脚本实现固定窗口登录防爆破限流。
-type RedisRateLimiter struct {
-	pool   *redis.Pool
-	prefix string
-}
-
-func NewRedisRateLimiter(pool *redis.Pool, prefix string) *RedisRateLimiter {
-	return &RedisRateLimiter{pool: pool, prefix: prefix}
-}
-
-func (r *RedisRateLimiter) Allow(_ context.Context, key string, limit int, window time.Duration, _ time.Time) (bool, time.Duration, error) {
-	conn := r.pool.Get()
-	defer conn.Close()
-	res, err := redis.Int64s(adminRateLimitScript.Do(conn, r.prefix+":"+key, window.Milliseconds()))
-	if err != nil || len(res) != 2 {
-		return false, 0, ErrStoreUnavailable
-	}
-	if int(res[0]) > limit {
-		return false, time.Duration(res[1]) * time.Millisecond, nil
-	}
-	return true, 0, nil
-}
-
-func (r *RedisRateLimiter) Close() error {
-	// Shared pool is closed by RedisSessionStore.Close().
-	return nil
-}
-
 // OpenStores 从分层私有配置连接 MongoDB 与 Redis 并执行连通性校验。
 // 生产 Admin 后台强依赖 MongoDB（治理数据）与 Redis（会话/限流），缺配置或连不通时显式报错，不回退内存 Mock。
-func OpenStores() (*MongoAdminStore, *RedisSessionStore, *RedisRateLimiter, error) {
-	uri, user, password := config.Mongo()
-	addr, ru, rp := config.Redis()
-	if uri == "" || addr == "" {
-		return nil, nil, nil, errors.New("MongoDB and Redis configuration required for Admin console")
-	}
-	opts := options.Client().ApplyURI(uri)
-	if user != "" {
-		opts.SetAuth(options.Credential{Username: user, Password: password, AuthSource: "admin"})
-	}
+func OpenStores() (*MongoAdminStore, *RedisSessionStore, *security.RedisRateLimiter, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx, opts)
+	client, db, err := mongo_helper.Connect(ctx)
 	if err != nil {
-		return nil, nil, nil, errors.New("invalid MongoDB configuration")
+		return nil, nil, nil, err
 	}
-	if err := client.Ping(ctx, nil); err != nil {
+	store, err := NewMongoAdminStore(ctx, client, db.Name())
+	if err != nil {
 		_ = client.Disconnect(context.Background())
-		return nil, nil, nil, mongo_helper.FormatPingError(err)
+		return nil, nil, nil, err
+	}
+	pool, err := security.OpenRedisPool()
+	if err != nil {
+		_ = store.Close()
+		return nil, nil, nil, err
 	}
 	app := config.Get().GetApp()
 	if app == "" {
 		app = "grain_game"
 	}
-	store, err := NewMongoAdminStore(ctx, client, app)
-	if err != nil {
-		_ = client.Disconnect(context.Background())
-		return nil, nil, nil, err
-	}
-	pool := &redis.Pool{
-		MaxIdle:     3,
-		MaxActive:   16,
-		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr,
-				redis.DialUsername(ru),
-				redis.DialPassword(rp),
-				redis.DialConnectTimeout(time.Second),
-				redis.DialReadTimeout(time.Second),
-				redis.DialWriteTimeout(time.Second),
-			)
-		},
-	}
 	sessions := NewRedisSessionStore(pool, app+":admin")
-	if err := sessions.Ping(ctx); err != nil {
-		_ = store.Close()
-		_ = sessions.Close()
-		return nil, nil, nil, errors.New("Redis ping failed")
-	}
-	limiter := NewRedisRateLimiter(pool, app+":admin:rl")
+	limiter := security.NewRedisRateLimiter(pool, app+":admin:rl", ErrStoreUnavailable, false)
 	return store, sessions, limiter, nil
 }

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"grain_game/apps/shared/security"
 )
 
 // --- 实名认证与个人安全中心 ---
@@ -155,12 +157,12 @@ func (s *Server) handleAuthChangePassword(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "account not found"})
 		return
 	}
-	ok, err := VerifyPassword(req.CurrentPassword, user.PasswordHash)
+	ok, err := security.VerifyPassword(req.CurrentPassword, user.PasswordHash)
 	if err != nil || !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "current password is incorrect"})
 		return
 	}
-	hash, err := HashPassword(req.NewPassword, DefaultArgon2Params())
+	hash, err := security.HashPassword(req.NewPassword, security.DefaultArgon2Params())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
 		return
@@ -278,7 +280,7 @@ func (s *Server) handleAuthMFADisable(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "account not found"})
 		return
 	}
-	ok, err := VerifyPassword(req.Password, user.PasswordHash)
+	ok, err := security.VerifyPassword(req.Password, user.PasswordHash)
 	if err != nil || !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid password"})
 		return
@@ -338,7 +340,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	hash, err := HashPassword(req.Password, DefaultArgon2Params())
+	hash, err := security.HashPassword(req.Password, security.DefaultArgon2Params())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
 		return
@@ -485,7 +487,7 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	hash, err := HashPassword(req.NewPassword, DefaultArgon2Params())
+	hash, err := security.HashPassword(req.NewPassword, security.DefaultArgon2Params())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
 		return

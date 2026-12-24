@@ -277,12 +277,6 @@ func (l *Logger) Behavior(ev BehaviorEvent) {
 
 const maxAuditTailBytes = 256 << 10 // read at most the last 256 KiB of audit.log
 
-// ReadRecentAudit reads the most recent audit events (newest first) directly from audit.log.
-// This avoids keeping an in-memory audit slice or mutex while keeping console views working across restarts.
-func (l *Logger) ReadRecentAudit(role string, limit int) []AuditEvent {
-	return l.ReadAuditFiltered(AuditFilter{Role: role, Limit: limit})
-}
-
 // ReadAuditFiltered reads recent audit events (newest first) matching optional role/operator/action/target filters.
 func (l *Logger) ReadAuditFiltered(filter AuditFilter) []AuditEvent {
 	limit := filter.Limit

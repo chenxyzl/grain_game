@@ -16,10 +16,10 @@ func TestAuthScopedEndpointsAndTransportBoundTickets(t *testing.T) {
 	svc := NewService(store, limiter, ServiceOptions{
 		Argon2:  fastArgon2(),
 		Tickets: NewMemoryTicketStore(),
-		Servers: map[string]string{
+		Directory: NewStaticGateDirectory(map[string]string{
 			"s1": "wss://10.0.0.1:8444/ws|tls://10.0.0.1:8445|kcp://10.0.0.1:8446",
 			"s2": "wss://10.0.0.2:9444/ws",
-		},
+		}),
 	})
 	const internalSecret = "int-ep-secret"
 	srv := startTLSHandler(t, NewHTTPServer(svc, "", nil).WithInternalToken(internalSecret).Handler())
@@ -126,9 +126,9 @@ func TestAuthAdminLookupAndServerMaintenanceMode(t *testing.T) {
 	svc := NewService(store, limiter, ServiceOptions{
 		Argon2:  fastArgon2(),
 		Tickets: NewMemoryTicketStore(),
-		Servers: map[string]string{
+		Directory: NewStaticGateDirectory(map[string]string{
 			"s1": "wss://10.0.0.1:8444/ws|tls://10.0.0.1:8445",
-		},
+		}),
 	})
 	const adminSecret = "auth-admin-maint-secret"
 	srv := startTLSHandler(t, NewHTTPServer(svc, adminSecret, nil).Handler())
@@ -172,6 +172,14 @@ func TestAuthAdminLookupAndServerMaintenanceMode(t *testing.T) {
 	resp, _ = doJSON(t, client, http.MethodPost, srv.URL+"/v1/tickets", map[string]string{"serverId": "s1", "transport": "tcp"}, authHdr)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 after restoring online, got %d", resp.StatusCode)
+	}
+}
+
+func newMemoryEtcdGateDirectory(prefix string) *EtcdGateDirectory {
+	return &EtcdGateDirectory{
+		prefix: prefix,
+		logger: NewRedactedLogger(nil),
+		nodes:  make(map[string]common.GateEndpointRecord),
 	}
 }
 

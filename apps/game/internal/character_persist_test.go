@@ -48,14 +48,20 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 		t.Fatalf("unexpected initial persisted state: ver=%d map=%q (%d,%d)", c.GetSaveVersion(), c.GetBase().GetMapId(), c.GetBase().GetPosX(), c.GetBase().GetPosY())
 	}
 
-	// 2. Save location after crossing to west region (-1200, 450)
-	v2, err := PersistCharacterLocation(ctx, store, acc, charID, 1, DefaultMapID, DefaultSceneID, -1200, 450)
+	// 2. Save location after crossing to west region (-1200, 450) via CharacterStore.SaveCharacterDirty
+	c.EnsureBase().SetMapId(DefaultMapID)
+	c.EnsureBase().SetSceneId(DefaultSceneID)
+	c.EnsureBase().SetPosX(-1200)
+	c.EnsureBase().SetPosY(450)
+	v2, err := store.SaveCharacterDirty(ctx, c, 1)
 	if err != nil || v2 != 2 {
 		t.Fatalf("save v2 failed: v=%d err=%v", v2, err)
 	}
 
 	// 3. Stale save (expectedVersion=1) CANNOT overwrite newer v2!
-	if _, err := PersistCharacterLocation(ctx, store, acc, charID, 1, DefaultMapID, DefaultSceneID, 999, 999); !errors.Is(err, errSaveVersionConflict) {
+	c.EnsureBase().SetPosX(999)
+	c.EnsureBase().SetPosY(999)
+	if _, err := store.SaveCharacterDirty(ctx, c, 1); !errors.Is(err, errSaveVersionConflict) {
 		t.Fatalf("expected errSaveVersionConflict for stale save, got %v", err)
 	}
 	reloaded, err := store.FindOwned(ctx, acc, charID, "s1")
@@ -90,7 +96,11 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 	}
 
 	// 6. Save an out-of-bounds point directly and verify SelectCharacter safely falls back to (0,0)
-	if _, err := store.SaveLocation(ctx, acc, charID, 2, "invalid_map", "", 888888, 888888); err != nil {
+	reloaded.EnsureBase().SetMapId("invalid_map")
+	reloaded.EnsureBase().SetSceneId("")
+	reloaded.EnsureBase().SetPosX(888888)
+	reloaded.EnsureBase().SetPosY(888888)
+	if _, err := store.SaveCharacterDirty(ctx, reloaded, 2); err != nil {
 		t.Fatal(err)
 	}
 	restartedSvc2 := NewAccountService(store, spawner)

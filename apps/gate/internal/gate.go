@@ -22,8 +22,6 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
-	"grain_game/apps/shared/metrics"
-	"grain_game/apps/shared/utils"
 	pbi "grain_game/proto/gen/inner"
 )
 
@@ -49,22 +47,15 @@ type GateServer struct {
 	kcpDataShards      int
 	kcpParityShards    int
 	verifier           TicketVerifier
-	revalidator        SessionRevalidator
 	leaseCheckInterval time.Duration
 	statsLogInterval   time.Duration
 	serverID           string
 	handshakeTimeout   time.Duration
 	allowGuest         atomic.Bool
 	directMove         bool
-	localHandler       LocalAccountHandler
-	localAvatar        LocalAvatarHandler
 	started            atomic.Bool
-	wsConns            atomic.Int64
-	tcpConns           atomic.Int64
-	kcpConns           atomic.Int64
 	transportSrv       atomic.Pointer[aconn.Server]
-	statsCancel        atomic.Pointer[context.CancelFunc]
-	sessions           *utils.RWMap[string, io.Closer]
+	lastStatsLog       time.Time
 	formalMu           sync.Mutex
 	formalConns        map[identity.AccountID]*activeFormalConn
 	charSockets        map[identity.CharacterID]*socket
@@ -101,15 +92,11 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 		kcpDataShards:      opts.KCPDataShards,
 		kcpParityShards:    opts.KCPParityShards,
 		verifier:           opts.Verifier,
-		revalidator:        opts.Revalidator,
 		leaseCheckInterval: opts.LeaseCheckInterval,
 		statsLogInterval:   statsInterval,
 		serverID:           opts.ServerID,
 		handshakeTimeout:   timeout,
 		directMove:         opts.DirectMove,
-		localHandler:       opts.LocalHandler,
-		localAvatar:        opts.LocalAvatar,
-		sessions:           utils.NewRWMap[string, io.Closer](),
 	}
 	g.allowGuest.Store(opts.AllowGuest)
 	return g
@@ -322,7 +309,7 @@ func (g *GateServer) KickAccount(accountID identity.AccountID, newConnGen int64)
 	}
 }
 
-// monitorSessionLease periodically verifies session expiry, Game lease renewal, and Auth revocation.
+// monitorSessionLease periodically verifies session expiry and Game AccountActor lease renewal.
 func (g *GateServer) monitorSessionLease(ctx context.Context, verified *VerifiedSession, conn io.Closer) {
 	interval := g.leaseCheckInterval
 	if interval <= 0 {
@@ -339,32 +326,25 @@ func (g *GateServer) monitorSessionLease(ctx context.Context, verified *Verified
 				_ = conn.Close()
 				return
 			}
-			if g.revalidator != nil {
-				chkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				err := g.revalidator.Revalidate(chkCtx, verified)
-				cancel()
-				if err != nil {
-					_ = conn.Close()
-					return
-				}
-			}
-			if sys := g.system(); sys != nil && verified.CharacterID > 0 {
-				accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(verified.AccountID), 10))
-				if err != nil {
-					_ = conn.Close()
-					return
-				}
-				askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				rep, err := grain.Ask[*pbi.SessionLeaseReply](askCtx, accRef, &pbi.SessionLeaseRenew{
-					AccountId:   int64(verified.AccountID),
-					CharacterId: int64(verified.CharacterID),
-					SessionId:   string(verified.SessionID),
-					ConnGen:     verified.ConnGen,
-				})
-				cancel()
-				if err != nil || rep == nil || !rep.Ok {
-					_ = conn.Close()
-					return
+			if sys := g.system(); sys != nil {
+				if charID := verified.CharacterID(); charID > 0 {
+					accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(verified.AccountID), 10))
+					if err != nil {
+						_ = conn.Close()
+						return
+					}
+					askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+					rep, err := grain.Ask[*pbi.SessionLeaseReply](askCtx, accRef, &pbi.SessionLeaseRenew{
+						AccountId:   int64(verified.AccountID),
+						CharacterId: int64(charID),
+						SessionId:   string(verified.SessionID),
+						ConnGen:     verified.ConnGen,
+					})
+					cancel()
+					if err != nil || rep == nil || !rep.Ok {
+						_ = conn.Close()
+						return
+					}
 				}
 			}
 		}
@@ -378,31 +358,12 @@ func (g *GateServer) system() *grain.System {
 	return g.System()
 }
 
-// ConnectionStats returns the current active authenticated connection counts (total, ws, tcp, kcp).
-func (g *GateServer) ConnectionStats() (total, wsCount, tcpCount, kcpCount int64) {
-	wsCount = g.wsConns.Load()
-	tcpCount = g.tcpConns.Load()
-	kcpCount = g.kcpConns.Load()
-	total = wsCount + tcpCount + kcpCount
-	return total, wsCount, tcpCount, kcpCount
-}
-
-func (g *GateServer) trackConn(transport aconn.Transport) func() {
-	var counter *atomic.Int64
-	switch transport {
-	case aconn.TransportTCP:
-		counter = &g.tcpConns
-	case aconn.TransportKCP:
-		counter = &g.kcpConns
-	default:
-		counter = &g.wsConns
+// ConnectionStats returns the current active connection counts from aconn.Server.
+func (g *GateServer) ConnectionStats() aconn.Stats {
+	if srv := g.transportSrv.Load(); srv != nil {
+		return srv.Stats()
 	}
-	counter.Add(1)
-	metrics.Connections.Inc()
-	return func() {
-		counter.Add(-1)
-		metrics.Connections.Dec()
-	}
+	return aconn.Stats{}
 }
 
 // LogConnectionStats logs the total and per-transport active connection counts.
@@ -410,12 +371,12 @@ func (g *GateServer) LogConnectionStats(logger *slog.Logger) {
 	if logger == nil {
 		return
 	}
-	total, wsCount, tcpCount, kcpCount := g.ConnectionStats()
+	st := g.ConnectionStats()
 	logger.Info("gate connection stats",
-		"total", total,
-		"ws", wsCount,
-		"tcp", tcpCount,
-		"kcp", kcpCount,
+		"total", st.Total,
+		"ws", st.WS,
+		"tcp", st.TCP,
+		"kcp", st.KCP,
 	)
 }
 
@@ -439,10 +400,6 @@ func (g *GateServer) Started() {
 	}
 
 	wsAddr := srv.Addr(aconn.TransportWS)
-	if err = g.System().SetNodeExtData(config.Get().GetGate().GetWsSubKey(), wsAddr.String()); err != nil {
-		_ = srv.Shutdown(context.Background())
-		panic(errors.Join(err, errors.New("gate server set node ext data fail")))
-	}
 
 	useTLS := g.tlsConfig != nil || (g.tlsCert != "" && g.tlsKey != "")
 	wsScheme := "ws"
@@ -454,7 +411,9 @@ func (g *GateServer) Started() {
 		WS:       wsScheme + "://" + g.advertiseHostPort(wsAddr) + g.path,
 	}
 	if epRecord.ServerID == "" {
-		epRecord.ServerID = config.Get().GetApp()
+		if cfg := config.Get(); cfg != nil {
+			epRecord.ServerID = cfg.GetApp()
+		}
 	}
 	if tcpBound := srv.Addr(aconn.TransportTCP); tcpBound != nil {
 		tcpScheme := "tcp"
@@ -474,20 +433,7 @@ func (g *GateServer) Started() {
 		}
 	}
 
-	statsCtx, statsCancel := context.WithCancel(context.Background())
-	g.statsCancel.Store(&statsCancel)
-	go func() {
-		ticker := time.NewTicker(g.statsLogInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-statsCtx.Done():
-				return
-			case <-ticker.C:
-				g.LogConnectionStats(g.Logger())
-			}
-		}
-	}()
+	g.lastStatsLog = time.Now()
 
 	g.System().Subscribe(g.Self(), &pbi.RegionBatch{})
 	g.System().Subscribe(g.Self(), &pbi.SessionKick{})
@@ -504,16 +450,10 @@ func (g *GateServer) PreStop() {
 	g.System().Unsubscribe(g.Self(), &pbi.SessionKick{})
 	g.System().Unsubscribe(g.Self(), &pbi.DirectPush{})
 	g.System().Unsubscribe(g.Self(), &pbi.OpsRuntimeConfig{})
-	if cancelPtr := g.statsCancel.Swap(nil); cancelPtr != nil {
-		(*cancelPtr)()
-	}
 	if srv := g.transportSrv.Swap(nil); srv != nil {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = srv.Shutdown(shutCtx)
 		cancel()
-	}
-	for _, conn := range g.sessions.All() {
-		_ = conn.Close()
 	}
 }
 
@@ -522,7 +462,12 @@ func (g *GateServer) Receive(ctx grain.Context) {
 	case *pbi.RegionBatch:
 		g.cache.accept(msg, time.Now())
 	case *pbi.AreaFlush:
-		g.cache.expire(time.Now())
+		now := time.Now()
+		g.cache.expire(now)
+		if now.Sub(g.lastStatsLog) >= g.statsLogInterval {
+			g.lastStatsLog = now
+			g.LogConnectionStats(g.Logger())
+		}
 	case *pbi.SessionKick:
 		g.KickAccount(identity.AccountID(msg.AccountId), msg.NewConnGen)
 	case *pbi.DirectPush:

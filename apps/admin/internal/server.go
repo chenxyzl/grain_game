@@ -19,6 +19,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/security"
 	pbi "grain_game/proto/gen/inner"
 )
 
@@ -65,9 +66,6 @@ type AuthBackend interface {
 	AdminRevokeAccount(ctx context.Context, id identity.AccountID) error
 	AdminSetServerState(ctx context.Context, serverID, status, notice string) error
 }
-
-// AuditEntry aliases eventlog.AuditEvent for JSONL audit responses.
-type AuditEntry = eventlog.AuditEvent
 
 // ServerOptions configures the unified GM, Ops, and Governance HTTP console.
 type ServerOptions struct {
@@ -237,7 +235,6 @@ func (s *Server) Handler() http.Handler {
 
 	// --- 审计日志查询 ---
 	mux.HandleFunc("GET /api/audit", s.requirePerm(PermAuditRead, s.handleAuditQuery))
-	mux.HandleFunc("GET /api/ops/audit", s.requirePerm(PermAuditRead, s.handleAuditQuery))
 
 	return mux
 }
@@ -338,7 +335,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, int, string, string)
 		if rawKey == "" {
 			return nil, http.StatusUnauthorized, "INVALID_API_KEY", "empty bearer token"
 		}
-		key, err := s.opts.Store.GetAPIKeyByHash(r.Context(), HashSHA256Hex(rawKey))
+		key, err := s.opts.Store.GetAPIKeyByHash(r.Context(), security.HashSHA256Hex(rawKey))
 		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return nil, http.StatusUnauthorized, "INVALID_API_KEY", "invalid API key"
@@ -394,7 +391,7 @@ func (s *Server) authenticate(r *http.Request) (*Principal, int, string, string)
 	}
 	// CSRF protection for all mutating browser requests.
 	if isMutatingMethod(r.Method) {
-		if !EqualConstantTime(r.Header.Get(csrfHeaderName), sess.CSRFToken) {
+		if !security.EqualConstantTime(r.Header.Get(csrfHeaderName), sess.CSRFToken) {
 			return nil, http.StatusForbidden, "CSRF_MISMATCH", "missing or invalid X-CSRF-Token"
 		}
 	}
@@ -449,11 +446,11 @@ func (s *Server) loadRoleMap(ctx context.Context) (map[string]AdminRole, error) 
 
 func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, user *AdminUser) (*AdminSession, error) {
 	now := s.now()
-	sid, err := RandomHex(24)
+	sid, err := security.RandomHex(24)
 	if err != nil {
 		return nil, err
 	}
-	csrf, err := RandomHex(24)
+	csrf, err := security.RandomHex(24)
 	if err != nil {
 		return nil, err
 	}

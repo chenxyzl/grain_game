@@ -75,8 +75,8 @@ internalToken="file-internal-secret"`)
 	if authCfg.Addr != "127.0.0.1:9443" || authCfg.TLSCert != "/tmp/cert.pem" || authCfg.TLSKey != "/tmp/key.pem" || authCfg.AdminToken != "env-admin-secret" || authCfg.InternalToken != "file-internal-secret" || authCfg.GateSource != "static" {
 		t.Fatalf("unexpected auth settings: %+v", authCfg)
 	}
-	if GateKCPKey() != "env-kcp-secret" {
-		t.Fatalf("unexpected gate kcp key: %q", GateKCPKey())
+	if gateCfg.KCPKey != "env-kcp-secret" {
+		t.Fatalf("unexpected gate kcp key: %q", gateCfg.KCPKey)
 	}
 	if strings.Contains(fmt.Sprintf("%v", Get()), "secret") {
 		t.Fatal("credentials in public config")
@@ -102,7 +102,7 @@ internalToken="file-internal-secret"`)
 	if Auth().GateSource != "etcd" || Auth().Addr != "127.0.0.1:8443" {
 		t.Fatalf("unexpected dev auth defaults: %+v", Auth())
 	}
-	if ag := GateAllowGuest(); ag == nil || !*ag {
+	if ag := GateConfig().AllowGuest; ag == nil || !*ag {
 		t.Fatalf("dev.toml should enable guest login for local sandbox, got %v", ag)
 	}
 	if GateConfig().Host != "127.0.0.1" || GateConfig().StatsInterval != "30s" {
@@ -113,7 +113,7 @@ internalToken="file-internal-secret"`)
 	if err := Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if ag := GateAllowGuest(); ag == nil || *ag {
+	if ag := GateConfig().AllowGuest; ag == nil || *ag {
 		t.Fatalf("release.toml must disable guest login, got %v", ag)
 	}
 	if Auth().GateSource != "static" || Auth().Addr != "0.0.0.0:8443" {

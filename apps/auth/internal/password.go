@@ -3,96 +3,16 @@ package internal
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 
-	"golang.org/x/crypto/argon2"
 	"grain_game/apps/shared/identity"
 )
-
-// Argon2Params defines Argon2id cost parameters.
-type Argon2Params struct {
-	Memory  uint32 // KiB
-	Time    uint32
-	Threads uint8
-	KeyLen  uint32
-	SaltLen uint32
-}
-
-// DefaultArgon2Params follows OWASP Argon2id guidance for interactive logins.
-func DefaultArgon2Params() Argon2Params {
-	return Argon2Params{
-		Memory:  64 * 1024,
-		Time:    1,
-		Threads: 4,
-		KeyLen:  32,
-		SaltLen: 16,
-	}
-}
-
-// HashPassword hashes a plaintext password with a random per-password salt using Argon2id.
-func HashPassword(password string, p Argon2Params) (string, error) {
-	if p.Memory == 0 || p.Time == 0 || p.Threads == 0 || p.KeyLen == 0 || p.SaltLen == 0 {
-		p = DefaultArgon2Params()
-	}
-	salt := make([]byte, p.SaltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	sum := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, p.KeyLen)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version,
-		p.Memory,
-		p.Time,
-		p.Threads,
-		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(sum),
-	), nil
-}
-
-// VerifyPassword compares a plaintext password against an encoded Argon2id PHC string in constant time.
-func VerifyPassword(password, encoded string) (bool, error) {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
-		return false, errors.New("unsupported password hash format")
-	}
-	var version int
-	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
-		return false, errors.New("unsupported argon2 version")
-	}
-	var memory, iterations uint32
-	var threads uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil || memory == 0 || iterations == 0 || threads == 0 {
-		return false, errors.New("invalid argon2 parameters")
-	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil || len(salt) == 0 {
-		return false, errors.New("invalid argon2 salt")
-	}
-	want, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(want) == 0 {
-		return false, errors.New("invalid argon2 digest")
-	}
-	got := argon2.IDKey([]byte(password), salt, iterations, memory, threads, uint32(len(want)))
-	return subtle.ConstantTimeCompare(got, want) == 1, nil
-}
-
-// DummyVerify runs an Argon2id derivation to equalize timing when an account does not exist.
-func DummyVerify(password string, p Argon2Params) {
-	if p.Memory == 0 || p.Time == 0 || p.Threads == 0 || p.KeyLen == 0 {
-		p = DefaultArgon2Params()
-	}
-	var salt [16]byte
-	_ = argon2.IDKey([]byte(password), salt[:], p.Time, p.Memory, p.Threads, p.KeyLen)
-}
 
 // GenerateOpaqueToken produces 32 random bytes encoded with unpadded base64url.
 func GenerateOpaqueToken() (string, error) {
@@ -101,12 +21,6 @@ func GenerateOpaqueToken() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
-}
-
-// HashToken returns the hex-encoded SHA-256 digest of an opaque token.
-func HashToken(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
 }
 
 // GenerateSessionID returns a non-secret public session identifier safe for logging.
@@ -131,14 +45,6 @@ func GenerateAccountID() (identity.AccountID, error) {
 		}
 	}
 	return 0, errors.New("account ID generation failed")
-}
-
-// EqualSecret performs a constant-time comparison of two non-empty secrets.
-func EqualSecret(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 // NewRedactedLogger wraps a logger so secret attribute keys are always redacted.

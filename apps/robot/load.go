@@ -2,18 +2,15 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"log"
-	"net"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
+	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
 	"grain_game/proto/gen/ret"
 )
@@ -24,7 +21,7 @@ func heartbeatLoad(endpoint string, count int) {
 		log.Fatal("connections must be 1..10000")
 	}
 	endpoints := strings.Split(endpoint, ",")
-	conns := make([]net.Conn, count)
+	conns := make([]*aconn.ClientConn, count)
 	var wg sync.WaitGroup
 	req, _ := proto.Marshal(&ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_Heartbeat)})
 	slots := make(chan struct{}, 128)
@@ -38,7 +35,7 @@ func heartbeatLoad(endpoint string, count int) {
 			defer func() { <-slots }()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			c, _, _, e := ws.Dial(ctx, endpoints[i%len(endpoints)]+"?token="+randomKey())
+			c, e := aconn.DialWS(ctx, endpoints[i%len(endpoints)]+"?token="+randomHex(32))
 			if e == nil {
 				conns[i] = c
 				warm.Go(func() {
@@ -49,10 +46,11 @@ func heartbeatLoad(endpoint string, count int) {
 						case <-ready:
 							return
 						case <-tick.C:
-							if c.SetDeadline(time.Now().Add(5*time.Second)) != nil || wsutil.WriteClientBinary(c, req) != nil {
+							deadline := time.Now().Add(5 * time.Second)
+							if c.WritePacket(req, deadline) != nil {
 								return
 							}
-							if _, _, e := wsutil.ReadServerData(c); e != nil {
+							if _, e := c.ReadPacket(deadline, aconn.DefaultMaxPacketSize); e != nil {
 								return
 							}
 						}
@@ -77,10 +75,11 @@ func heartbeatLoad(endpoint string, count int) {
 		wg.Go(func() {
 			defer c.Close()
 			t := time.Now()
-			if c.SetDeadline(t.Add(10*time.Second)) != nil || wsutil.WriteClientBinary(c, req) != nil {
+			deadline := t.Add(10 * time.Second)
+			if c.WritePacket(req, deadline) != nil {
 				return
 			}
-			data, _, err := wsutil.ReadServerData(c)
+			data, err := c.ReadPacket(deadline, aconn.DefaultMaxPacketSize)
 			r := new(ret.ReplyPack)
 			if err != nil || proto.Unmarshal(data, r) != nil || r.Sn != 1 || r.RpcId != int32(ret.Rpc_Heartbeat) || r.Code != 0 {
 				return
@@ -103,4 +102,3 @@ func heartbeatLoad(endpoint string, count int) {
 		log.Fatal("incomplete heartbeat run")
 	}
 }
-func randomKey() string { var key [32]byte; rand.Read(key[:]); return fmt.Sprintf("%x", key) }

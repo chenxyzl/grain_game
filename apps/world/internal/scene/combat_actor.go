@@ -27,7 +27,14 @@ type combatActor struct {
 }
 
 func NewCombatActor() grain.Actor {
-	return &combatActor{respawnDelay: defaultWorldNPCRespawnDelay}
+	return NewCombatActorWithRespawnDelay(defaultWorldNPCRespawnDelay)
+}
+
+func NewCombatActorWithRespawnDelay(delay time.Duration) grain.Actor {
+	if delay <= 0 {
+		delay = defaultWorldNPCRespawnDelay
+	}
+	return &combatActor{respawnDelay: delay}
 }
 
 func (a *combatActor) Started() {
