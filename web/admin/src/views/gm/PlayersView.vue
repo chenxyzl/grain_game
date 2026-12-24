@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { apiRequest, type AccountSummary, type CharacterView } from '@/api/client'
+import { apiRequest, hasPerm, type AccountSummary, type CharacterView } from '@/api/client'
 
 const emit = defineEmits<{
   (e: 'manage-items', charId: number): void
@@ -23,7 +23,6 @@ async function lookupByUsername() {
   loading.value = true
   try {
     account.value = await apiRequest<AccountSummary>(
-      'gm',
       'GET',
       `/api/gm/accounts?username=${encodeURIComponent(usernameQuery.value.trim())}`,
     )
@@ -41,7 +40,7 @@ async function lookupById() {
   if (!id) return ElMessage.warning('请输入有效的 Account ID')
   loading.value = true
   try {
-    account.value = await apiRequest<AccountSummary>('gm', 'GET', `/api/gm/accounts/${id}`)
+    account.value = await apiRequest<AccountSummary>('GET', `/api/gm/accounts/${id}`)
     await loadCharacters(id)
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -51,14 +50,14 @@ async function lookupById() {
 }
 
 async function loadCharacters(accId: number) {
-  const res = await apiRequest<{ characters: CharacterView[] }>('gm', 'GET', `/api/gm/accounts/${accId}/characters`)
+  const res = await apiRequest<{ characters: CharacterView[] }>('GET', `/api/gm/accounts/${accId}/characters`)
   characters.value = res.characters || []
 }
 
 async function confirmLock() {
   if (!account.value) return
   try {
-    await apiRequest('gm', 'POST', `/api/gm/accounts/${account.value.accountId}/lock`, {
+    await apiRequest('POST', `/api/gm/accounts/${account.value.accountId}/lock`, {
       reason: lockReason.value,
       durationSeconds: Number(lockDuration.value) || 0,
     })
@@ -73,7 +72,7 @@ async function confirmLock() {
 async function unlockAccount() {
   if (!account.value) return
   try {
-    await apiRequest('gm', 'POST', `/api/gm/accounts/${account.value.accountId}/unlock`, {})
+    await apiRequest('POST', `/api/gm/accounts/${account.value.accountId}/unlock`, {})
     ElMessage.success('账号已解锁')
     await lookupById()
   } catch (e: any) {
@@ -84,7 +83,7 @@ async function unlockAccount() {
 async function kickAccount() {
   if (!account.value) return
   try {
-    await apiRequest('gm', 'POST', `/api/gm/accounts/${account.value.accountId}/kick`, { reason: 'gm_kick' })
+    await apiRequest('POST', `/api/gm/accounts/${account.value.accountId}/kick`, { reason: 'gm_kick' })
     ElMessage.success('已撤销会话并踢下线')
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -94,13 +93,21 @@ async function kickAccount() {
 async function deleteCharacter(row: CharacterView) {
   try {
     const { value: reason } = await ElMessageBox.prompt(
-      `确认注销角色「${row.name}」(#${row.characterId})？注销后将软删除并立即踢下线清理空间实体。`,
-      '角色注销确认',
-      { inputValue: 'player_request', confirmButtonText: '确认注销', cancelButtonText: '取消', type: 'warning' },
+      `确认提交角色「${row.name}」(#${row.characterId}) 注销审批？注销属高危操作，需另一名复核员审批通过后生效。`,
+      '提交角色注销审批',
+      { inputValue: 'player_request', confirmButtonText: '提交审批单', cancelButtonText: '取消', type: 'warning' },
     )
-    await apiRequest('gm', 'POST', `/api/gm/characters/${row.characterId}/delete`, { reason })
-    ElMessage.success(`角色 #${row.characterId} 已注销`)
-    if (account.value) await loadCharacters(account.value.accountId)
+    const res = await apiRequest<{ approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      `/api/gm/characters/${row.characterId}/delete`,
+      { reason },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`已提交角色注销审批单 ${res.ticket?.id}，请等待复核员在「高危审批中心」批准`)
+    } else {
+      ElMessage.success(`角色 #${row.characterId} 已注销`)
+      if (account.value) await loadCharacters(account.value.accountId)
+    }
   } catch (e: any) {
     if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
   }
@@ -125,7 +132,7 @@ async function deleteCharacter(row: CharacterView) {
     <template #header>
       <div class="section-title">
         <span>账号信息 #{{ account.accountId }}</span>
-        <div style="display: flex; gap: 8px">
+        <div v-if="hasPerm('player:moderate')" style="display: flex; gap: 8px">
           <el-button v-if="!account.banned" type="danger" size="small" @click="lockDialog = true">锁定 / 封禁</el-button>
           <el-button v-else type="success" size="small" @click="unlockAccount">解锁账号</el-button>
           <el-button type="warning" size="small" @click="kickAccount">强制踢下线</el-button>
@@ -163,7 +170,7 @@ async function deleteCharacter(row: CharacterView) {
         <template #default="{ row }">
           <el-button type="primary" link @click="emit('manage-items', row.characterId)">道具/金币</el-button>
           <el-button type="primary" link @click="emit('manage-mails', row.characterId)">邮件管理</el-button>
-          <el-button type="danger" link @click="deleteCharacter(row)">注销角色</el-button>
+          <el-button v-if="hasPerm('player:delete')" type="danger" link @click="deleteCharacter(row)">注销角色(需审批)</el-button>
         </template>
       </el-table-column>
     </el-table>

@@ -227,21 +227,43 @@ func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
 	return result
 }
 
-// spawnAt attempts to spawn an entity at a saved coordinate if it is in bounds,
-// unobstructed, and not in a closed cell or hotspot. Returns nil so callers can
-// fall back safely to the default origin spawn solver.
-func (s *Scene) spawnAt(uid world.ID, at point) *avatar {
+func (s *Scene) canSpawnAt(uid world.ID, at point) bool {
 	bound := s.half
 	if bound == 0 {
 		bound = limit
 	}
 	if at.X < -bound || at.X > bound || at.Y < -bound || at.Y > bound {
-		return nil
+		return false
 	}
 	if !uid.NPC && (s.cells[at.Cell()].closed || s.heated(at)) {
-		return nil
+		return false
 	}
-	if !s.free(uid, at, at) {
+	return s.free(uid, at, at)
+}
+
+func (s *Scene) findNearbySpawn(uid world.ID, at point) (point, bool) {
+	if s.canSpawnAt(uid, at) {
+		return at, true
+	}
+	for _, dist := range []int32{100, 200, 300} {
+		for _, off := range []point{
+			{X: dist}, {X: -dist}, {Y: dist}, {Y: -dist},
+			{X: dist, Y: dist}, {X: -dist, Y: dist}, {X: dist, Y: -dist}, {X: -dist, Y: -dist},
+		} {
+			cand := point{X: at.X + off.X, Y: at.Y + off.Y}
+			if s.canSpawnAt(uid, cand) {
+				return cand, true
+			}
+		}
+	}
+	return point{}, false
+}
+
+// spawnAt attempts to spawn an entity at a saved coordinate if it is in bounds,
+// unobstructed, and not in a closed cell or hotspot. Returns nil so callers can
+// fall back safely to the default origin spawn solver.
+func (s *Scene) spawnAt(uid world.ID, at point) *avatar {
+	if !s.canSpawnAt(uid, at) {
 		return nil
 	}
 	p := &avatar{Entity: world.Entity{ID: uid}}

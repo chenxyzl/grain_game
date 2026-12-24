@@ -1,53 +1,84 @@
 import { reactive } from 'vue'
 
-export type ConsoleRole = 'gm' | 'ops'
-
-export const authState = reactive({
-  operator: sessionStorage.getItem('grain_operator') || 'admin',
-  gmToken: sessionStorage.getItem('grain_gm_token') || '',
-  opsToken: sessionStorage.getItem('grain_ops_token') || '',
-})
-
-export function saveAuthState() {
-  sessionStorage.setItem('grain_operator', authState.operator)
-  sessionStorage.setItem('grain_gm_token', authState.gmToken)
-  sessionStorage.setItem('grain_ops_token', authState.opsToken)
+export interface PermissionMeta {
+  code: string
+  group: string
+  label: string
 }
 
-export async function apiRequest<T = any>(
-  role: ConsoleRole,
-  method: 'GET' | 'POST' | 'DELETE',
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const headers: Record<string, string> = {
-    'X-Operator': authState.operator || 'admin',
-  }
-  if (role === 'gm') {
-    headers['X-GM-Token'] = authState.gmToken
-  } else {
-    headers['X-Ops-Token'] = authState.opsToken
-  }
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json'
-  }
-  const resp = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  const text = await resp.text()
-  let parsed: any = text
-  try {
-    parsed = text ? JSON.parse(text) : {}
-  } catch {
-    // keep raw text
-  }
-  if (!resp.ok) {
-    const msg = typeof parsed === 'object' && parsed?.error ? parsed.error : `HTTP ${resp.status}`
-    throw new Error(msg)
-  }
-  return parsed as T
+export interface Principal {
+  operatorType: 'human' | 'service'
+  id: string
+  username: string
+  displayName: string
+  roles: string[]
+  permissions: string[]
+  allowedServers: string[]
+  mustChangePassword: boolean
+  totpEnabled: boolean
+  requireMfa: boolean
+  csrfToken?: string
+}
+
+export interface AdminUser {
+  id: string
+  username: string
+  displayName: string
+  roles: string[]
+  allowedServers: string[]
+  enabled: boolean
+  mustChangePassword: boolean
+  totpEnabled: boolean
+  permVersion: number
+  lastLoginAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminRole {
+  name: string
+  description: string
+  permissions: string[]
+  system: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminAPIKey {
+  id: string
+  name: string
+  keyPrefix: string
+  scopes: string[]
+  allowedServers: string[]
+  createdBy: string
+  expiresAt?: string
+  revoked: boolean
+  revokedAt?: string
+  lastUsedAt?: string
+  createdAt: string
+}
+
+export interface ApprovalTicket {
+  id: string
+  action: string
+  domain: string
+  target: string
+  serverId?: string
+  payload: any
+  summary: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'executed' | 'failed'
+  requesterId: string
+  requesterName: string
+  approverId?: string
+  approverName?: string
+  reviewComment?: string
+  result?: any
+  error?: string
+  createdAt: string
+  updatedAt: string
+  expiresAt: string
+  executedAt?: string
 }
 
 export interface AccountSummary {
@@ -97,13 +128,135 @@ export interface CharacterDetail extends CharacterView {
 export interface AuditEntry {
   id: number
   time: string
-  role: string
+  operatorType?: string
+  operatorId?: string
   operator: string
+  roles?: string[]
+  role: string
   action: string
   target: string
   detail?: string
+  reason?: string
+  approvalId?: string
+  approver?: string
+  remoteIp?: string
   ok: boolean
   error?: string
+}
+
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+export const sessionState = reactive<{
+  initialized: boolean
+  user: Principal | null
+  csrfToken: string
+  approvalGoldThreshold: number
+  allPermissions: PermissionMeta[]
+}>({
+  initialized: false,
+  user: null,
+  csrfToken: '',
+  approvalGoldThreshold: 10000,
+  allPermissions: [],
+})
+
+export function hasPerm(perm: string): boolean {
+  return Boolean(sessionState.user?.permissions?.includes(perm))
+}
+
+export function hasAnyPerm(...perms: string[]): boolean {
+  return perms.some((p) => hasPerm(p))
+}
+
+export function clearSession() {
+  sessionState.user = null
+  sessionState.csrfToken = ''
+}
+
+export async function apiRequest<T = any>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (method !== 'GET' && sessionState.csrfToken) {
+    headers['X-CSRF-Token'] = sessionState.csrfToken
+  }
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const resp = await fetch(path, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  const text = await resp.text()
+  let parsed: any = text
+  try {
+    parsed = text ? JSON.parse(text) : {}
+  } catch {
+    // keep raw text
+  }
+  if (!resp.ok) {
+    const code = typeof parsed === 'object' ? parsed?.code : undefined
+    const msg = typeof parsed === 'object' && parsed?.error ? parsed.error : `HTTP ${resp.status}`
+    if (resp.status === 401 && path !== '/api/auth/login') {
+      clearSession()
+    }
+    throw new ApiError(msg, resp.status, code)
+  }
+  return parsed as T
+}
+
+export async function loadSession(): Promise<boolean> {
+  try {
+    const res = await apiRequest<{
+      user: Principal
+      approvalGoldThreshold: number
+      allPermissions: PermissionMeta[]
+    }>('GET', '/api/auth/me')
+    sessionState.user = res.user
+    sessionState.csrfToken = res.user.csrfToken || ''
+    sessionState.approvalGoldThreshold = res.approvalGoldThreshold || 10000
+    sessionState.allPermissions = res.allPermissions || []
+    return true
+  } catch {
+    clearSession()
+    return false
+  } finally {
+    sessionState.initialized = true
+  }
+}
+
+export async function loginAdmin(username: string, password: string, totpCode?: string): Promise<Principal> {
+  const res = await apiRequest<{
+    user: Principal
+    approvalGoldThreshold: number
+    allPermissions: PermissionMeta[]
+  }>('POST', '/api/auth/login', { username, password, totpCode: totpCode || '' })
+  sessionState.user = res.user
+  sessionState.csrfToken = res.user.csrfToken || ''
+  sessionState.approvalGoldThreshold = res.approvalGoldThreshold || 10000
+  sessionState.allPermissions = res.allPermissions || []
+  sessionState.initialized = true
+  return res.user
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await apiRequest('POST', '/api/auth/logout')
+  } finally {
+    clearSession()
+  }
 }
 
 export const ITEM_CATALOG = [

@@ -532,9 +532,12 @@ type grainWorldSpawner struct {
 func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.CharacterID, speedCm uint32, connGen int64, spawn SpawnTarget) (*ret.Move_Reply, error) {
 	ref, err := g.actor.System().ClusterRef(common.AvatarKind, FormalActorName(charID))
 	if err != nil {
+		if logger := g.actor.Logger(); logger != nil {
+			logger.Warn("enter world cluster ref failed", "charId", charID, "err", err)
+		}
 		return nil, err
 	}
-	return g.actor.AskContext[*ret.Move_Reply](ctx, ref, &pbi.SceneMove{
+	rep, err := g.actor.AskContext[*ret.Move_Reply](ctx, ref, &pbi.SceneMove{
 		Uid:      uint64(charID),
 		Input:    &ret.Move_Request{Dx: 0, Dy: 0},
 		Revision: 1,
@@ -545,6 +548,13 @@ func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.Char
 		SpawnY:   spawn.Y,
 		Faction:  spawn.Faction,
 	})
+	if err != nil {
+		if logger := g.actor.Logger(); logger != nil {
+			logger.Warn("enter world ask failed", "charId", charID, "spawnX", spawn.X, "spawnY", spawn.Y, "connGen", connGen, "err", err)
+		}
+		return nil, err
+	}
+	return rep, nil
 }
 
 func (g *grainWorldSpawner) LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error {

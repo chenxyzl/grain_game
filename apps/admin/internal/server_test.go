@@ -8,241 +8,472 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"grain_game/apps/shared/authclient"
-	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
-	pbi "grain_game/proto/gen/inner"
 )
 
-type stubAuthBackend struct {
-	mu       sync.Mutex
-	accounts map[identity.AccountID]*authclient.AccountSummary
-	states   map[string]string
+type testClient struct {
+	t      *testing.T
+	base   string
+	client *http.Client
+	cookie *http.Cookie
+	csrf   string
 }
 
-func (a *stubAuthBackend) ListServers(context.Context) ([]authclient.ServerEntry, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	st := a.states["s1"]
-	if st == "" {
-		st = "online"
-	}
-	return []authclient.ServerEntry{{ServerID: "s1", Status: st, Transports: []string{"kcp", "tcp", "ws"}}}, nil
+func newTestClient(t *testing.T, base string) *testClient {
+	return &testClient{t: t, base: base, client: &http.Client{}}
 }
 
-func (a *stubAuthBackend) AdminGetAccountByID(_ context.Context, id identity.AccountID) (*authclient.AccountSummary, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.accounts[id], nil
-}
-
-func (a *stubAuthBackend) AdminGetAccountByUsername(_ context.Context, username string) (*authclient.AccountSummary, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, acc := range a.accounts {
-		if acc.Username == username {
-			return acc, nil
+func (c *testClient) do(method, path string, body any, headers map[string]string) (*http.Response, []byte) {
+	c.t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			c.t.Fatal(err)
 		}
 	}
-	return nil, authclient.ErrUnauthorized
-}
-
-func (a *stubAuthBackend) AdminBanAccount(_ context.Context, id identity.AccountID, reason string, _ int64) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if acc := a.accounts[id]; acc != nil {
-		acc.Banned = true
-		acc.BanReason = reason
+	req, err := http.NewRequest(method, c.base+path, &buf)
+	if err != nil {
+		c.t.Fatal(err)
 	}
-	return nil
-}
-
-func (a *stubAuthBackend) AdminUnbanAccount(_ context.Context, id identity.AccountID) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if acc := a.accounts[id]; acc != nil {
-		acc.Banned = false
-		acc.BanReason = ""
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	return nil
-}
-
-func (a *stubAuthBackend) AdminRevokeAccount(context.Context, identity.AccountID) error { return nil }
-
-func (a *stubAuthBackend) AdminSetServerState(_ context.Context, serverID, status, _ string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.states == nil {
-		a.states = map[string]string{}
+	if c.cookie != nil {
+		req.AddCookie(c.cookie)
 	}
-	a.states[serverID] = status
-	return nil
+	if c.csrf != "" && isMutatingMethod(method) {
+		req.Header.Set(csrfHeaderName, c.csrf)
+	}
+	for k, v := range headers {
+		if v == "" {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	for _, ck := range resp.Cookies() {
+		if ck.Name == sessionCookieName {
+			if ck.MaxAge < 0 {
+				c.cookie = nil
+			} else {
+				c.cookie = ck
+			}
+		}
+	}
+	var out bytes.Buffer
+	_, _ = out.ReadFrom(resp.Body)
+	return resp, out.Bytes()
 }
 
-type stubClusterBackend struct {
-	mu          sync.Mutex
-	actions     []string
-	lastOpsCfg  *pbi.OpsRuntimeConfig
+func (c *testClient) login(username, password, totp string) (*http.Response, map[string]any) {
+	resp, raw := c.do(http.MethodPost, "/api/auth/login", map[string]string{
+		"username": username,
+		"password": password,
+		"totpCode": totp,
+	}, nil)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	if resp.StatusCode == http.StatusOK {
+		if user, ok := m["user"].(map[string]any); ok {
+			if csrf, ok := user["csrfToken"].(string); ok {
+				c.csrf = csrf
+			}
+		}
+	}
+	return resp, m
 }
 
-func (c *stubClusterBackend) GameAdminCall(_ context.Context, cmd *pbi.AdminCommand) (*pbi.AdminReply, error) {
-	c.mu.Lock()
-	c.actions = append(c.actions, cmd.Action)
-	c.mu.Unlock()
-	out, _ := json.Marshal(map[string]any{"ok": true, "action": cmd.Action})
-	return &pbi.AdminReply{Code: 0, Payload: out}, nil
-}
-
-func (c *stubClusterBackend) PublishOpsConfig(cfg *pbi.OpsRuntimeConfig) error {
-	c.mu.Lock()
-	c.lastOpsCfg = cfg
-	c.mu.Unlock()
-	return nil
-}
-
-func (c *stubClusterBackend) ClusterNodes(context.Context) ([]ClusterNodeInfo, error) {
-	return []ClusterNodeInfo{{NodeID: 1, Addr: "127.0.0.1:4001", Kinds: []string{"gate"}}}, nil
-}
-
-func (c *stubClusterBackend) GateEndpoints(context.Context) ([]GateEndpointView, error) {
-	return []GateEndpointView{{
-		Key: "/grain_game_dev/member_ext/gate_endpoints/1",
-		Rec: common.GateEndpointRecord{ServerID: "s1", WS: "wss://127.0.0.1:8444/ws", TCP: "tls://127.0.0.1:8445", KCP: "kcp://127.0.0.1:8446"},
-	}}, nil
-}
-
-func TestGMAndOpsConsoleSeparationAuthAuditAndUI(t *testing.T) {
+func setupTestAdminServer(t *testing.T, requireMFA bool) (*httptest.Server, *mockAdminStore, *mockSessionStore, *stubAuthBackend, *stubClusterBackend) {
+	t.Helper()
+	store := newMockAdminStore()
+	sessions := newMockSessionStore()
+	limiter := newMockRateLimiter()
+	if err := BootstrapAdminStore(context.Background(), store, "superadmin", "InitPass#2026", nil); err != nil {
+		t.Fatalf("bootstrap failed: %v", err)
+	}
 	auth := &stubAuthBackend{
 		accounts: map[identity.AccountID]*authclient.AccountSummary{
-			1001: {AccountID: 1001, Username: "hero_one"},
+			1001: {AccountID: 1001, Username: "alice"},
 		},
-		states: map[string]string{},
+		states: map[string]string{"s1": "online", "s2": "online"},
 	}
+	cluster := &stubClusterBackend{}
 	evLog, err := eventlog.New(eventlog.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("eventlog init: %v", err)
+	}
+	t.Cleanup(func() { _ = evLog.Close() })
+
+	srv, err := NewServer(ServerOptions{
+		Store:                 store,
+		Sessions:              sessions,
+		Limiter:               limiter,
+		Auth:                  auth,
+		Cluster:               cluster,
+		SessionSecret:         "unit-test-hmac-secret-key",
+		SessionIdleTTL:        30 * time.Minute,
+		SessionMaxTTL:         8 * time.Hour,
+		RequireMFA:            requireMFA,
+		ApprovalGoldThreshold: 10000,
+		Events:                evLog,
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts, store, sessions, auth, cluster
+}
+
+func TestBootstrapIdempotencyAndOnboardingAndMFA(t *testing.T) {
+	ts, store, sessions, _, _ := setupTestAdminServer(t, true)
+
+	// Re-running bootstrap with different credentials MUST NOT overwrite existing super_admin.
+	if err := BootstrapAdminStore(context.Background(), store, "superadmin", "HijackPass#9999", nil); err != nil {
+		t.Fatalf("second bootstrap should succeed as no-op: %v", err)
+	}
+
+	cli := newTestClient(t, ts.URL)
+	// Wrong password fails.
+	if r, _ := cli.login("superadmin", "HijackPass#9999", ""); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for overwritten bootstrap password, got %d", r.StatusCode)
+	}
+
+	// Unauthenticated access rejected.
+	if r, _ := cli.do(http.MethodGet, "/api/ops/overview", nil, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without session, got %d", r.StatusCode)
+	}
+
+	// Initial login succeeds with mustChangePassword=true.
+	r, body := cli.login("superadmin", "InitPass#2026", "")
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 login, got %d: %v", r.StatusCode, body)
+	}
+
+	// Onboarding gate blocks business API until password is changed.
+	if r, raw := cli.do(http.MethodGet, "/api/ops/overview", nil, nil); r.StatusCode != http.StatusPreconditionRequired || !strings.Contains(string(raw), "MUST_CHANGE_PASSWORD") {
+		t.Fatalf("expected 428 MUST_CHANGE_PASSWORD, got %d %s", r.StatusCode, string(raw))
+	}
+
+	// CSRF protection blocks mutation without token.
+	if r, _ := cli.do(http.MethodPost, "/api/auth/change-password", map[string]string{
+		"currentPassword": "InitPass#2026",
+		"newPassword":     "StrongPass#2026",
+	}, map[string]string{csrfHeaderName: ""}); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 CSRF mismatch, got %d", r.StatusCode)
+	}
+
+	// Change password rotates session & CSRF token.
+	oldCookie := cli.cookie
+	r, raw := cli.do(http.MethodPost, "/api/auth/change-password", map[string]string{
+		"currentPassword": "InitPass#2026",
+		"newPassword":     "StrongPass#2026",
+	}, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 change-password, got %d %s", r.StatusCode, string(raw))
+	}
+	var cpResp struct {
+		CSRFToken string `json:"csrfToken"`
+	}
+	_ = json.Unmarshal(raw, &cpResp)
+	cli.csrf = cpResp.CSRFToken
+
+	// Old session cookie is immediately revoked.
+	stale := newTestClient(t, ts.URL)
+	stale.cookie = oldCookie
+	if r, _ := stale.do(http.MethodGet, "/api/auth/me", nil, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for revoked old cookie, got %d", r.StatusCode)
+	}
+
+	// Since requireMFA=true, business API still returns 428 MFA_REQUIRED until TOTP enrolled.
+	if r, raw := cli.do(http.MethodGet, "/api/ops/overview", nil, nil); r.StatusCode != http.StatusPreconditionRequired || !strings.Contains(string(raw), "MFA_REQUIRED") {
+		t.Fatalf("expected 428 MFA_REQUIRED, got %d %s", r.StatusCode, string(raw))
+	}
+
+	// Enroll TOTP MFA.
+	r, raw = cli.do(http.MethodPost, "/api/auth/mfa/setup", nil, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("mfa setup failed: %d %s", r.StatusCode, string(raw))
+	}
+	var setupResp struct {
+		Secret     string `json:"secret"`
+		OTPAuthURI string `json:"otpauthUri"`
+	}
+	_ = json.Unmarshal(raw, &setupResp)
+	if setupResp.Secret == "" || !strings.HasPrefix(setupResp.OTPAuthURI, "otpauth://totp/") {
+		t.Fatalf("invalid mfa setup response: %+v", setupResp)
+	}
+	code, err := GenerateTOTPCode(setupResp.Secret, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer evLog.Close()
-	cluster := &stubClusterBackend{}
-	srv := NewServer(ServerOptions{
-		GMToken:  "gm-secret-tok",
-		OpsToken: "ops-secret-tok",
-		Auth:     auth,
-		Cluster:  cluster,
-		Events:   evLog,
-	})
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
-
-	req := func(method, path, hdrKey, hdrVal string, body any) *http.Response {
-		t.Helper()
-		var rdr *bytes.Reader
-		if body != nil {
-			raw, _ := json.Marshal(body)
-			rdr = bytes.NewReader(raw)
-		} else {
-			rdr = bytes.NewReader(nil)
-		}
-		httpReq, err := http.NewRequest(method, ts.URL+path, rdr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if hdrKey != "" {
-			httpReq.Header.Set(hdrKey, hdrVal)
-		}
-		httpReq.Header.Set("X-Operator", "tester")
-		resp, err := ts.Client().Do(httpReq)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return resp
+	if r, raw := cli.do(http.MethodPost, "/api/auth/mfa/enable", map[string]string{"code": code}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("mfa enable failed: %d %s", r.StatusCode, string(raw))
 	}
 
-	// 1. Embedded Vue 3 SPA serves index.html cleanly at /
-	resp := req(http.MethodGet, "/", "", "", nil)
-	var htmlBuf bytes.Buffer
-	_, _ = htmlBuf.ReadFrom(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(htmlBuf.String(), `<div id="app">`) {
-		t.Fatalf("Vue SPA index.html failed: status=%d body=%s", resp.StatusCode, htmlBuf.String())
+	// Now business API succeeds.
+	if r, raw := cli.do(http.MethodGet, "/api/ops/overview", nil, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 overview after MFA enrollment, got %d %s", r.StatusCode, string(raw))
 	}
 
-	// 2. Role isolation: Ops token rejected on GM endpoint; GM token rejected on Ops endpoint!
-	resp = req(http.MethodGet, "/api/gm/accounts?username=hero_one", "X-GM-Token", "ops-secret-tok", nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 when using ops token on gm endpoint, got %d", resp.StatusCode)
+	// Fresh login requires valid TOTP code.
+	cli2 := newTestClient(t, ts.URL)
+	if r, _ := cli2.login("superadmin", "StrongPass#2026", ""); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without TOTP, got %d", r.StatusCode)
 	}
-	resp = req(http.MethodGet, "/api/ops/overview", "X-Ops-Token", "gm-secret-tok", nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 when using gm token on ops endpoint, got %d", resp.StatusCode)
+	if r, _ := cli2.login("superadmin", "StrongPass#2026", "000000"); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with invalid TOTP, got %d", r.StatusCode)
+	}
+	if r, _ := cli2.login("superadmin", "StrongPass#2026", code); r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with valid TOTP, got %d", r.StatusCode)
 	}
 
-	// 3. GM flows: lookup, lock, unlock, grant item, revoke item, send mail, delete character
-	for _, tc := range []struct {
-		method, path string
-		body         any
-	}{
-		{http.MethodGet, "/api/gm/accounts?username=hero_one", nil},
-		{http.MethodPost, "/api/gm/accounts/1001/lock", map[string]any{"reason": "cheat", "durationSeconds": 600}},
-		{http.MethodPost, "/api/gm/accounts/1001/unlock", map[string]any{}},
-		{http.MethodPost, "/api/gm/characters/9001/items/grant", map[string]any{"templateId": 601, "count": 5}},
-		{http.MethodPost, "/api/gm/characters/9001/items/revoke", map[string]any{"templateId": 601, "count": 2}},
-		{http.MethodPost, "/api/gm/characters/9001/gold", map[string]any{"delta": 1000}},
-		{http.MethodPost, "/api/gm/mails/send", map[string]any{"toCharacterId": 9001, "title": "Reward", "gold": 100}},
-		{http.MethodPost, "/api/gm/mails/global", map[string]any{"serverId": "s1", "title": "Event", "gold": 50}},
-		{http.MethodPost, "/api/gm/characters/9001/delete", map[string]any{"reason": "request"}},
-	} {
-		r := req(tc.method, tc.path, "X-GM-Token", "gm-secret-tok", tc.body)
-		r.Body.Close()
-		if r.StatusCode != http.StatusOK {
-			t.Fatalf("GM %s %s failed: %d", tc.method, tc.path, r.StatusCode)
+	// Break-glass CLI reset clears MFA, forces password change, and revokes all sessions.
+	if _, err := BreakGlassResetPassword(context.Background(), store, sessions, "superadmin", "Recovered#2026!"); err != nil {
+		t.Fatalf("break-glass reset failed: %v", err)
+	}
+	if r, _ := cli2.do(http.MethodGet, "/api/auth/me", nil, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after break-glass session revocation, got %d", r.StatusCode)
+	}
+	cli3 := newTestClient(t, ts.URL)
+	if r, _ := cli3.login("superadmin", "Recovered#2026!", ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 login after break-glass reset, got %d", r.StatusCode)
+	}
+}
+
+func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
+	ts, _, _, auth, cluster := setupTestAdminServer(t, false)
+
+	// 1. Super admin logs in and completes initial password change.
+	super := newTestClient(t, ts.URL)
+	if r, _ := super.login("superadmin", "InitPass#2026", ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("superadmin login failed: %d", r.StatusCode)
+	}
+	r, raw := super.do(http.MethodPost, "/api/auth/change-password", map[string]string{
+		"currentPassword": "InitPass#2026",
+		"newPassword":     "SuperAdmin#2026!",
+	}, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("change-password failed: %d %s", r.StatusCode, string(raw))
+	}
+	var cp struct {
+		CSRFToken string `json:"csrfToken"`
+	}
+	_ = json.Unmarshal(raw, &cp)
+	super.csrf = cp.CSRFToken
+
+	// 2. Super admin creates real-name GM, Ops (scoped to s1), and Approver accounts.
+	mustFalse := false
+	createUser := func(username, pass string, roles, servers []string) string {
+		r, raw := super.do(http.MethodPost, "/api/admin/users", map[string]any{
+			"username":           username,
+			"displayName":        username,
+			"password":           pass,
+			"roles":              roles,
+			"allowedServers":     servers,
+			"mustChangePassword": &mustFalse,
+		}, nil)
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("create user %s failed: %d %s", username, r.StatusCode, string(raw))
 		}
+		var u AdminUser
+		_ = json.Unmarshal(raw, &u)
+		return u.ID
+	}
+	gmID := createUser("gm_zhang", "GmPass#2026!", []string{RoleGMSenior}, []string{"*"})
+	opsID := createUser("ops_li", "OpsPass#2026!", []string{RoleOpsOperator}, []string{"s1"})
+	_ = createUser("checker_wang", "CheckPass#2026!", []string{RoleApprover}, []string{"*"})
+	_ = opsID
+
+	// 3. RBAC & Server Scope isolation checks.
+	gm := newTestClient(t, ts.URL)
+	if r, _ := gm.login("gm_zhang", "GmPass#2026!", ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("gm login failed: %d", r.StatusCode)
+	}
+	// GM can read & grant items, but CANNOT manage admin users or runtime config.
+	if r, _ := gm.do(http.MethodGet, "/api/gm/accounts?username=alice", nil, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("gm lookup account failed: %d", r.StatusCode)
+	}
+	if r, _ := gm.do(http.MethodGet, "/api/admin/users", nil, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for GM accessing admin users, got %d", r.StatusCode)
+	}
+	if r, _ := gm.do(http.MethodPost, "/api/ops/runtime-config", map[string]any{"target": "all"}, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for GM accessing ops runtime-config, got %d", r.StatusCode)
 	}
 
-	// 4. Ops flows: overview, maintenance mode, broadcast, kick-all, runtime config
-	allowFalse := false
-	capVal := int32(25)
-	for _, tc := range []struct {
-		method, path string
-		body         any
-	}{
-		{http.MethodGet, "/api/ops/overview", nil},
-		{http.MethodPost, "/api/ops/servers/s1/state", map[string]any{"status": "maintenance", "notice": "upgrading"}},
-		{http.MethodPost, "/api/ops/broadcast", map[string]any{"text": "Restarting soon"}},
-		{http.MethodPost, "/api/ops/kick-all", map[string]any{"reason": "maintenance"}},
-		{http.MethodPost, "/api/ops/runtime-config", map[string]any{"target": "all", "allowGuest": &allowFalse, "cellCap": &capVal}},
-	} {
-		r := req(tc.method, tc.path, "X-Ops-Token", "ops-secret-tok", tc.body)
-		r.Body.Close()
-		if r.StatusCode != http.StatusOK {
-			t.Fatalf("Ops %s %s failed: %d", tc.method, tc.path, r.StatusCode)
-		}
+	// Ops scoped to s1 can operate on s1, denied on s2.
+	ops := newTestClient(t, ts.URL)
+	if r, _ := ops.login("ops_li", "OpsPass#2026!", ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("ops login failed: %d", r.StatusCode)
 	}
-	if cluster.lastOpsCfg == nil || !cluster.lastOpsCfg.HasAllowGuest || cluster.lastOpsCfg.AllowGuest || cluster.lastOpsCfg.CellCap != 25 {
-		t.Fatalf("unexpected ops runtime config broadcast: %+v", cluster.lastOpsCfg)
+	if r, _ := ops.do(http.MethodPost, "/api/ops/servers/s1/state", map[string]any{"status": "busy", "notice": "peak"}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("ops s1 state update failed: %d", r.StatusCode)
+	}
+	if r, _ := ops.do(http.MethodPost, "/api/ops/servers/s2/state", map[string]any{"status": "busy", "notice": "peak"}, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for ops accessing out-of-scope s2, got %d", r.StatusCode)
+	}
+
+	// 4. Scoped M2M API Key check + revocation.
+	r, raw = super.do(http.MethodPost, "/api/admin/api-keys", map[string]any{
+		"name":           "ci-monitor",
+		"scopes":         []string{PermOpsClusterRead},
+		"allowedServers": []string{"s1"},
+		"expiresInDays":  7,
+	}, nil)
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("create api key failed: %d %s", r.StatusCode, string(raw))
+	}
+	var keyResp struct {
+		APIKey       AdminAPIKey `json:"apiKey"`
+		PlaintextKey string      `json:"plaintextKey"`
+	}
+	_ = json.Unmarshal(raw, &keyResp)
+	if !strings.HasPrefix(keyResp.PlaintextKey, "gak_") {
+		t.Fatalf("unexpected api key format: %q", keyResp.PlaintextKey)
+	}
+	bot := newTestClient(t, ts.URL)
+	if r, _ := bot.do(http.MethodGet, "/api/ops/overview", nil, map[string]string{"Authorization": "Bearer " + keyResp.PlaintextKey}); r.StatusCode != http.StatusOK {
+		t.Fatalf("scoped api key should read overview, got %d", r.StatusCode)
+	}
+	if r, _ := bot.do(http.MethodGet, "/api/gm/accounts?username=alice", nil, map[string]string{"Authorization": "Bearer " + keyResp.PlaintextKey}); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("scoped api key without player:read must be 403, got %d", r.StatusCode)
+	}
+	if r, _ := super.do(http.MethodDelete, "/api/admin/api-keys/"+keyResp.APIKey.ID, nil, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("revoke api key failed: %d", r.StatusCode)
+	}
+	if r, _ := bot.do(http.MethodGet, "/api/ops/overview", nil, map[string]string{"Authorization": "Bearer " + keyResp.PlaintextKey}); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked api key must be 401, got %d", r.StatusCode)
+	}
+
+	// 5. Maker-Checker approval workflow + concurrent approval single-execution guard.
+	// Small gold adjustment (< 10000) executes immediately.
+	if r, _ := gm.do(http.MethodPost, "/api/gm/characters/9001/gold", map[string]any{"delta": 500, "reason": "small_fix"}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("small gold adjustment should execute directly, got %d", r.StatusCode)
+	}
+	if cluster.goldExecs.Load() != 1 {
+		t.Fatalf("expected 1 gold execution, got %d", cluster.goldExecs.Load())
+	}
+
+	// Large gold adjustment (>= 10000) enters Maker-Checker pending queue (202 Accepted).
+	r, raw = gm.do(http.MethodPost, "/api/gm/characters/9001/gold", map[string]any{"delta": 50000, "reason": "vip_compensation"}, nil)
+	if r.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 approval required for large gold, got %d %s", r.StatusCode, string(raw))
+	}
+	var apprResp struct {
+		ApprovalRequired bool           `json:"approvalRequired"`
+		Ticket           ApprovalTicket `json:"ticket"`
+	}
+	_ = json.Unmarshal(raw, &apprResp)
+	if !apprResp.ApprovalRequired || apprResp.Ticket.Status != ApprovalPending {
+		t.Fatalf("unexpected approval ticket response: %+v", apprResp)
+	}
+	// Has NOT executed yet.
+	if cluster.goldExecs.Load() != 1 {
+		t.Fatalf("high-risk gold should not execute before approval, got %d", cluster.goldExecs.Load())
+	}
+
+	// Self-approval by requester (even if granted approval_review) is forbidden.
+	r, raw = super.do(http.MethodPost, "/api/gm/mails/global", map[string]any{"serverId": "s1", "title": "Global", "gold": 500, "reason": "event"}, nil)
+	if r.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 for global mail, got %d %s", r.StatusCode, string(raw))
+	}
+	var globalAppr struct {
+		Ticket ApprovalTicket `json:"ticket"`
+	}
+	_ = json.Unmarshal(raw, &globalAppr)
+	if r, _ := super.do(http.MethodPost, "/api/admin/approvals/"+globalAppr.Ticket.ID+"/approve", map[string]string{"comment": "self"}, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 self-approval block, got %d", r.StatusCode)
+	}
+
+	// Concurrent approval by a separate checker guarantees exactly-once execution!
+	checker := newTestClient(t, ts.URL)
+	if r, _ := checker.login("checker_wang", "CheckPass#2026!", ""); r.StatusCode != http.StatusOK {
+		t.Fatalf("checker login failed: %d", r.StatusCode)
+	}
+	var wg sync.WaitGroup
+	var okCount, conflictCount atomic.Int32
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cl := newTestClient(t, ts.URL)
+			cl.cookie = checker.cookie
+			cl.csrf = checker.csrf
+			resp, _ := cl.do(http.MethodPost, "/api/admin/approvals/"+apprResp.Ticket.ID+"/approve", map[string]string{"comment": "verified"}, nil)
+			switch resp.StatusCode {
+			case http.StatusOK:
+				okCount.Add(1)
+			case http.StatusConflict:
+				conflictCount.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if okCount.Load() != 1 || conflictCount.Load() != 7 {
+		t.Fatalf("expected exactly 1 approval execution and 7 conflicts, got ok=%d conflict=%d", okCount.Load(), conflictCount.Load())
+	}
+	if cluster.goldExecs.Load() != 2 {
+		t.Fatalf("expected exactly 2 total gold executions (1 small + 1 approved), got %d", cluster.goldExecs.Load())
+	}
+
+	// Maintenance state change triggers approval; after checker approves, auth state switches to maintenance.
+	r, raw = ops.do(http.MethodPost, "/api/ops/servers/s1/state", map[string]any{"status": "maintenance", "notice": "patching", "reason": "release"}, nil)
+	if r.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 for maintenance toggle, got %d %s", r.StatusCode, string(raw))
+	}
+	var maintAppr struct {
+		Ticket ApprovalTicket `json:"ticket"`
+	}
+	_ = json.Unmarshal(raw, &maintAppr)
+	if r, raw := checker.do(http.MethodPost, "/api/admin/approvals/"+maintAppr.Ticket.ID+"/approve", map[string]string{"comment": "go"}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("checker approve maintenance failed: %d %s", r.StatusCode, string(raw))
 	}
 	if auth.states["s1"] != "maintenance" {
-		t.Fatalf("expected s1 state maintenance, got %q", auth.states["s1"])
+		t.Fatalf("expected s1 state maintenance after approval, got %q", auth.states["s1"])
 	}
 
-	// 5. Audit log recorded both GM and Ops mutations cleanly
-	r := req(http.MethodGet, "/api/ops/audit", "X-Ops-Token", "ops-secret-tok", nil)
+	// 6. Disabling GM immediately revokes active GM session.
+	disabled := false
+	if r, raw := super.do(http.MethodPut, "/api/admin/users/"+gmID, map[string]any{"enabled": &disabled}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("disable gm failed: %d %s", r.StatusCode, string(raw))
+	}
+	if r, _ := gm.do(http.MethodGet, "/api/gm/accounts?username=alice", nil, nil); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 immediately after GM disabled, got %d", r.StatusCode)
+	}
+
+	// 7. Audit log records real-name operators, approval linkage, and leaks zero secrets.
+	r, raw = super.do(http.MethodGet, "/api/audit?limit=100", nil, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("audit query failed: %d %s", r.StatusCode, string(raw))
+	}
 	var auditResp struct {
 		Entries []AuditEntry `json:"entries"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&auditResp)
-	r.Body.Close()
+	_ = json.Unmarshal(raw, &auditResp)
 	if len(auditResp.Entries) < 10 {
-		t.Fatalf("expected >=10 audit entries, got %d", len(auditResp.Entries))
+		t.Fatalf("expected >=10 real-name audit entries, got %d", len(auditResp.Entries))
 	}
+	foundApprovedGold := false
 	for _, e := range auditResp.Entries {
-		if strings.Contains(e.Detail, "secret") {
+		if strings.Contains(e.Detail, "Pass#") || strings.Contains(e.Detail, "gak_") {
 			t.Fatalf("secret leaked in audit entry: %+v", e)
 		}
+		if e.Action == "adjust_gold" && e.ApprovalID == apprResp.Ticket.ID && e.Operator == "gm_zhang" && e.Approver == "checker_wang" {
+			foundApprovedGold = true
+		}
+	}
+	if !foundApprovedGold {
+		t.Fatalf("expected Maker-Checker linked audit entry for approved gold adjustment")
 	}
 }

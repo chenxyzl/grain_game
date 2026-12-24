@@ -50,15 +50,20 @@ handshakeTimeout = "5s"
 leaseInterval = "10s"
 statsInterval = "30s"
 
-# 游戏管理后台（GM）与游戏运维后台（Ops）配置（凭据与私钥保持空值占位）
+# 游戏管理后台（GM）、运维后台（Ops）与系统治理配置（凭据与私钥保持空值占位）
 [admin]
 addr = "127.0.0.1:8450"
 authUrl = "https://127.0.0.1:8443"
 authCaCert = ""
 tlsCert = ""
 tlsKey = ""
-gmToken = ""
-opsToken = ""
+bootstrapUsername = ""
+bootstrapPassword = ""
+sessionSecret = ""
+sessionIdleTTL = "30m"
+sessionMaxTTL = "8h"
+requireMfa = false
+approvalGoldThreshold = 10000
 metricsTargets = ""
 
 # 独立流水与审计日志配置（JSONL 格式按主题分文件轮转，供 Filebeat/Vector/ELK 采集上报）

@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { authState, saveAuthState, type ConsoleRole } from '@/api/client'
+import { hasAnyPerm, hasPerm, loadSession, logoutAdmin, sessionState } from '@/api/client'
+import LoginView from '@/views/admin/LoginView.vue'
+import SecurityView from '@/views/admin/SecurityView.vue'
+import UsersView from '@/views/admin/UsersView.vue'
+import RolesView from '@/views/admin/RolesView.vue'
+import ApprovalsView from '@/views/admin/ApprovalsView.vue'
+import ApiKeysView from '@/views/admin/ApiKeysView.vue'
 import PlayersView from '@/views/gm/PlayersView.vue'
 import ItemsView from '@/views/gm/ItemsView.vue'
 import MailsView from '@/views/gm/MailsView.vue'
@@ -9,37 +15,80 @@ import OverviewView from '@/views/ops/OverviewView.vue'
 import ControlView from '@/views/ops/ControlView.vue'
 import MetricsAuditView from '@/views/ops/MetricsAuditView.vue'
 
-const activeRole = ref<ConsoleRole>('gm')
 const activeMenu = ref('gm-players')
 const selectedCharId = ref<number | undefined>(undefined)
-const tokenDialogVisible = ref(false)
 
-function switchRole(role: ConsoleRole) {
-  activeRole.value = role
-  activeMenu.value = role === 'gm' ? 'gm-players' : 'ops-overview'
+const needsOnboarding = computed(() => {
+  const u = sessionState.user
+  if (!u) return false
+  return u.mustChangePassword || (u.requireMfa && !u.totpEnabled)
+})
+
+const canSeeGM = computed(() =>
+  hasAnyPerm('player:read', 'player:moderate', 'player:asset_grant', 'player:delete', 'mail:send_direct', 'mail:send_broadcast'),
+)
+const canSeeOps = computed(() => hasAnyPerm('ops:cluster_read', 'ops:maintenance', 'ops:runtime_config'))
+const canSeeGovernance = computed(() =>
+  hasAnyPerm('admin:user_manage', 'admin:role_manage', 'admin:apikey_manage'),
+)
+
+function pickDefaultMenu() {
+  if (hasPerm('player:read')) activeMenu.value = 'gm-players'
+  else if (hasPerm('ops:cluster_read')) activeMenu.value = 'ops-overview'
+  else if (hasPerm('admin:approval_review')) activeMenu.value = 'admin-approvals'
+  else if (hasPerm('admin:user_manage')) activeMenu.value = 'admin-users'
+  else if (hasPerm('audit:read')) activeMenu.value = 'ops-metrics'
+  else activeMenu.value = 'account-security'
 }
+
+watch(
+  () => sessionState.user?.id,
+  (id) => {
+    if (id) pickDefaultMenu()
+  },
+)
+
+onMounted(async () => {
+  const ok = await loadSession()
+  if (ok) pickDefaultMenu()
+})
 
 function jumpToChar(charId: number, target: 'gm-items' | 'gm-mails') {
   selectedCharId.value = charId
-  activeRole.value = 'gm'
   activeMenu.value = target
 }
 
-function onSaveTokens() {
-  saveAuthState()
-  tokenDialogVisible.value = false
-  ElMessage.success('鉴权令牌已保存到当前浏览器会话')
+async function onLogout() {
+  await logoutAdmin()
+  ElMessage.success('已安全退出登录')
 }
 </script>
 
 <template>
-  <el-container style="height: 100vh">
-    <el-aside width="230px" style="background: #11161d; border-right: 1px solid #30363d">
+  <div v-if="!sessionState.initialized" style="height: 100vh; display: flex; align-items: center; justify-content: center; color: #8b949e">
+    正在校验管理会话...
+  </div>
+
+  <LoginView v-else-if="!sessionState.user" @logged-in="pickDefaultMenu" />
+
+  <div v-else-if="needsOnboarding" style="min-height: 100vh; padding: 36px 20px; max-width: 780px; margin: 0 auto">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
+      <div>
+        <div style="font-size: 20px; font-weight: 700">GRAIN FRONTIER — 首次登录安全引导</div>
+        <div style="font-size: 13px; color: #8b949e; margin-top: 4px">
+          账号：{{ sessionState.user.username }}（{{ sessionState.user.roles.join(', ') }}）
+        </div>
+      </div>
+      <el-button size="small" @click="onLogout">退出登录</el-button>
+    </div>
+    <SecurityView :onboarding="true" />
+  </div>
+
+  <el-container v-else style="height: 100vh">
+    <el-aside width="240px" style="background: #11161d; border-right: 1px solid #30363d; overflow-y: auto">
       <div style="padding: 18px 16px; border-bottom: 1px solid #30363d">
         <div style="font-size: 17px; font-weight: 700; letter-spacing: 0.5px">GRAIN FRONTIER</div>
-        <div style="font-size: 12px; color: #8b949e; margin-top: 4px">
-          {{ activeRole === 'gm' ? 'GM 游戏管理后台' : 'Ops 游戏运维后台' }}
-        </div>
+        <div style="font-size: 12px; color: #8b949e; margin-top: 4px">GM · Ops · 安全治理平台</div>
       </div>
 
       <el-menu
@@ -50,63 +99,72 @@ function onSaveTokens() {
         style="border-right: none"
         @select="(k: string) => (activeMenu = k)"
       >
-        <template v-if="activeRole === 'gm'">
-          <el-menu-item index="gm-players">
-            <el-icon><User /></el-icon>
-            <span>账号与角色管理</span>
+        <el-menu-item-group v-if="canSeeGM" title="GM 玩家管理">
+          <el-menu-item v-if="hasPerm('player:read')" index="gm-players">
+            <el-icon><User /></el-icon><span>账号与角色管理</span>
           </el-menu-item>
-          <el-menu-item index="gm-items">
-            <el-icon><Box /></el-icon>
-            <span>道具与金币管理</span>
+          <el-menu-item v-if="hasAnyPerm('player:read', 'player:asset_grant')" index="gm-items">
+            <el-icon><Box /></el-icon><span>道具与金币管理</span>
           </el-menu-item>
-          <el-menu-item index="gm-mails">
-            <el-icon><Message /></el-icon>
-            <span>邮件与全服补偿</span>
+          <el-menu-item v-if="hasAnyPerm('player:read', 'mail:send_direct', 'mail:send_broadcast')" index="gm-mails">
+            <el-icon><Message /></el-icon><span>定向与全服邮件</span>
           </el-menu-item>
-        </template>
+        </el-menu-item-group>
 
-        <template v-else>
-          <el-menu-item index="ops-overview">
-            <el-icon><Monitor /></el-icon>
-            <span>集群与多协议总览</span>
+        <el-menu-item-group v-if="canSeeOps" title="Ops 运维控制">
+          <el-menu-item v-if="hasPerm('ops:cluster_read')" index="ops-overview">
+            <el-icon><Monitor /></el-icon><span>集群与 Gate 总览</span>
           </el-menu-item>
-          <el-menu-item index="ops-control">
-            <el-icon><Setting /></el-icon>
-            <span>维护与动态调控</span>
+          <el-menu-item v-if="hasAnyPerm('ops:maintenance', 'ops:runtime_config')" index="ops-control">
+            <el-icon><Setting /></el-icon><span>区服维护与热调控</span>
           </el-menu-item>
-          <el-menu-item index="ops-metrics">
-            <el-icon><Document /></el-icon>
-            <span>指标与审计日志</span>
+        </el-menu-item-group>
+
+        <el-menu-item-group title="审批与审计">
+          <el-menu-item index="admin-approvals">
+            <el-icon><Checked /></el-icon><span>高危审批中心</span>
           </el-menu-item>
-        </template>
+          <el-menu-item v-if="hasAnyPerm('audit:read', 'ops:cluster_read')" index="ops-metrics">
+            <el-icon><Document /></el-icon><span>实名审计与指标</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group v-if="canSeeGovernance" title="系统治理">
+          <el-menu-item v-if="hasPerm('admin:user_manage')" index="admin-users">
+            <el-icon><UserFilled /></el-icon><span>管理员账号管理</span>
+          </el-menu-item>
+          <el-menu-item v-if="hasPerm('admin:role_manage')" index="admin-roles">
+            <el-icon><Lock /></el-icon><span>RBAC 角色权限</span>
+          </el-menu-item>
+          <el-menu-item v-if="hasPerm('admin:apikey_manage')" index="admin-apikeys">
+            <el-icon><Key /></el-icon><span>Scoped API Keys</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group title="个人账户">
+          <el-menu-item index="account-security">
+            <el-icon><Unlock /></el-icon><span>个人安全与 MFA</span>
+          </el-menu-item>
+        </el-menu-item-group>
       </el-menu>
     </el-aside>
 
     <el-container>
-      <el-header
-        height="58px"
-        style="background: #161b22; border-bottom: 1px solid #30363d; display: flex; align-items: center; justify-content: space-between; padding: 0 20px"
-      >
-        <el-segmented
-          :model-value="activeRole"
-          :options="[
-            { label: 'GM 游戏管理后台', value: 'gm' },
-            { label: 'Ops 游戏运维后台', value: 'ops' },
-          ]"
-          @change="(v: ConsoleRole) => switchRole(v)"
-        />
+      <el-header style="background: #161b22; border-bottom: 1px solid #30363d; display: flex; align-items: center; justify-content: space-between; padding: 0 20px">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+          <span style="font-weight: 600">{{ sessionState.user.displayName || sessionState.user.username }}</span>
+          <el-tag v-for="r in sessionState.user.roles" :key="r" size="small" type="primary">{{ r }}</el-tag>
+          <el-tag size="small" :type="sessionState.user.totpEnabled ? 'success' : 'warning'">
+            MFA {{ sessionState.user.totpEnabled ? '已启用' : '未绑定' }}
+          </el-tag>
+          <el-tag size="small" type="info">
+            区服范围：{{ (sessionState.user.allowedServers || ['*']).join(', ') }}
+          </el-tag>
+        </div>
 
-        <div style="display: flex; align-items: center; gap: 12px">
-          <el-tag :type="authState.gmToken ? 'success' : 'info'" size="small">
-            GM Token {{ authState.gmToken ? '已配置' : '未配置' }}
-          </el-tag>
-          <el-tag :type="authState.opsToken ? 'success' : 'info'" size="small">
-            Ops Token {{ authState.opsToken ? '已配置' : '未配置' }}
-          </el-tag>
-          <el-button type="primary" plain size="small" @click="tokenDialogVisible = true">
-            <el-icon style="margin-right: 4px"><Key /></el-icon>
-            鉴权设置 ({{ authState.operator }})
-          </el-button>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <el-button size="small" plain @click="activeMenu = 'account-security'">安全中心</el-button>
+          <el-button size="small" type="danger" plain @click="onLogout">退出登录</el-button>
         </div>
       </el-header>
 
@@ -121,25 +179,12 @@ function onSaveTokens() {
         <OverviewView v-else-if="activeMenu === 'ops-overview'" />
         <ControlView v-else-if="activeMenu === 'ops-control'" />
         <MetricsAuditView v-else-if="activeMenu === 'ops-metrics'" />
+        <ApprovalsView v-else-if="activeMenu === 'admin-approvals'" />
+        <UsersView v-else-if="activeMenu === 'admin-users'" />
+        <RolesView v-else-if="activeMenu === 'admin-roles'" />
+        <ApiKeysView v-else-if="activeMenu === 'admin-apikeys'" />
+        <SecurityView v-else-if="activeMenu === 'account-security'" :onboarding="false" />
       </el-main>
     </el-container>
   </el-container>
-
-  <el-dialog v-model="tokenDialogVisible" title="后台鉴权与操作员设置" width="460px">
-    <el-form label-width="100px">
-      <el-form-item label="操作员名称">
-        <el-input v-model="authState.operator" placeholder="记录到审计日志的姓名/工号" />
-      </el-form-item>
-      <el-form-item label="GM Token">
-        <el-input v-model="authState.gmToken" type="password" show-password placeholder="对应 GRAIN_ADMIN_GM_TOKEN" />
-      </el-form-item>
-      <el-form-item label="Ops Token">
-        <el-input v-model="authState.opsToken" type="password" show-password placeholder="对应 GRAIN_ADMIN_OPS_TOKEN" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="tokenDialogVisible = false">取消</el-button>
-      <el-button type="primary" @click="onSaveTokens">保存</el-button>
-    </template>
-  </el-dialog>
 </template>

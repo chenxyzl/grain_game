@@ -229,17 +229,22 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 
 ## GM 游戏管理后台与 Ops 游戏运维后台（apps/admin）
 
-[apps/admin](../apps/admin/cmd/main.go) 是独立的管理与运维控制台进程（默认监听 `127.0.0.1:8450`，支持 TLS）。前端采用 **Vue 3 + TypeScript + Vite + Element Plus**（源码在 [web/admin](../web/admin)，构建产物通过 `go:embed all:ui/dist` 打包进 `bin/admin`，开发模式支持 `npm run dev` 热重载代理 `/api` 到 `:8450`），采用角色隔离双令牌鉴权（`X-GM-Token` / `X-Ops-Token`，所有写操作落结构化审计日志）：
+[apps/admin](../apps/admin/cmd/main.go) 是独立的管理、运维与安全治理控制台进程（默认监听 `127.0.0.1:8450`，支持 TLS，依赖 MongoDB + Redis，全服务 0 业务锁）。前端采用 **Vue 3 + TypeScript + Vite + Element Plus**（源码在 [web/admin](../web/admin)，构建产物通过 `go:embed all:ui/dist` 打包进 `bin/admin`，开发模式支持 `npm run dev` 热重载代理 `/api` 到 `:8450`）。彻底废除静态共享 `gmToken`/`opsToken`，采用生产级**人机分离认证 + 细粒度 RBAC + Maker-Checker 双人复核 + 实名审计**：
 
+- **认证、会话与安全治理（[rbac.go](../apps/admin/internal/rbac.go)、[crypto.go](../apps/admin/internal/crypto.go)、[handlers_governance.go](../apps/admin/internal/handlers_governance.go)）**：
+  - **一次性冷启动引导与 Break-Glass CLI**：`config/secret.toml` 仅配置 `bootstrapUsername`/`bootstrapPassword`/`sessionSecret`；仅当 MongoDB `admin_users` 为空时创建首个 `super_admin`（Argon2id 哈希、`mustChangePassword=true`），已有账号时重启绝不覆盖；宿主机支持 `--reset-superadmin` CLI 应急恢复。
+  - **人类实名会话（Argon2id + RFC 6238 TOTP MFA + Redis 会话 + CSRF）**：登录按 IP/用户名双维度 Redis 限流，抽象 `IdentityProvider` 预留企业 OIDC SSO 接入；登录后签发 HMAC 签名 `HttpOnly` Cookie + Redis 有状态会话（`sessionIdleTTL` / `sessionMaxTTL`），写请求强制校验 `X-CSRF-Token`；支持首次登录强制改密门禁与 `requireMfa` 强制绑定 TOTP；改角色/禁用/改密自动递增 `permVersion` 并秒级吊销全部在线会话。
+  - **机器 Scoped API Key（`/api/admin/api-keys`）**：供 CI/巡检脚本使用，绑定最小原子权限 `scopes`、区服范围 `allowedServers` 与有效期，MongoDB 仅存 SHA-256 哈希，支持随时一键吊销，经 `Authorization: Bearer gak_...` 调用并审计为 `svc:<name>`。
+  - **细粒度 RBAC 与区服隔离（`/api/admin/users`、`/api/admin/roles`）**：14 项原子权限（`player:*`、`mail:*`、`ops:*`、`audit:read`、`admin:*`）与 6 个内置角色（`super_admin`、`viewer`、`gm_junior`、`gm_senior`、`ops_operator`、`approver`），支持自定义角色与 `allowedServers` 区服范围约束。
+  - **Maker-Checker 高危双人复核（`/api/admin/approvals`）**：全服广播邮件、角色软注销、单次金币变更/附件邮件 `≥ approvalGoldThreshold`、切换区服进入 `maintenance` 与全服清场踢人自动进入 `pending` 审批队列（返回 `202 Accepted`）；MongoDB 条件更新原子抢占执行权并硬约束 `approverId != requesterId`（禁止自审、防并发重复执行）。
 - **GM 游戏管理后台（`/api/gm/*`）**：
-  - **账号管控**：通过 Auth HTTPS 管理接口实现账号按用户名/ID 脱敏查询、**锁定/封禁**（定时或永久，并自动通过 Grain `SessionKick` 踢下线）、**解锁/解封**与**强制踢下线/撤销会话**。
-  - **角色管理与注销**：通过 Game `AdminKind`（[admin_actor.go](../apps/game/internal/admin_actor.go)）查询账号名下角色与角色详情（在线状态、坐标、金币、背包/装备、邮箱计数）；**角色注销**对 `Character` 执行软删除（`deleted=true`、`deletedAt`），将其从选角列表移除并即时触发 `SessionKick` + World `SceneLeave` 清理空间实体。
-  - **道具、金币与邮件**：支持发放道具（背包满自动转邮件附件）、按 UID 或模板 ID 回收道具、增减金币、定向发送 GM 邮件（含多道具/金币附件并实时推送 `NewMail 10003`）、发布全服广播邮件、查询与删除玩家异常邮件。
+  - **账号管控**：通过 Auth HTTPS 管理接口实现账号按用户名/ID 脱敏查询（`player:read`）、**锁定/封禁**（定时或永久，并自动通过 Grain `SessionKick` 踢下线）、**解锁/解封**与**强制踢下线/撤销会话**（`player:moderate`）。
+  - **角色管理与注销**：通过 Game `AdminKind`（[admin_actor.go](../apps/game/internal/admin_actor.go)）查询账号名下角色与角色详情（在线状态、坐标、金币、背包/装备、邮箱计数）；**角色注销**（`player:delete` + 双人审批）对 `Character` 执行软删除（`deleted=true`、`deletedAt`），将其从选角列表移除并即时触发 `SessionKick` + World `SceneLeave` 清理空间实体。
+  - **道具、金币与邮件**：支持发放道具（背包满自动转邮件附件）、按 UID 或模板 ID 回收道具、增减金币（`player:asset_grant`）、定向发送 GM 邮件与删除邮件（`mail:send_direct`）、全服广播邮件（`mail:send_broadcast` + 双人审批）。
 - **Ops 游戏运维后台（`/api/ops/*`）**：
-  - **集群与端点总览**：实时展示 etcd 集群存活成员（`System.Members()`）、etcd 注册的多协议 Gate 端点（`gate_endpoints`）、区服状态与在线会话汇总。
-  - **区服维护开关与公告**：调用 Auth `POST /v1/admin/servers/{id}/state` 动态切换 `online` / `busy` / `maintenance` 与维护公告（维护期间拒绝普通玩家签发入服票据，返回 HTTP 503）。
-  - **全服广播、维护清人与热参数调控**：通过 `DirectPush (RecipientCharId=0)` 全服广播系统公告、通过 `SessionKick (AccountId=0)` 一键优雅清场、通过 `OpsRuntimeConfig` 免重启热调节 Gate `allowGuest` 与 World `cellCap`/`safeCap`，并提供 Prometheus 指标聚合与审计日志查询。
-- **独立 JSONL 审计与流水日志（[apps/shared/eventlog](../apps/shared/eventlog/eventlog.go)）**：所有审计、道具流水、货币流水与行为打点不再维护进程内内存切片与业务锁，统一按主题写入独立轮转 JSONL 文件（`[eventlog]` 配置，默认 `./logs/events/{audit,item,currency,behavior}.log`，由 `lumberjack` 按大小/天数轮转），供本机 Filebeat / Vector / FluentBit 断点续传上报至 ELK / ClickHouse / 审计平台。`apps/admin` 的 GM/Ops 审计写入 `audit.log`（`/api/*/audit` 直接读取文件尾部最近记录，重启不丢且移除 `AuditLog.mu`）；`apps/game` 的 `impl/bag` 与 `impl/wallet` 在道具增删、货币增减提交后自动输出含 `before`/`after`/`delta`/`txId` 对账字段的 `item.log` 与 `currency.log`。
+  - **集群与端点总览（`ops:cluster_read`）**：实时展示 etcd 集群存活成员（`System.Members()`）、etcd 注册的多协议 Gate 端点（`gate_endpoints`）、区服状态、在线会话汇总与 Prometheus 指标聚合。
+  - **区服维护、全服广播清人与热参数调控**：动态切换 `online` / `busy` / `maintenance`（`ops:maintenance`，切维护需审批）、全服系统广播、全服优雅清场（需审批）与 `OpsRuntimeConfig` 免重启热调节 Gate `allowGuest` / World `cellCap` / `safeCap`（`ops:runtime_config`）。
+- **独立 JSONL 审计与流水日志（[apps/shared/eventlog](../apps/shared/eventlog/eventlog.go)）**：所有审计、道具流水、货币流水与行为打点统一按主题写入独立轮转 JSONL 文件（`[eventlog]` 配置，默认 `./logs/events/{audit,item,currency,behavior}.log`，由 `lumberjack` 按大小/天数轮转），供本机 Filebeat / Vector / FluentBit 上报至 ELK / ClickHouse。`apps/admin` 每条操作记录真实 `operatorType`/`operatorId`/`operator`/`roles`/`remoteIp`/`reason`/`approvalId`/`approver`（`/api/audit` 支持多维筛选且禁止任何 API 篡改删除）；`apps/game` 的 `impl/bag` 与 `impl/wallet` 输出含 `before`/`after`/`delta`/`txId` 对账字段的 `item.log` 与 `currency.log`。
 - **后续前沿演进**：面向万级/十万级 CCU 的 Ghost 无锁跨界、Dynamic Server Meshing、Gate 按区订阅与 LOD 分级 AOI、延迟补偿与 SoA/ECS 等规划详见 [前沿无缝大世界演进规划](future-architecture.md)。
 
 ## P3.6 可玩 3D MMO 体验闭环（H01 至 H05）

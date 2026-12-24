@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { apiRequest } from '@/api/client'
+import { apiRequest, hasPerm } from '@/api/client'
 
 const serverId = ref('grain_game_dev')
 const serverStatus = ref<'online' | 'busy' | 'maintenance'>('online')
@@ -16,11 +16,20 @@ const safeCap = ref<number | undefined>(undefined)
 
 async function applyServerState() {
   try {
-    await apiRequest('ops', 'POST', `/api/ops/servers/${encodeURIComponent(serverId.value)}/state`, {
-      status: serverStatus.value,
-      notice: serverNotice.value,
-    })
-    ElMessage.success(`区服 ${serverId.value} 状态已切换为 ${serverStatus.value}`)
+    const res = await apiRequest<{ approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      `/api/ops/servers/${encodeURIComponent(serverId.value)}/state`,
+      {
+        status: serverStatus.value,
+        notice: serverNotice.value,
+        reason: serverNotice.value,
+      },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`切换区服维护模式已提交审批单 ${res.ticket?.id}，请等待复核员在「高危审批中心」批准`)
+    } else {
+      ElMessage.success(`区服 ${serverId.value} 状态已切换为 ${serverStatus.value}`)
+    }
   } catch (e: any) {
     ElMessage.error(e.message)
   }
@@ -29,7 +38,7 @@ async function applyServerState() {
 async function sendBroadcast() {
   if (!broadcastText.value.trim()) return ElMessage.warning('请输入广播内容')
   try {
-    await apiRequest('ops', 'POST', '/api/ops/broadcast', { text: broadcastText.value })
+    await apiRequest('POST', '/api/ops/broadcast', { text: broadcastText.value })
     ElMessage.success('全服系统公告已下发')
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -38,13 +47,21 @@ async function sendBroadcast() {
 
 async function kickAll() {
   try {
-    await ElMessageBox.confirm('确认向全部在线玩家发起维护清场并断开连接？', '高危运维确认', {
+    await ElMessageBox.confirm('全服优雅清场属于高危运维操作，将提交至 Maker-Checker 审批队列由另一名复核员批准后执行，是否继续？', '提交全服清场审批', {
       type: 'warning',
-      confirmButtonText: '确认全服清场',
+      confirmButtonText: '提交审批单',
       cancelButtonText: '取消',
     })
-    const res = await apiRequest<{ evicted: number }>('ops', 'POST', '/api/ops/kick-all', { reason: kickReason.value })
-    ElMessage.success(`已向所有 Gate 下发清场指令（清理活跃会话：${res.evicted}）`)
+    const res = await apiRequest<{ evicted?: number; approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      '/api/ops/kick-all',
+      { reason: kickReason.value },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`已提交全服清场审批单 ${res.ticket?.id} 等待复核`)
+    } else {
+      ElMessage.success(`已向所有 Gate 下发清场指令（清理活跃会话：${res.evicted}）`)
+    }
   } catch (e: any) {
     if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
   }
@@ -56,7 +73,7 @@ async function applyRuntimeConfig() {
   if (cellCap.value && cellCap.value > 0) body.cellCap = cellCap.value
   if (safeCap.value && safeCap.value > 0) body.safeCap = safeCap.value
   try {
-    await apiRequest('ops', 'POST', '/api/ops/runtime-config', body)
+    await apiRequest('POST', '/api/ops/runtime-config', body)
     ElMessage.success('运行时参数已热更新广播至集群节点')
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -65,10 +82,10 @@ async function applyRuntimeConfig() {
 </script>
 
 <template>
-  <el-row :gutter="16">
+  <el-row v-if="hasPerm('ops:maintenance')" :gutter="16">
     <el-col :xs="24" :md="12">
       <el-card class="page-card" shadow="never">
-        <template #header><div class="section-title">区服维护开关与公告（联动 Auth 准入）</div></template>
+        <template #header><div class="section-title">区服维护开关与公告（切换维护需审批）</div></template>
         <el-form label-width="95px" size="small">
           <el-form-item label="Server ID">
             <el-input v-model="serverId" />
@@ -77,7 +94,7 @@ async function applyRuntimeConfig() {
             <el-radio-group v-model="serverStatus">
               <el-radio-button value="online">正常开服</el-radio-button>
               <el-radio-button value="busy">繁忙</el-radio-button>
-              <el-radio-button value="maintenance">维护中（禁登）</el-radio-button>
+              <el-radio-button value="maintenance">维护中（需审批）</el-radio-button>
             </el-radio-group>
           </el-form-item>
           <el-form-item label="维护公告">
@@ -105,14 +122,14 @@ async function applyRuntimeConfig() {
             <el-input v-model="kickReason" />
           </el-form-item>
           <el-form-item>
-            <el-button type="danger" @click="kickAll">全服优雅踢人（维护清场）</el-button>
+            <el-button type="danger" @click="kickAll">提交全服清场审批</el-button>
           </el-form-item>
         </el-form>
       </el-card>
     </el-col>
   </el-row>
 
-  <el-card class="page-card" shadow="never">
+  <el-card v-if="hasPerm('ops:runtime_config')" class="page-card" shadow="never">
     <template #header><div class="section-title">运行时参数免重启热调控（Grain EventStream 广播）</div></template>
     <el-form label-width="150px" size="small" style="max-width: 620px">
       <el-form-item label="Gate 游客入口开关">

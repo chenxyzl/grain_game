@@ -17,6 +17,11 @@ import (
 )
 
 func Run(f func(logger *slog.Logger)) {
+	RunWithSetup(nil, f)
+}
+
+// RunWithSetup runs a service command and lets callers register extra Cobra flags or subcommands.
+func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 	//log
 	logger := grain.NewLogger(fmt.Sprintf("./%v_%v.%v.log", utils.GetExecName(), time.Now().Format("20060102150405"), os.Getpid()), slog.LevelInfo)
 	slog.SetDefault(logger)
@@ -43,6 +48,9 @@ func Run(f func(logger *slog.Logger)) {
 	}
 	//增加默认命令
 	rootCmd.Flags().StringSliceP("configs", "c", nil, "配置,按顺序后覆盖前")
+	if setup != nil {
+		setup(rootCmd)
+	}
 	//添加命令
 	rootCmd.AddCommand(grain_game.VersionCmd())
 	//执行

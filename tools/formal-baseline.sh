@@ -3,7 +3,7 @@
 # Verifies:
 #   1. GET /v1/servers leaks zero Gate IP/port/URLs
 #   2. Robot formal login + character select + cross-region move over WSS, TCP+TLS, and KCP
-#   3. Optional GM & Ops Console API checks when GRAIN_ADMIN_GM_TOKEN / GRAIN_ADMIN_OPS_TOKEN are set
+#   3. Optional Admin Console API checks when GRAIN_ADMIN_API_KEY (Scoped Bearer Key) is set
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,11 +34,11 @@ else
     echo "[4/5] Skipping KCP check (export GRAIN_GATE_KCP_KEY matching formal-world.sh to include KCP)."
 fi
 
-echo "[5/5] Checking GM & Ops Console health..."
+echo "[5/5] Checking Admin Governance Console health..."
 curl -fsS "${ADMIN_URL}/healthz"
-if [[ -n "${GRAIN_ADMIN_OPS_TOKEN:-}" ]]; then
-    curl -fsS -H "X-Ops-Token: ${GRAIN_ADMIN_OPS_TOKEN}" "${ADMIN_URL}/api/ops/overview" >/dev/null
-    echo "  Ops overview API OK."
+if [[ -n "${GRAIN_ADMIN_API_KEY:-}" ]]; then
+    curl -fsS -H "Authorization: Bearer ${GRAIN_ADMIN_API_KEY}" "${ADMIN_URL}/api/ops/overview" >/dev/null
+    echo "  Ops overview API (Scoped API Key) OK."
 fi
 
 echo "Formal Baseline OK!"

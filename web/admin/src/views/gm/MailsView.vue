@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { apiRequest, ITEM_CATALOG } from '@/api/client'
+import { apiRequest, hasPerm, ITEM_CATALOG, sessionState } from '@/api/client'
 
 const props = defineProps<{ initialCharId?: number }>()
 
@@ -15,13 +15,13 @@ const mailContent = ref('感谢您的支持，请查收附件奖励！')
 const mailGold = ref(300)
 const mailTpl = ref<number | undefined>(601)
 const mailCount = ref(2)
+const mailReason = ref('compensation')
 
 async function loadMails() {
   const id = Number(charIdInput.value)
   if (!id) return ElMessage.warning('请输入 Character ID')
   try {
     const res = await apiRequest<any>(
-      'gm',
       'GET',
       `/api/gm/characters/${id}/mails?serverId=${encodeURIComponent(serverIdInput.value)}`,
     )
@@ -51,15 +51,24 @@ async function sendTargetedMail() {
   const id = Number(charIdInput.value)
   if (!id) return ElMessage.warning('请输入收件角色 ID')
   try {
-    const res = await apiRequest<{ mailId: number }>('gm', 'POST', '/api/gm/mails/send', {
-      toCharacterId: id,
-      title: mailTitle.value,
-      content: mailContent.value,
-      gold: mailGold.value,
-      items: buildItems(),
-    })
-    ElMessage.success(`定向邮件已发送 (Mail ID: ${res.mailId})`)
-    await loadMails()
+    const res = await apiRequest<{ mailId?: number; approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      '/api/gm/mails/send',
+      {
+        toCharacterId: id,
+        title: mailTitle.value,
+        content: mailContent.value,
+        gold: mailGold.value,
+        items: buildItems(),
+        reason: mailReason.value,
+      },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`大额附件定向邮件已提交审批单 ${res.ticket?.id} 等待复核`)
+    } else {
+      ElMessage.success(`定向邮件已发送 (Mail ID: ${res.mailId})`)
+      await loadMails()
+    }
   } catch (e: any) {
     ElMessage.error(e.message)
   }
@@ -67,14 +76,23 @@ async function sendTargetedMail() {
 
 async function sendGlobalMail() {
   try {
-    const res = await apiRequest<{ globalMailId: number }>('gm', 'POST', '/api/gm/mails/global', {
-      serverId: serverIdInput.value,
-      title: mailTitle.value,
-      content: mailContent.value,
-      gold: mailGold.value,
-      items: buildItems(),
-    })
-    ElMessage.success(`全服广播邮件已发布 (Global Mail ID: ${res.globalMailId})`)
+    const res = await apiRequest<{ globalMailId?: number; approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      '/api/gm/mails/global',
+      {
+        serverId: serverIdInput.value,
+        title: mailTitle.value,
+        content: mailContent.value,
+        gold: mailGold.value,
+        items: buildItems(),
+        reason: mailReason.value,
+      },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`全服广播邮件已提交审批单 ${res.ticket?.id}，请等待复核员在「高危审批中心」批准`)
+    } else {
+      ElMessage.success(`全服广播邮件已发布 (Global Mail ID: ${res.globalMailId})`)
+    }
   } catch (e: any) {
     ElMessage.error(e.message)
   }
@@ -84,7 +102,7 @@ async function deleteMail(mailId: number) {
   const id = Number(charIdInput.value)
   if (!id) return
   try {
-    await apiRequest('gm', 'DELETE', `/api/gm/characters/${id}/mails/${mailId}`)
+    await apiRequest('DELETE', `/api/gm/characters/${id}/mails/${mailId}`)
     ElMessage.success(`邮件 #${mailId} 已删除`)
     await loadMails()
   } catch (e: any) {
@@ -95,17 +113,27 @@ async function deleteMail(mailId: number) {
 
 <template>
   <el-card class="page-card" shadow="never">
-    <template #header><div class="section-title">发送 GM 定向邮件 / 全服广播邮件</div></template>
+    <template #header>
+      <div class="section-title">
+        <span>发送 GM 定向邮件 / 全服广播邮件</span>
+        <el-tag size="small" type="warning">全服邮件或金币 ≥ {{ sessionState.approvalGoldThreshold }} 需审批</el-tag>
+      </div>
+    </template>
     <el-form label-width="95px" size="small">
       <el-row :gutter="16">
-        <el-col :xs="24" :md="12">
+        <el-col :xs="24" :md="8">
           <el-form-item label="目标角色 ID">
             <el-input v-model="charIdInput" placeholder="定向发信目标 Character ID" />
           </el-form-item>
         </el-col>
-        <el-col :xs="24" :md="12">
+        <el-col :xs="24" :md="8">
           <el-form-item label="全服目标服">
             <el-input v-model="serverIdInput" placeholder="留空表示所有区服" />
+          </el-form-item>
+        </el-col>
+        <el-col :xs="24" :md="8">
+          <el-form-item label="申请理由">
+            <el-input v-model="mailReason" placeholder="写入审批与审计日志" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -135,9 +163,9 @@ async function deleteMail(mailId: number) {
         </el-col>
       </el-row>
       <el-form-item>
-        <el-button type="primary" @click="sendTargetedMail">发送定向 GM 邮件</el-button>
-        <el-button type="warning" @click="sendGlobalMail">发布全服广播邮件</el-button>
-        <el-button @click="loadMails">刷新角色邮箱</el-button>
+        <el-button v-if="hasPerm('mail:send_direct')" type="primary" @click="sendTargetedMail">发送定向 GM 邮件</el-button>
+        <el-button v-if="hasPerm('mail:send_broadcast')" type="warning" @click="sendGlobalMail">提交全服广播邮件(需审批)</el-button>
+        <el-button v-if="hasPerm('player:read')" @click="loadMails">刷新角色邮箱</el-button>
       </el-form-item>
     </el-form>
   </el-card>
@@ -166,7 +194,7 @@ async function deleteMail(mailId: number) {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="90">
+      <el-table-column v-if="hasPerm('mail:send_direct')" label="操作" width="90">
         <template #default="{ row }">
           <el-button type="danger" link size="small" @click="deleteMail(row.mail_id)">删除</el-button>
         </template>

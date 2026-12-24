@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chenxyzl/grain"
+	"github.com/spf13/cobra"
 	"grain_game/apps/admin/internal"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/config"
@@ -21,12 +23,82 @@ import (
 )
 
 func main() {
-	runner.Run(func(logger *slog.Logger) {
+	var resetSuperAdmin string
+	runner.RunWithSetup(func(cmd *cobra.Command) {
+		cmd.Flags().StringVar(&resetSuperAdmin, "reset-superadmin", "", "Break-glass host CLI: reset or recreate super_admin password (reads GRAIN_ADMIN_RESET_PASSWORD) and exit")
+	}, func(logger *slog.Logger) {
 		adminCfg := config.Admin()
 		authCfg := config.Auth()
 		if adminCfg.Addr == "" {
 			adminCfg.Addr = "127.0.0.1:8450"
 		}
+
+		evCfg := config.EventLog()
+		evLog, err := eventlog.New(eventlog.Options{
+			Dir:        evCfg.Dir,
+			MaxSizeMB:  evCfg.MaxSizeMB,
+			MaxBackups: evCfg.MaxBackups,
+			MaxAgeDays: evCfg.MaxAgeDays,
+			Mirror:     logger,
+		})
+		if err != nil {
+			panic(err)
+		}
+		defer evLog.Close()
+
+		store, sessions, limiter, err := internal.OpenStores()
+		if err != nil {
+			panic(err)
+		}
+		defer store.Close()
+		defer sessions.Close()
+		defer limiter.Close()
+
+		// Break-glass privileged host CLI path: reset super_admin credentials without HTTP backdoor.
+		if strings.TrimSpace(resetSuperAdmin) != "" {
+			newPass := os.Getenv("GRAIN_ADMIN_RESET_PASSWORD")
+			if newPass == "" {
+				panic("GRAIN_ADMIN_RESET_PASSWORD environment variable is required for --reset-superadmin")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			u, err := internal.BreakGlassResetPassword(ctx, store, sessions, resetSuperAdmin, newPass)
+			evLog.Audit(eventlog.AuditEvent{
+				OperatorType: "cli",
+				Operator:     "host-cli",
+				Role:         "admin",
+				Action:       "break_glass_reset_superadmin",
+				Target:       resetSuperAdmin,
+				OK:           err == nil,
+				Error:        errString(err),
+			})
+			if err != nil {
+				panic(err)
+			}
+			fmt.Printf("Break-glass super_admin reset succeeded for %s (id=%s); must change password on next login.\n", u.Username, u.ID)
+			return
+		}
+
+		// Idempotent cold-start bootstrap (only creates initial super_admin when admin_users is empty).
+		bootCtx, bootCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := internal.BootstrapAdminStore(bootCtx, store, adminCfg.BootstrapUsername, adminCfg.BootstrapPassword, logger); err != nil {
+			bootCancel()
+			panic(err)
+		}
+		bootCancel()
+
+		sessionSecret := strings.TrimSpace(adminCfg.SessionSecret)
+		if sessionSecret == "" {
+			var genErr error
+			sessionSecret, genErr = internal.RandomHex(32)
+			if genErr != nil {
+				panic(genErr)
+			}
+			logger.Warn("admin.sessionSecret not configured; using ephemeral per-process secret (set admin.sessionSecret in secret.toml for session persistence across restarts)")
+		}
+
+		idleTTL := parseDurationOr(adminCfg.SessionIdleTTL, 30*time.Minute)
+		maxTTL := parseDurationOr(adminCfg.SessionMaxTTL, 8*time.Hour)
 
 		system, err := grain.NewSystem(
 			config.Get().GetApp(),
@@ -74,28 +146,26 @@ func main() {
 			}
 		}
 
-		evCfg := config.EventLog()
-		evLog, err := eventlog.New(eventlog.Options{
-			Dir:        evCfg.Dir,
-			MaxSizeMB:  evCfg.MaxSizeMB,
-			MaxBackups: evCfg.MaxBackups,
-			MaxAgeDays: evCfg.MaxAgeDays,
-			Mirror:     logger,
+		useTLS := adminCfg.TLSCert != "" && adminCfg.TLSKey != ""
+		console, err := internal.NewServer(internal.ServerOptions{
+			Store:                 store,
+			Sessions:              sessions,
+			Limiter:               limiter,
+			Auth:                  authBackend,
+			Cluster:               clusterBackend,
+			MetricsTargets:        targets,
+			SessionSecret:         sessionSecret,
+			SessionIdleTTL:        idleTTL,
+			SessionMaxTTL:         maxTTL,
+			RequireMFA:            adminCfg.RequireMFA,
+			ApprovalGoldThreshold: adminCfg.ApprovalGoldThreshold,
+			SecureCookie:          useTLS,
+			Logger:                logger,
+			Events:                evLog,
 		})
 		if err != nil {
 			panic(err)
 		}
-		defer evLog.Close()
-
-		console := internal.NewServer(internal.ServerOptions{
-			GMToken:        adminCfg.GMToken,
-			OpsToken:       adminCfg.OpsToken,
-			Auth:           authBackend,
-			Cluster:        clusterBackend,
-			MetricsTargets: targets,
-			Logger:         logger,
-			Events:         evLog,
-		})
 
 		srv := &http.Server{
 			Addr:              adminCfg.Addr,
@@ -104,14 +174,18 @@ func main() {
 			ReadTimeout:       15 * time.Second,
 			WriteTimeout:      15 * time.Second,
 		}
-		useTLS := adminCfg.TLSCert != "" && adminCfg.TLSKey != ""
 		if useTLS {
 			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		}
 
 		errCh := make(chan error, 1)
 		go func() {
-			logger.Warn("admin & ops console starting", "addr", adminCfg.Addr, "tls", useTLS)
+			logger.Warn("admin governance console starting",
+				"addr", adminCfg.Addr,
+				"tls", useTLS,
+				"requireMfa", adminCfg.RequireMFA,
+				"approvalGoldThreshold", adminCfg.ApprovalGoldThreshold,
+			)
 			var serveErr error
 			if useTLS {
 				serveErr = srv.ListenAndServeTLS(adminCfg.TLSCert, adminCfg.TLSKey)
@@ -128,16 +202,32 @@ func main() {
 		defer stop()
 		select {
 		case <-signals.Done():
-			logger.Warn("admin & ops console shutting down")
+			logger.Warn("admin governance console shutting down")
 		case err := <-errCh:
 			if err != nil {
-				logger.Error("admin & ops console failed", "err", err)
+				logger.Error("admin governance console failed", "err", err)
 				panic(err)
 			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-		logger.Warn("admin & ops console stopped")
+		logger.Warn("admin governance console stopped")
 	})
+}
+
+func parseDurationOr(raw string, fallback time.Duration) time.Duration {
+	if s := strings.TrimSpace(raw); s != "" {
+		if d, err := time.ParseDuration(s); err == nil && d > 0 {
+			return d
+		}
+	}
+	return fallback
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

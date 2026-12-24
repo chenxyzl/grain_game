@@ -4,7 +4,7 @@
 - **Auth**：HTTPS 账号注册/登录、限流、封禁与维护模式，一次性入服票据按协议绑定，支持 `etcd`（默认随机选 Gate）与 `static`（SLB/固定域名）双模式发现；`/v1/servers` 零地址暴露。
 - **Gate**：单进程统一帧层同时承载 **WebSocket/WSS（Web）**、**TCP+TLS（PC）** 与 **KCP/UDP+AES-256（移动端）**，支持首帧票据认证、跨协议即时顶号、DirectPush 实时推送（新邮件/聊天/系统公告）与分协议连接数定时日志。
 - **Game / World / Housing / Social / Match / Trade**：正式版邮件系统（MongoDB、附件原子领取、玩家转账退款、全服广播）、角色生命周期与软注销、背包/装备/战斗/任务/坐骑/赛季榜、双 World 东西区跨界迁移与静态碰撞、开放世界家园、跨 Gate 聊天/好友/组队/公会、副本匹配与交易拍卖行。
-- **Admin（GM 游戏管理后台 + Ops 游戏运维后台）**：基于 **Vue 3 + TypeScript + Vite + Element Plus**（源码位于 [web/admin](web/admin)，打包后通过 `go:embed` 嵌入单二进制 `bin/admin`）与角色隔离 API（`X-GM-Token` / `X-Ops-Token`）及操作审计日志，覆盖账号锁定/解锁/踢下线、角色注销、道具发放/回收、金币调整、定向/全服邮件、集群拓扑与多协议 Gate 总览、区服维护开关、全服广播/维护清人与热区/游客开关动态调控。
+- **Admin（GM · Ops · 安全治理后台）**：基于 **Vue 3 + TypeScript + Vite + Element Plus**（源码位于 [web/admin](web/admin)，打包后通过 `go:embed` 嵌入单二进制 `bin/admin`，0 业务锁），实现一次性 Bootstrap 超管、实名账号密码（Argon2id + RFC 6238 TOTP MFA + Redis 有状态会话与 CSRF 防护）、14 项原子权限 RBAC 与区服隔离、Scoped M2M API Key、高危操作 Maker-Checker 双人审批流、宿主机 `--reset-superadmin` 应急恢复 CLI 及不可篡改 JSONL 实名审计；覆盖玩家账号封禁/踢人、角色软注销、道具/金币/定向与全服邮件、集群与多协议 Gate 总览、区服维护开关及运行时参数热调控。
 - **Godot 4 3D 客户端**：正式登录/选服/选角、PC TCP+TLS / Web WSS 切换、左下角实时聊天框（`Enter`）、邮箱收发与寄金币（`M`）、背包/装备（`I`）、战斗/任务/坐骑/家园与 F3 调试层。
 
 ![Godot 联机演示](docs/images/frontier.png)

@@ -3,6 +3,7 @@ package scene
 import (
 	"fmt"
 	"github.com/chenxyzl/grain"
+	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
@@ -153,6 +154,14 @@ func (a *regionActor) Receive(ctx grain.Context) {
 			ctx.ReplyError(err)
 			return
 		}
+		v, err := a.solve(r, time.Now())
+		if err != nil {
+			ctx.ReplyError(err)
+			return
+		}
+		v.Node = a.System().NodeID()
+		ctx.Reply(v)
+		return
 	}
 	v := a.handle(r, time.Now())
 	v.Node = a.System().NodeID()
@@ -213,70 +222,95 @@ func (a *regionActor) handle(r *pbi.RegionOp, now time.Time) *pbi.RegionView {
 			}
 			a.zones = r.Closed
 		case pbi.RegionOp_SOLVE:
-			if !valid(r.Input) {
-				return out
-			}
-			s := New()
-			s.policy = a.policy
-			s.capacity = a.capacity
-			idx := a.spatial(now)
-			center := point{}
-			pad := int32(10000)
-			if b := a.bodies[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]; b != nil {
-				center = point{X: b.X, Y: b.Y}
-				pad = 3800
-			}
-			idx.grid.Visit(center, center, pad, func(id world.ID) bool { s.put(a.bodies[id]); return true })
-			for _, peer := range r.Peers {
-				m := a.ghosts[point{X: peer.X, Y: peer.Y}]
-				if m == nil {
-					return out
-				}
-				for _, b := range m.bodies {
-					if a.bodies[identity(b)] == nil {
-						s.put(b)
-					}
-				}
-			}
-			for _, z := range r.Closed {
-				k := point{X: z.X, Y: z.Y}
-				if z.Disk {
-					restore(s.hot, k, s.capAt(k))
-				} else {
-					restore(s.cells, k, s.capAt(point{X: k.X * 3200, Y: k.Y * 3200}))
-				}
-			}
-			if r.Frame == 0 {
-				return out
-			}
-			tick := frameTime(r.Frame)
-			if p := s.players[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]; p != nil && tick.Before(p.last) {
-				tick = p.last
-			}
-			reply, err := s.move(r.Input, tick)
+			v, err := a.solve(r, now)
 			if err != nil {
 				return out
 			}
-			p := s.players[world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}]
-			out.Result = reply
-			out.Bodies = []*pbi.SpatialBody{{
-				Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y,
-				Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano(),
-				WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
-			}}
-			for disk, m := range map[bool]map[point]occupancy{true: s.hot, false: s.cells} {
-				for k, v := range m {
-					if v.closed {
-						out.Closed = append(out.Closed, &pbi.SpatialZone{X: k.X, Y: k.Y, Disk: disk})
-					}
-				}
-			}
+			return v
 		default:
 			return out
 		}
 	}
 	out.Ok = true
 	return out
+}
+
+func (a *regionActor) solve(r *pbi.RegionOp, now time.Time) (*pbi.RegionView, error) {
+	out := &pbi.RegionView{}
+	if !valid(r.Input) || r.Frame == 0 {
+		return out, nil
+	}
+	s := New()
+	s.policy = a.policy
+	s.capacity = a.capacity
+	idx := a.spatial(now)
+	uid := world.ID{Number: r.Input.Uid, NPC: r.Input.Npc}
+	existing := a.bodies[uid]
+	center := point{}
+	pad := int32(10000)
+	if existing != nil {
+		center = point{X: existing.X, Y: existing.Y}
+		pad = 3800
+	} else if r.Input.HasSpawn && (r.Input.SpawnX != 0 || r.Input.SpawnY != 0) {
+		center = point{X: r.Input.SpawnX, Y: r.Input.SpawnY}
+		pad = 3800
+	}
+	idx.grid.Visit(center, center, pad, func(id world.ID) bool { s.put(a.bodies[id]); return true })
+	for _, peer := range r.Peers {
+		m := a.ghosts[point{X: peer.X, Y: peer.Y}]
+		if m == nil {
+			return out, nil
+		}
+		for _, b := range m.bodies {
+			if a.bodies[identity(b)] == nil {
+				s.put(b)
+			}
+		}
+	}
+	for _, z := range r.Closed {
+		k := point{X: z.X, Y: z.Y}
+		if z.Disk {
+			restore(s.hot, k, s.capAt(k))
+		} else {
+			restore(s.cells, k, s.capAt(point{X: k.X * 3200, Y: k.Y * 3200}))
+		}
+	}
+	input := r.Input
+	if existing == nil && input.HasSpawn && (input.SpawnX != 0 || input.SpawnY != 0) {
+		spot, ok := s.findNearbySpawn(uid, center)
+		if !ok {
+			return nil, errSpawnFallback
+		}
+		if spot != center {
+			input = proto.CloneOf(input)
+			input.SpawnX = spot.X
+			input.SpawnY = spot.Y
+		}
+	}
+	tick := frameTime(r.Frame)
+	if p := s.players[uid]; p != nil && tick.Before(p.last) {
+		tick = p.last
+	}
+	reply, err := s.move(input, tick)
+	if err != nil {
+		return out, nil
+	}
+	p := s.players[uid]
+	out.Result = reply
+	out.Bodies = []*pbi.SpatialBody{{
+		Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y,
+		Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano(),
+		WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
+	}}
+	for disk, m := range map[bool]map[point]occupancy{true: s.hot, false: s.cells} {
+		for k, v := range m {
+			if v.closed {
+				out.Closed = append(out.Closed, &pbi.SpatialZone{X: k.X, Y: k.Y, Disk: disk})
+			}
+		}
+	}
+	out.Ok = true
+	return out, nil
 }
 func restore(m map[point]occupancy, k point, cap int) {
 	if v := m[k]; v.count > cap*4/5 {

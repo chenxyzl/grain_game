@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { apiRequest, ITEM_CATALOG, type BagItem, type CharacterDetail } from '@/api/client'
+import { apiRequest, hasPerm, ITEM_CATALOG, sessionState, type BagItem, type CharacterDetail } from '@/api/client'
 
 const props = defineProps<{ initialCharId?: number }>()
 
@@ -31,7 +31,7 @@ async function loadCharacter() {
   if (!id) return ElMessage.warning('请输入 Character ID')
   loading.value = true
   try {
-    detail.value = await apiRequest<CharacterDetail>('gm', 'GET', `/api/gm/characters/${id}`)
+    detail.value = await apiRequest<CharacterDetail>('GET', `/api/gm/characters/${id}`)
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -54,7 +54,7 @@ async function grantItem() {
   const id = Number(charIdInput.value)
   if (!id) return ElMessage.warning('请先填写 Character ID')
   try {
-    const res = await apiRequest<{ delivered: string }>('gm', 'POST', `/api/gm/characters/${id}/items/grant`, {
+    const res = await apiRequest<{ delivered: string }>('POST', `/api/gm/characters/${id}/items/grant`, {
       templateId: grantTpl.value,
       count: grantCount.value,
       viaMail: grantViaMail.value,
@@ -71,7 +71,7 @@ async function revokeByUid(uid: string) {
   const id = Number(charIdInput.value)
   if (!id) return
   try {
-    await apiRequest('gm', 'POST', `/api/gm/characters/${id}/items/revoke`, { itemUid: uid, reason: 'gm_revoke' })
+    await apiRequest('POST', `/api/gm/characters/${id}/items/revoke`, { itemUid: uid, reason: 'gm_revoke' })
     ElMessage.success(`已回收物品 ${uid}`)
     await loadCharacter()
   } catch (e: any) {
@@ -83,7 +83,7 @@ async function revokeByTemplate() {
   const id = Number(charIdInput.value)
   if (!id) return ElMessage.warning('请先填写 Character ID')
   try {
-    const res = await apiRequest<{ removed: number }>('gm', 'POST', `/api/gm/characters/${id}/items/revoke`, {
+    const res = await apiRequest<{ removed: number }>('POST', `/api/gm/characters/${id}/items/revoke`, {
       templateId: revokeTpl.value,
       count: revokeCount.value,
       reason: 'gm_revoke_batch',
@@ -99,12 +99,17 @@ async function adjustGold() {
   const id = Number(charIdInput.value)
   if (!id) return ElMessage.warning('请先填写 Character ID')
   try {
-    const res = await apiRequest<{ balance: number }>('gm', 'POST', `/api/gm/characters/${id}/gold`, {
-      delta: goldDelta.value,
-      reason: goldReason.value,
-    })
-    ElMessage.success(`金币调整成功，当前余额：${res.balance}`)
-    await loadCharacter()
+    const res = await apiRequest<{ balance?: number; approvalRequired?: boolean; ticket?: { id: string } }>(
+      'POST',
+      `/api/gm/characters/${id}/gold`,
+      { delta: goldDelta.value, reason: goldReason.value },
+    )
+    if (res.approvalRequired) {
+      ElMessage.warning(`单次金币变更达到审批阈值，已提交审批单 ${res.ticket?.id} 等待复核`)
+    } else {
+      ElMessage.success(`金币调整成功，当前余额：${res.balance}`)
+      await loadCharacter()
+    }
   } catch (e: any) {
     ElMessage.error(e.message)
   }
@@ -128,7 +133,7 @@ async function adjustGold() {
     </div>
   </el-card>
 
-  <el-row :gutter="16">
+  <el-row v-if="hasPerm('player:asset_grant')" :gutter="16">
     <el-col :xs="24" :md="12">
       <el-card class="page-card" shadow="never">
         <template #header><div class="section-title">发放道具</div></template>
@@ -156,7 +161,12 @@ async function adjustGold() {
 
     <el-col :xs="24" :md="12">
       <el-card class="page-card" shadow="never">
-        <template #header><div class="section-title">金币调整 &amp; 按模板回收</div></template>
+        <template #header>
+          <div class="section-title">
+            <span>金币调整 &amp; 按模板回收</span>
+            <el-tag size="small" type="warning">≥ {{ sessionState.approvalGoldThreshold }} 需审批</el-tag>
+          </div>
+        </template>
         <el-form label-width="90px" size="small">
           <el-form-item label="金币增减">
             <el-input-number v-model="goldDelta" :step="100" />
@@ -186,7 +196,7 @@ async function adjustGold() {
           <el-table-column prop="uid" label="Item UID" min-width="170" />
           <el-table-column prop="templateId" label="模板 ID" width="90" />
           <el-table-column prop="count" label="数量" width="70" />
-          <el-table-column label="操作" width="85">
+          <el-table-column v-if="hasPerm('player:asset_grant')" label="操作" width="85">
             <template #default="{ row }">
               <el-button type="danger" link size="small" @click="revokeByUid(row.uid)">回收</el-button>
             </template>
@@ -202,7 +212,7 @@ async function adjustGold() {
           <el-table-column prop="slot" label="槽位" width="90" />
           <el-table-column prop="uid" label="Item UID" min-width="150" />
           <el-table-column prop="templateId" label="模板 ID" width="90" />
-          <el-table-column label="操作" width="85">
+          <el-table-column v-if="hasPerm('player:asset_grant')" label="操作" width="85">
             <template #default="{ row }">
               <el-button type="danger" link size="small" @click="revokeByUid(row.uid)">回收</el-button>
             </template>

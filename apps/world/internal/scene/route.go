@@ -8,10 +8,14 @@ import (
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
+	"strings"
 	"time"
 )
 
-var errBusy = errors.New("region busy or expired")
+var (
+	errBusy          = errors.New("region busy or expired")
+	errSpawnFallback = errors.New("spawn fallback to origin")
+)
 
 type participant struct {
 	key  point
@@ -41,20 +45,42 @@ func zoneOwner(z *pbi.SpatialZone) point {
 // Lock only regions touching the query, in coordinate order. The margin
 // covers spawn overflow, collision, visibility and density disks.
 func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
+	out, err := b.routeOnce(input)
+	if err != nil && b.last.IsZero() && input.HasSpawn && (input.SpawnX != 0 || input.SpawnY != 0) && strings.Contains(err.Error(), errSpawnFallback.Error()) {
+		fallback := proto.CloneOf(input)
+		fallback.HasSpawn = false
+		fallback.SpawnX = 0
+		fallback.SpawnY = 0
+		b.pos = point{}
+		return b.routeOnce(fallback)
+	}
+	return out, err
+}
+
+func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	if time.Since(b.last) >= lease {
 		b.pos = point{}
 		b.last = time.Time{}
 	}
-	if b.last.IsZero() && input.HasSpawn {
+	spawning := b.last.IsZero()
+	if spawning && input.HasSpawn {
 		b.pos = point{X: input.SpawnX, Y: input.SpawnY}
 	}
+	var retErr error
+	defer func() {
+		if retErr != nil && spawning && b.last.IsZero() {
+			b.pos = point{}
+		}
+	}()
 	token := rand.Text()
 	source, err := regionRef(b.System(), b.pos.Region())
 	if err != nil {
+		retErr = err
 		return nil, err
 	}
 	frame, err := b.request(source, &pbi.RegionOp{Phase: pbi.RegionOp_FRAME, Input: input})
 	if err != nil {
+		retErr = err
 		return nil, err
 	}
 	if frame.Result != nil {
@@ -82,10 +108,12 @@ func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 			key := point{X: x, Y: y}
 			ref, err := regionRef(b.System(), key)
 			if err != nil {
+				retErr = err
 				return nil, err
 			}
 			view, err := b.request(ref, &pbi.RegionOp{Token: token, Input: input})
 			if err != nil {
+				retErr = err
 				return nil, err
 			}
 			parts = append(parts, participant{key, ref, view})
@@ -101,12 +129,14 @@ func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 			solve.Closed = append(solve.Closed, view.Closed...)
 		}
 	}
-	if previous == nil && b.pos != (point{}) {
+	if previous == nil && !spawning && b.pos != (point{}) {
 		b.pos = point{}
+		b.last = time.Time{}
 		return nil, errors.New("expired location; retry join")
 	}
 	v, err := b.request(source, solve)
 	if err != nil {
+		retErr = err
 		return nil, err
 	}
 	body := v.Bodies[0]
@@ -118,7 +148,8 @@ func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		}
 	}
 	if dest == nil {
-		return nil, errors.New("destination outside neighborhood")
+		retErr = errors.New("destination outside neighborhood")
+		return nil, retErr
 	}
 	apply := func(p participant, rollback bool) error {
 		op := &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_APPLY}
@@ -165,6 +196,7 @@ func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 			for _, done := range parts[:i+1] {
 				_ = apply(done, true)
 			}
+			retErr = err
 			return nil, err
 		}
 	}

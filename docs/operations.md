@@ -279,9 +279,21 @@ cd web/admin && npm run dev
 | `addr` (`127.0.0.1:8450`) | `GRAIN_ADMIN_ADDR` | Web 控制台与 API 监听地址 |
 | `authUrl` (`https://127.0.0.1:8443`) | `GRAIN_ADMIN_AUTH_URL` | Auth HTTPS 管理接口地址 |
 | `authCaCert` | `GRAIN_ADMIN_AUTH_CA_CERT` | 信任 Auth 自签/私有证书的 CA 路径 |
-| `gmToken`（`secret.toml` 注入） | `GRAIN_ADMIN_GM_TOKEN` | `/api/gm/*` 鉴权头 `X-GM-Token` |
-| `opsToken`（`secret.toml` 注入） | `GRAIN_ADMIN_OPS_TOKEN` | `/api/ops/*` 鉴权头 `X-Ops-Token` |
+| `bootstrapUsername`（`secret.toml` 注入） | `GRAIN_ADMIN_BOOTSTRAP_USERNAME` | 冷启动初始超管用户名（仅在 MongoDB `admin_users` 为空时生效一次，绝不覆盖已有账号） |
+| `bootstrapPassword`（`secret.toml` 注入） | `GRAIN_ADMIN_BOOTSTRAP_PASSWORD` | 冷启动初始超管密码（≥10 位且含 3 类字符，首次登录强制改密） |
+| `sessionSecret`（`secret.toml` 注入） | `GRAIN_ADMIN_SESSION_SECRET` | 会话 Cookie HMAC-SHA256 签名密钥 |
+| `sessionIdleTTL` (`30m`) | `GRAIN_ADMIN_SESSION_IDLE_TTL` | Redis 管理员会话空闲过期时间 |
+| `sessionMaxTTL` (`8h`) | `GRAIN_ADMIN_SESSION_MAX_TTL` | Redis 管理员会话最大存活时间 |
+| `requireMfa` (`false`，`release.toml` 为 `true`) | `GRAIN_ADMIN_REQUIRE_MFA` | 是否强制所有人工管理员绑定 RFC 6238 TOTP 双因素认证 |
+| `approvalGoldThreshold` (`10000`) | `GRAIN_ADMIN_APPROVAL_GOLD_THRESHOLD` | 单次金币变更/附件邮件进入 Maker-Checker 双人审批的阈值 |
 | `metricsTargets` | `GRAIN_ADMIN_METRICS_TARGETS` | 逗号分隔的节点 `/metrics` 地址供运维面板聚合 |
+
+**Break-Glass 宿主机应急恢复**（当所有超管误锁死或丢失 MFA 时，从宿主机特权命令行恢复，不暴露 HTTP 后门）：
+
+```bash
+GRAIN_ADMIN_RESET_PASSWORD='NewStrong#Password2026' \
+./bin/admin -c config/base.toml -c config/dev.toml -c config/secret.toml --reset-superadmin superadmin
+```
 
 ```bash
 # 全仓库构建与竞态验证（含 GM/Ops 控制台、WS/TCP+TLS/KCP 多协议、跨协议顶号、正式版邮件、配置基线校验与 Redis 集成）

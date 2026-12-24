@@ -9,7 +9,7 @@ const overview = ref<any>({ servers: [], nodes: [], gateEndpoints: [], online: {
 async function loadOverview() {
   loading.value = true
   try {
-    overview.value = await apiRequest('ops', 'GET', '/api/ops/overview')
+    overview.value = await apiRequest('GET', '/api/ops/overview')
   } catch (e: any) {
     ElMessage.error(e.message)
   } finally {
@@ -55,7 +55,7 @@ onMounted(loadOverview)
       <el-table-column prop="serverId" label="Server ID" width="180" />
       <el-table-column label="状态" width="140">
         <template #default="{ row }">
-          <el-tag :type="row.status === 'maintenance' ? 'danger' : row.status === 'busy' ? 'warning' : 'success'">
+          <el-tag size="small" :type="row.status === 'maintenance' ? 'danger' : row.status === 'busy' ? 'warning' : 'success'">
             {{ row.status }}
           </el-tag>
         </template>

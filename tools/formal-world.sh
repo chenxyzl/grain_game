@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the formal HTTPS/WSS development cluster:
-# Auth + Game + East/West World + Housing + Gate (guest login disabled).
+# Auth + Game + East/West World + Housing + Social + Match + Trade + Gate + Admin (guest login disabled).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -35,8 +35,6 @@ ADMIN_PORT="${GRAIN_ADMIN_PORT:-8450}"
 GATE_KCP_KEY="${GRAIN_GATE_KCP_KEY:-dev-kcp-key-$(openssl rand -hex 12)}"
 INTERNAL_TOKEN="${GRAIN_AUTH_INTERNAL_TOKEN:-dev-internal-token-$(openssl rand -hex 8)}"
 ADMIN_TOKEN="${GRAIN_AUTH_ADMIN_TOKEN:-dev-admin-token-$(openssl rand -hex 8)}"
-GM_TOKEN="${GRAIN_ADMIN_GM_TOKEN:-dev-gm-token-$(openssl rand -hex 8)}"
-OPS_TOKEN="${GRAIN_ADMIN_OPS_TOKEN:-dev-ops-token-$(openssl rand -hex 8)}"
 
 cd bin
 cfg=(-c "$root/config/base.toml" -c "$root/config/dev.toml")
@@ -62,6 +60,13 @@ GRAIN_AUTH_SERVERS="${GRAIN_AUTH_SERVERS:-grain_game_dev=wss://127.0.0.1:${GATE_
 
 ./game "${cfg[@]}" "${private[@]}" & pids+=("$!")
 
+GRAIN_ADMIN_ADDR="127.0.0.1:${ADMIN_PORT}" \
+GRAIN_ADMIN_AUTH_URL="https://127.0.0.1:${AUTH_PORT}" \
+GRAIN_ADMIN_AUTH_CA_CERT="$CERT" \
+GRAIN_AUTH_ADMIN_TOKEN="$ADMIN_TOKEN" \
+./admin "${cfg[@]}" "${private[@]}" & pids+=("$!")
+
+# World, Gate, and auxiliary services do not need player DB credentials.
 unset GRAIN_MONGO_URI GRAIN_MONGO_USERNAME GRAIN_MONGO_PASSWORD
 unset GRAIN_REDIS_ADDR GRAIN_REDIS_USERNAME GRAIN_REDIS_PASSWORD
 
@@ -88,14 +93,6 @@ GRAIN_GATE_ALLOW_GUEST=false \
 GRAIN_GATE_DIRECT_MOVE=true \
 ./gate "${cfg[@]}" & pids+=("$!")
 
-GRAIN_ADMIN_ADDR="127.0.0.1:${ADMIN_PORT}" \
-GRAIN_ADMIN_AUTH_URL="https://127.0.0.1:${AUTH_PORT}" \
-GRAIN_ADMIN_AUTH_CA_CERT="$CERT" \
-GRAIN_AUTH_ADMIN_TOKEN="$ADMIN_TOKEN" \
-GRAIN_ADMIN_GM_TOKEN="$GM_TOKEN" \
-GRAIN_ADMIN_OPS_TOKEN="$OPS_TOKEN" \
-./admin "${cfg[@]}" & pids+=("$!")
-
 for i in {1..60}; do
     for pid in "${pids[@]}"; do kill -0 "$pid" || exit 1; done
     if curl -fs --cacert "$CERT" --max-time 1 "https://127.0.0.1:${AUTH_PORT}/healthz" >/dev/null \
@@ -103,7 +100,7 @@ for i in {1..60}; do
        && curl -fs --max-time 1 "http://127.0.0.1:${ADMIN_PORT}/healthz" >/dev/null; then
         echo "Formal multi-transport cluster ready (Auth gate source: ${AUTH_GATE_SOURCE})."
         echo "  Auth HTTPS     : https://127.0.0.1:${AUTH_PORT}"
-        echo "  GM/Ops Console : http://127.0.0.1:${ADMIN_PORT}/ (tokens via GRAIN_ADMIN_GM_TOKEN / GRAIN_ADMIN_OPS_TOKEN)"
+        echo "  Admin Console  : http://127.0.0.1:${ADMIN_PORT}/ (real-name login; bootstrap super_admin via secret.toml)"
         echo "  Gate WSS(Web)  : wss://127.0.0.1:${GATE_PORT}/ws (guest disabled)"
         echo "  Gate TCP(PC)   : tls://127.0.0.1:${GATE_TCP_PORT} (4-byte BE length + Protobuf)"
         echo "  Gate KCP(Mob)  : udp://127.0.0.1:${GATE_KCP_PORT} (KCP turbo + AES-256)"

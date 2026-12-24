@@ -2,13 +2,13 @@ package internal
 
 import (
 	"context"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"path"
 	"strconv"
@@ -24,6 +24,15 @@ import (
 
 //go:embed all:ui/dist
 var uiFS embed.FS
+
+const (
+	sessionCookieName     = "grain_admin_session"
+	csrfHeaderName        = "X-CSRF-Token"
+	defaultSessionIdleTTL = 30 * time.Minute
+	defaultSessionMaxTTL  = 8 * time.Hour
+	defaultApprovalGold   = int64(10000)
+	approvalTicketTTL     = 24 * time.Hour
+)
 
 // ClusterNodeInfo summarizes a live Grain cluster member discovered via etcd.
 type ClusterNodeInfo struct {
@@ -60,57 +69,108 @@ type AuthBackend interface {
 // AuditEntry aliases eventlog.AuditEvent for JSONL audit responses.
 type AuditEntry = eventlog.AuditEvent
 
-// ServerOptions configures the unified GM & Ops Console HTTP server.
+// ServerOptions configures the unified GM, Ops, and Governance HTTP console.
 type ServerOptions struct {
-	GMToken        string
-	OpsToken       string
-	Auth           AuthBackend
-	Cluster        ClusterBackend
-	MetricsTargets []string
-	Logger         *slog.Logger
-	Events         *eventlog.Logger
+	Store                 AdminStore
+	Sessions              SessionStore
+	Limiter               RateLimiter
+	IdP                   IdentityProvider
+	Auth                  AuthBackend
+	Cluster               ClusterBackend
+	MetricsTargets        []string
+	SessionSecret         string
+	SessionIdleTTL        time.Duration
+	SessionMaxTTL         time.Duration
+	RequireMFA            bool
+	ApprovalGoldThreshold int64
+	SecureCookie          bool
+	Logger                *slog.Logger
+	Events                *eventlog.Logger
+	Now                   func() time.Time
 }
 
-// Server serves both the GM Management Console (/api/gm/*) and Ops Console (/api/ops/*)
-// plus the embedded Web UI (/).
+// Server serves real-name authentication, RBAC governance, Maker-Checker approvals,
+// GM management (/api/gm/*), Ops control (/api/ops/*), and the embedded Vue 3 SPA (/).
 type Server struct {
 	opts   ServerOptions
+	idp    IdentityProvider
 	events *eventlog.Logger
 	httpCl *http.Client
+	now    func() time.Time
 }
 
-func NewServer(opts ServerOptions) *Server {
+// NewServer constructs a zero-mutex Admin HTTP console server.
+// Required dependencies (Store, Sessions) are validated explicitly without silent mock fallback.
+func NewServer(opts ServerOptions) (*Server, error) {
+	if opts.Store == nil {
+		return nil, errors.New("admin server requires non-nil AdminStore")
+	}
+	if opts.Sessions == nil {
+		return nil, errors.New("admin server requires non-nil SessionStore")
+	}
+	if opts.SessionIdleTTL <= 0 {
+		opts.SessionIdleTTL = defaultSessionIdleTTL
+	}
+	if opts.SessionMaxTTL <= 0 {
+		opts.SessionMaxTTL = defaultSessionMaxTTL
+	}
+	if opts.ApprovalGoldThreshold <= 0 {
+		opts.ApprovalGoldThreshold = defaultApprovalGold
+	}
+	idp := opts.IdP
+	if idp == nil {
+		idp = NewLocalIdentityProvider(opts.Store)
+	}
 	ev := opts.Events
 	if ev == nil {
 		ev, _ = eventlog.New(eventlog.Options{Mirror: opts.Logger})
 	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
 	return &Server{
 		opts:   opts,
+		idp:    idp,
 		events: ev,
 		httpCl: &http.Client{Timeout: 3 * time.Second},
-	}
+		now:    nowFn,
+	}, nil
 }
 
-func (s *Server) recordAudit(role, operator, action, target, detail string, err error) {
+type principalCtxKey struct{}
+
+func principalFrom(r *http.Request) *Principal {
+	if p, ok := r.Context().Value(principalCtxKey{}).(*Principal); ok {
+		return p
+	}
+	return nil
+}
+
+func (s *Server) recordAudit(r *http.Request, p *Principal, domain, action, target, detail, reason, approvalID, approver string, err error) {
 	ev := eventlog.AuditEvent{
-		Role:     role,
-		Operator: operator,
-		Action:   action,
-		Target:   target,
-		Detail:   detail,
-		OK:       err == nil,
+		Role:       domain,
+		Action:     action,
+		Target:     target,
+		Detail:     detail,
+		Reason:     reason,
+		ApprovalID: approvalID,
+		Approver:   approver,
+		OK:         err == nil,
+	}
+	if r != nil {
+		ev.RemoteIP = clientIP(r)
+	}
+	if p != nil {
+		ev.OperatorType = p.OperatorType
+		ev.OperatorID = p.ID
+		ev.Operator = p.Username
+		ev.Roles = p.Roles
 	}
 	if err != nil {
 		ev.Error = err.Error()
 	}
 	s.events.Audit(ev)
-}
-
-func equalSecret(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 func (s *Server) Handler() http.Handler {
@@ -120,32 +180,65 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.Handle("GET /", s.spaHandler())
 
-	// --- GM 游戏管理后台（玩家账号、角色、道具、金币、邮件） ---
-	mux.HandleFunc("GET /api/gm/accounts", s.requireGM(s.handleGMLookupAccount))
-	mux.HandleFunc("GET /api/gm/accounts/{id}", s.requireGM(s.handleGMGetAccount))
-	mux.HandleFunc("POST /api/gm/accounts/{id}/lock", s.requireGM(s.handleGMLockAccount))
-	mux.HandleFunc("POST /api/gm/accounts/{id}/unlock", s.requireGM(s.handleGMUnlockAccount))
-	mux.HandleFunc("POST /api/gm/accounts/{id}/kick", s.requireGM(s.handleGMKickAccount))
-	mux.HandleFunc("GET /api/gm/accounts/{id}/characters", s.requireGM(s.handleGMListCharacters))
-	mux.HandleFunc("GET /api/gm/characters/{id}", s.requireGM(s.handleGMGetCharacter))
-	mux.HandleFunc("POST /api/gm/characters/{id}/delete", s.requireGM(s.handleGMDeleteCharacter))
-	mux.HandleFunc("POST /api/gm/characters/{id}/items/grant", s.requireGM(s.handleGMGrantItem))
-	mux.HandleFunc("POST /api/gm/characters/{id}/items/revoke", s.requireGM(s.handleGMRevokeItem))
-	mux.HandleFunc("POST /api/gm/characters/{id}/gold", s.requireGM(s.handleGMAdjustGold))
-	mux.HandleFunc("GET /api/gm/characters/{id}/mails", s.requireGM(s.handleGMListMails))
-	mux.HandleFunc("DELETE /api/gm/characters/{id}/mails/{mailId}", s.requireGM(s.handleGMDeleteMail))
-	mux.HandleFunc("POST /api/gm/mails/send", s.requireGM(s.handleGMSendMail))
-	mux.HandleFunc("POST /api/gm/mails/global", s.requireGM(s.handleGMSendGlobalMail))
-	mux.HandleFunc("GET /api/gm/audit", s.requireGM(s.handleAudit("gm")))
+	// --- 实名认证与个人安全中心 ---
+	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.requireAuth(false, s.handleAuthLogout))
+	mux.HandleFunc("GET /api/auth/me", s.requireAuth(false, s.handleAuthMe))
+	mux.HandleFunc("POST /api/auth/change-password", s.requireAuth(false, s.handleAuthChangePassword))
+	mux.HandleFunc("POST /api/auth/mfa/setup", s.requireAuth(false, s.handleAuthMFASetup))
+	mux.HandleFunc("POST /api/auth/mfa/enable", s.requireAuth(false, s.handleAuthMFAEnable))
+	mux.HandleFunc("POST /api/auth/mfa/disable", s.requireAuth(false, s.handleAuthMFADisable))
 
-	// --- Ops 游戏运维后台（集群拓扑、区服维护开关、全服广播/踢人、热区/游客动态调控、指标） ---
-	mux.HandleFunc("GET /api/ops/overview", s.requireOps(s.handleOpsOverview))
-	mux.HandleFunc("POST /api/ops/servers/{id}/state", s.requireOps(s.handleOpsServerState))
-	mux.HandleFunc("POST /api/ops/broadcast", s.requireOps(s.handleOpsBroadcast))
-	mux.HandleFunc("POST /api/ops/kick-all", s.requireOps(s.handleOpsKickAll))
-	mux.HandleFunc("POST /api/ops/runtime-config", s.requireOps(s.handleOpsRuntimeConfig))
-	mux.HandleFunc("GET /api/ops/metrics", s.requireOps(s.handleOpsMetrics))
-	mux.HandleFunc("GET /api/ops/audit", s.requireOps(s.handleAudit("")))
+	// --- 系统治理（管理员账号、RBAC 角色、Scoped API Key、Maker-Checker 审批） ---
+	mux.HandleFunc("GET /api/admin/users", s.requirePerm(PermAdminUserManage, s.handleAdminListUsers))
+	mux.HandleFunc("POST /api/admin/users", s.requirePerm(PermAdminUserManage, s.handleAdminCreateUser))
+	mux.HandleFunc("PUT /api/admin/users/{id}", s.requirePerm(PermAdminUserManage, s.handleAdminUpdateUser))
+	mux.HandleFunc("POST /api/admin/users/{id}/reset-password", s.requirePerm(PermAdminUserManage, s.handleAdminResetPassword))
+	mux.HandleFunc("POST /api/admin/users/{id}/reset-mfa", s.requirePerm(PermAdminUserManage, s.handleAdminResetMFA))
+	mux.HandleFunc("DELETE /api/admin/users/{id}", s.requirePerm(PermAdminUserManage, s.handleAdminDeleteUser))
+
+	mux.HandleFunc("GET /api/admin/roles", s.requirePerm(PermAdminRoleManage, s.handleAdminListRoles))
+	mux.HandleFunc("POST /api/admin/roles", s.requirePerm(PermAdminRoleManage, s.handleAdminUpsertRole))
+	mux.HandleFunc("PUT /api/admin/roles/{name}", s.requirePerm(PermAdminRoleManage, s.handleAdminUpsertRole))
+	mux.HandleFunc("DELETE /api/admin/roles/{name}", s.requirePerm(PermAdminRoleManage, s.handleAdminDeleteRole))
+
+	mux.HandleFunc("GET /api/admin/api-keys", s.requirePerm(PermAdminAPIKeyManage, s.handleAdminListAPIKeys))
+	mux.HandleFunc("POST /api/admin/api-keys", s.requirePerm(PermAdminAPIKeyManage, s.handleAdminCreateAPIKey))
+	mux.HandleFunc("DELETE /api/admin/api-keys/{id}", s.requirePerm(PermAdminAPIKeyManage, s.handleAdminRevokeAPIKey))
+
+	mux.HandleFunc("GET /api/admin/approvals", s.requireAuth(true, s.handleAdminListApprovals))
+	mux.HandleFunc("POST /api/admin/approvals/{id}/approve", s.requirePerm(PermAdminApprovalReview, s.handleAdminApproveTicket))
+	mux.HandleFunc("POST /api/admin/approvals/{id}/reject", s.requirePerm(PermAdminApprovalReview, s.handleAdminRejectTicket))
+	mux.HandleFunc("POST /api/admin/approvals/{id}/cancel", s.requireAuth(true, s.handleAdminCancelTicket))
+
+	// --- GM 游戏管理后台（按原子权限细粒度鉴权） ---
+	mux.HandleFunc("GET /api/gm/accounts", s.requirePerm(PermPlayerRead, s.handleGMLookupAccount))
+	mux.HandleFunc("GET /api/gm/accounts/{id}", s.requirePerm(PermPlayerRead, s.handleGMGetAccount))
+	mux.HandleFunc("POST /api/gm/accounts/{id}/lock", s.requirePerm(PermPlayerModerate, s.handleGMLockAccount))
+	mux.HandleFunc("POST /api/gm/accounts/{id}/unlock", s.requirePerm(PermPlayerModerate, s.handleGMUnlockAccount))
+	mux.HandleFunc("POST /api/gm/accounts/{id}/kick", s.requirePerm(PermPlayerModerate, s.handleGMKickAccount))
+	mux.HandleFunc("GET /api/gm/accounts/{id}/characters", s.requirePerm(PermPlayerRead, s.handleGMListCharacters))
+	mux.HandleFunc("GET /api/gm/characters/{id}", s.requirePerm(PermPlayerRead, s.handleGMGetCharacter))
+	mux.HandleFunc("POST /api/gm/characters/{id}/delete", s.requirePerm(PermPlayerDelete, s.handleGMDeleteCharacter))
+	mux.HandleFunc("POST /api/gm/characters/{id}/items/grant", s.requirePerm(PermPlayerAssetGrant, s.handleGMGrantItem))
+	mux.HandleFunc("POST /api/gm/characters/{id}/items/revoke", s.requirePerm(PermPlayerAssetGrant, s.handleGMRevokeItem))
+	mux.HandleFunc("POST /api/gm/characters/{id}/gold", s.requirePerm(PermPlayerAssetGrant, s.handleGMAdjustGold))
+	mux.HandleFunc("GET /api/gm/characters/{id}/mails", s.requirePerm(PermPlayerRead, s.handleGMListMails))
+	mux.HandleFunc("DELETE /api/gm/characters/{id}/mails/{mailId}", s.requirePerm(PermMailSendDirect, s.handleGMDeleteMail))
+	mux.HandleFunc("POST /api/gm/mails/send", s.requirePerm(PermMailSendDirect, s.handleGMSendMail))
+	mux.HandleFunc("POST /api/gm/mails/global", s.requirePerm(PermMailSendBroadcast, s.handleGMSendGlobalMail))
+
+	// --- Ops 游戏运维后台 ---
+	mux.HandleFunc("GET /api/ops/overview", s.requirePerm(PermOpsClusterRead, s.handleOpsOverview))
+	mux.HandleFunc("POST /api/ops/servers/{id}/state", s.requirePerm(PermOpsMaintenance, s.handleOpsServerState))
+	mux.HandleFunc("POST /api/ops/broadcast", s.requirePerm(PermOpsMaintenance, s.handleOpsBroadcast))
+	mux.HandleFunc("POST /api/ops/kick-all", s.requirePerm(PermOpsMaintenance, s.handleOpsKickAll))
+	mux.HandleFunc("POST /api/ops/runtime-config", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsRuntimeConfig))
+	mux.HandleFunc("GET /api/ops/metrics", s.requirePerm(PermOpsClusterRead, s.handleOpsMetrics))
+
+	// --- 审计日志查询 ---
+	mux.HandleFunc("GET /api/audit", s.requirePerm(PermAuditRead, s.handleAuditQuery))
+	mux.HandleFunc("GET /api/ops/audit", s.requirePerm(PermAuditRead, s.handleAuditQuery))
 
 	return mux
 }
@@ -175,7 +268,6 @@ func (s *Server) spaHandler() http.Handler {
 			fileServer.ServeHTTP(w, r)
 			return
 		}
-		// SPA history fallback
 		raw, err := fs.ReadFile(sub, "index.html")
 		if err != nil {
 			http.NotFound(w, r)
@@ -187,42 +279,216 @@ func (s *Server) spaHandler() http.Handler {
 	})
 }
 
-func (s *Server) requireGM(next http.HandlerFunc) http.HandlerFunc {
+func (s *Server) requireAuth(enforceOnboarding bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.opts.GMToken == "" {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "GM console token not configured"})
+		p, status, code, msg := s.authenticate(r)
+		if p == nil {
+			resp := map[string]string{"error": msg}
+			if code != "" {
+				resp["code"] = code
+			}
+			writeJSON(w, status, resp)
 			return
 		}
-		tok := r.Header.Get("X-GM-Token")
-		if !equalSecret(tok, s.opts.GMToken) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid GM token"})
-			return
+		if enforceOnboarding && p.OperatorType == "human" {
+			if p.MustChangePassword {
+				writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+					"error": "initial password change required before accessing console APIs",
+					"code":  "MUST_CHANGE_PASSWORD",
+				})
+				return
+			}
+			if s.opts.RequireMFA && !p.TOTPEnabled {
+				writeJSON(w, http.StatusPreconditionRequired, map[string]string{
+					"error": "MFA (TOTP) enrollment required by security policy",
+					"code":  "MFA_REQUIRED",
+				})
+				return
+			}
 		}
-		next(w, r)
+		ctx := context.WithValue(r.Context(), principalCtxKey{}, p)
+		next(w, r.WithContext(ctx))
 	}
 }
 
-func (s *Server) requireOps(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.opts.OpsToken == "" {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Ops console token not configured"})
-			return
-		}
-		tok := r.Header.Get("X-Ops-Token")
-		if !equalSecret(tok, s.opts.OpsToken) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid Ops token"})
+func (s *Server) requirePerm(perm string, next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(true, func(w http.ResponseWriter, r *http.Request) {
+		p := principalFrom(r)
+		if !p.HasPerm(perm) {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error":    "missing required permission: " + perm,
+				"required": perm,
+			})
 			return
 		}
 		next(w, r)
-	}
+	})
 }
 
-func operatorOf(r *http.Request) string {
-	op := strings.TrimSpace(r.Header.Get("X-Operator"))
-	if len(op) > 64 {
-		op = op[:64]
+func (s *Server) authenticate(r *http.Request) (*Principal, int, string, string) {
+	now := s.now()
+	// 1. Machine-to-Machine Scoped API Key via Authorization: Bearer gak_...
+	if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(authz, "Bearer ") {
+		rawKey := strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))
+		if rawKey == "" {
+			return nil, http.StatusUnauthorized, "INVALID_API_KEY", "empty bearer token"
+		}
+		key, err := s.opts.Store.GetAPIKeyByHash(r.Context(), HashSHA256Hex(rawKey))
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil, http.StatusUnauthorized, "INVALID_API_KEY", "invalid API key"
+			}
+			return nil, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "authentication store unavailable"
+		}
+		if key.Revoked {
+			return nil, http.StatusUnauthorized, "API_KEY_REVOKED", "API key has been revoked"
+		}
+		if key.ExpiresAt != nil && now.After(*key.ExpiresAt) {
+			return nil, http.StatusUnauthorized, "API_KEY_EXPIRED", "API key has expired"
+		}
+		permSet := make(map[string]struct{}, len(key.Scopes))
+		permList := make([]string, 0, len(key.Scopes))
+		for _, sc := range key.Scopes {
+			if ValidPermission(sc) {
+				permSet[sc] = struct{}{}
+				permList = append(permList, sc)
+			}
+		}
+		_ = s.opts.Store.TouchAPIKey(r.Context(), key.ID, now)
+		return &Principal{
+			OperatorType:   "service",
+			ID:             key.ID,
+			Username:       "svc:" + key.Name,
+			DisplayName:    key.Name,
+			Roles:          []string{"api_key"},
+			Permissions:    permSet,
+			PermissionList: permList,
+			AllowedServers: key.AllowedServers,
+		}, 0, "", ""
 	}
-	return op
+
+	// 2. Human stateful session via signed HttpOnly cookie + CSRF validation on mutating requests.
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil || cookie == nil || strings.TrimSpace(cookie.Value) == "" {
+		return nil, http.StatusUnauthorized, "UNAUTHENTICATED", "login required"
+	}
+	sid, ok := VerifySessionID(s.opts.SessionSecret, cookie.Value)
+	if !ok {
+		return nil, http.StatusUnauthorized, "INVALID_SESSION", "invalid session signature"
+	}
+	sess, err := s.opts.Sessions.GetSession(r.Context(), sid)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, http.StatusUnauthorized, "SESSION_EXPIRED", "session expired or revoked"
+		}
+		return nil, http.StatusServiceUnavailable, "SESSION_STORE_UNAVAILABLE", "session store unavailable"
+	}
+	if now.After(sess.ExpiresAt) {
+		_ = s.opts.Sessions.DeleteSession(r.Context(), sess.ID, sess.UserID)
+		return nil, http.StatusUnauthorized, "SESSION_EXPIRED", "session expired"
+	}
+	// CSRF protection for all mutating browser requests.
+	if isMutatingMethod(r.Method) {
+		if !EqualConstantTime(r.Header.Get(csrfHeaderName), sess.CSRFToken) {
+			return nil, http.StatusForbidden, "CSRF_MISMATCH", "missing or invalid X-CSRF-Token"
+		}
+	}
+	user, err := s.opts.Store.GetUserByID(r.Context(), sess.UserID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			_ = s.opts.Sessions.DeleteSession(r.Context(), sess.ID, sess.UserID)
+			return nil, http.StatusUnauthorized, "SESSION_INVALID", "admin account no longer exists"
+		}
+		return nil, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "admin store unavailable"
+	}
+	if !user.Enabled || user.PermVersion != sess.PermVersion {
+		_ = s.opts.Sessions.DeleteSession(r.Context(), sess.ID, sess.UserID)
+		return nil, http.StatusUnauthorized, "SESSION_REVOKED", "session invalidated; please sign in again"
+	}
+	roleMap, err := s.loadRoleMap(r.Context())
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", "failed to load RBAC roles"
+	}
+	permSet, permList := ResolvePermissions(user.Roles, roleMap)
+	sess.LastActiveAt = now
+	_ = s.opts.Sessions.TouchSession(r.Context(), sess, s.opts.SessionIdleTTL)
+
+	return &Principal{
+		OperatorType:       "human",
+		ID:                 user.ID,
+		Username:           user.Username,
+		DisplayName:        user.DisplayName,
+		Roles:              user.Roles,
+		Permissions:        permSet,
+		PermissionList:     permList,
+		AllowedServers:     user.AllowedServers,
+		MustChangePassword: user.MustChangePassword,
+		TOTPEnabled:        user.TOTPEnabled,
+		RequireMFA:         s.opts.RequireMFA,
+		SessionID:          sess.ID,
+		CSRFToken:          sess.CSRFToken,
+	}, 0, "", ""
+}
+
+func (s *Server) loadRoleMap(ctx context.Context) (map[string]AdminRole, error) {
+	roles, err := s.opts.Store.ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]AdminRole, len(roles))
+	for _, r := range roles {
+		m[r.Name] = r
+	}
+	return m, nil
+}
+
+func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, user *AdminUser) (*AdminSession, error) {
+	now := s.now()
+	sid, err := RandomHex(24)
+	if err != nil {
+		return nil, err
+	}
+	csrf, err := RandomHex(24)
+	if err != nil {
+		return nil, err
+	}
+	sess := &AdminSession{
+		ID:           sid,
+		UserID:       user.ID,
+		Username:     user.Username,
+		CSRFToken:    csrf,
+		PermVersion:  user.PermVersion,
+		RemoteIP:     clientIP(r),
+		UserAgent:    truncateString(r.UserAgent(), 160),
+		CreatedAt:    now,
+		LastActiveAt: now,
+		ExpiresAt:    now.Add(s.opts.SessionMaxTTL),
+	}
+	if err := s.opts.Sessions.CreateSession(r.Context(), sess, s.opts.SessionIdleTTL); err != nil {
+		return nil, err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    SignSessionID(s.opts.SessionSecret, sess.ID),
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.opts.SecureCookie || r.TLS != nil,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(s.opts.SessionMaxTTL.Seconds()),
+	})
+	return sess, nil
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.opts.SecureCookie || r.TLS != nil,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+	})
 }
 
 func (s *Server) callGame(ctx context.Context, operator, action, reqID string, body any) (json.RawMessage, error) {
@@ -251,511 +517,34 @@ func (s *Server) callGame(ctx context.Context, operator, action, reqID string, b
 	return json.RawMessage(rep.Payload), nil
 }
 
-// --- GM Handlers ---
-
-func (s *Server) handleGMLookupAccount(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Auth == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth backend unavailable"})
-		return
+func isMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
 	}
-	username := strings.TrimSpace(r.URL.Query().Get("username"))
-	if username == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username required"})
-		return
-	}
-	acc, err := s.opts.Auth.AdminGetAccountByUsername(r.Context(), username)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, acc)
 }
 
-func (s *Server) handleGMGetAccount(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Auth == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth backend unavailable"})
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid accountId"})
-		return
-	}
-	acc, err := s.opts.Auth.AdminGetAccountByID(r.Context(), identity.AccountID(id))
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, acc)
-}
-
-func (s *Server) handleGMLockAccount(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Auth == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth backend unavailable"})
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid accountId"})
-		return
-	}
-	var req struct {
-		Reason          string `json:"reason"`
-		DurationSeconds int64  `json:"durationSeconds"`
-	}
-	_ = decodeJSONBody(r, &req)
-	err = s.opts.Auth.AdminBanAccount(r.Context(), identity.AccountID(id), req.Reason, req.DurationSeconds)
-	if err == nil && s.opts.Cluster != nil {
-		_, _ = s.callGame(r.Context(), operatorOf(r), "kick_account", "", map[string]any{"accountId": id, "reason": "account_locked"})
-	}
-	s.recordAudit("gm", operatorOf(r), "lock_account", strconv.FormatInt(id, 10), req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"accountId": id, "locked": true, "durationSeconds": req.DurationSeconds})
-}
-
-func (s *Server) handleGMUnlockAccount(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Auth == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth backend unavailable"})
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid accountId"})
-		return
-	}
-	err = s.opts.Auth.AdminUnbanAccount(r.Context(), identity.AccountID(id))
-	s.recordAudit("gm", operatorOf(r), "unlock_account", strconv.FormatInt(id, 10), "", err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"accountId": id, "locked": false})
-}
-
-func (s *Server) handleGMKickAccount(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid accountId"})
-		return
-	}
-	var req struct {
-		Reason string `json:"reason"`
-	}
-	_ = decodeJSONBody(r, &req)
-	if s.opts.Auth != nil {
-		_ = s.opts.Auth.AdminRevokeAccount(r.Context(), identity.AccountID(id))
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "kick_account", "", map[string]any{"accountId": id, "reason": req.Reason})
-	s.recordAudit("gm", operatorOf(r), "kick_account", strconv.FormatInt(id, 10), req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMListCharacters(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid accountId"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "list_characters", "", map[string]any{
-		"accountId": id,
-		"serverId":  strings.TrimSpace(r.URL.Query().Get("serverId")),
-	})
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMGetCharacter(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "get_character", "", map[string]any{"characterId": id})
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMDeleteCharacter(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	var req struct {
-		Reason string `json:"reason"`
-	}
-	_ = decodeJSONBody(r, &req)
-	res, err := s.callGame(r.Context(), operatorOf(r), "delete_character", "", map[string]any{"characterId": id, "reason": req.Reason})
-	s.recordAudit("gm", operatorOf(r), "delete_character", strconv.FormatInt(id, 10), req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMGrantItem(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	var req struct {
-		TemplateID uint64 `json:"templateId"`
-		Count      int32  `json:"count"`
-		Reason     string `json:"reason"`
-		ViaMail    bool   `json:"viaMail"`
-		RequestID  string `json:"requestId"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "grant_item", req.RequestID, map[string]any{
-		"characterId": id,
-		"templateId":  req.TemplateID,
-		"count":       req.Count,
-		"reason":      req.Reason,
-		"viaMail":     req.ViaMail,
-	})
-	s.recordAudit("gm", operatorOf(r), "grant_item", strconv.FormatInt(id, 10),
-		"tpl="+strconv.FormatUint(req.TemplateID, 10)+" x"+strconv.Itoa(int(req.Count))+" "+req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMRevokeItem(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	var req struct {
-		ItemUID    string `json:"itemUid"`
-		TemplateID uint64 `json:"templateId"`
-		Count      int32  `json:"count"`
-		Reason     string `json:"reason"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "revoke_item", "", map[string]any{
-		"characterId": id,
-		"itemUid":     req.ItemUID,
-		"templateId":  req.TemplateID,
-		"count":       req.Count,
-		"reason":      req.Reason,
-	})
-	s.recordAudit("gm", operatorOf(r), "revoke_item", strconv.FormatInt(id, 10),
-		"uid="+req.ItemUID+" tpl="+strconv.FormatUint(req.TemplateID, 10)+" x"+strconv.Itoa(int(req.Count)), err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMAdjustGold(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	var req struct {
-		Delta     int64  `json:"delta"`
-		Reason    string `json:"reason"`
-		RequestID string `json:"requestId"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "adjust_gold", req.RequestID, map[string]any{
-		"characterId": id,
-		"delta":       req.Delta,
-		"reason":      req.Reason,
-	})
-	s.recordAudit("gm", operatorOf(r), "adjust_gold", strconv.FormatInt(id, 10),
-		"delta="+strconv.FormatInt(req.Delta, 10)+" "+req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMListMails(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "list_mails", "", map[string]any{
-		"characterId": uint64(id),
-		"serverId":    strings.TrimSpace(r.URL.Query().Get("serverId")),
-	})
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMDeleteMail(w http.ResponseWriter, r *http.Request) {
-	id, err := parsePositiveID(r.PathValue("id"))
-	mailID, err2 := parsePositiveID(r.PathValue("mailId"))
-	if err != nil || err2 != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid characterId or mailId"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "delete_mail", "", map[string]any{
-		"characterId": uint64(id),
-		"mailId":      uint64(mailID),
-	})
-	s.recordAudit("gm", operatorOf(r), "delete_mail", strconv.FormatInt(id, 10), "mailId="+strconv.FormatInt(mailID, 10), err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMSendMail(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ToCharacterID uint64 `json:"toCharacterId"`
-		Title         string `json:"title"`
-		Content       string `json:"content"`
-		Gold          int64  `json:"gold"`
-		Items         []struct {
-			TemplateID uint64 `json:"templateId"`
-			Count      int32  `json:"count"`
-		} `json:"items"`
-		TTLDays   int    `json:"ttlDays"`
-		RequestID string `json:"requestId"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "send_mail", req.RequestID, req)
-	s.recordAudit("gm", operatorOf(r), "send_mail", strconv.FormatUint(req.ToCharacterID, 10), req.Title, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleGMSendGlobalMail(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ServerID string `json:"serverId"`
-		Title    string `json:"title"`
-		Content  string `json:"content"`
-		Gold     int64  `json:"gold"`
-		Items    []struct {
-			TemplateID uint64 `json:"templateId"`
-			Count      int32  `json:"count"`
-		} `json:"items"`
-		TTLDays   int    `json:"ttlDays"`
-		RequestID string `json:"requestId"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "send_global_mail", req.RequestID, req)
-	s.recordAudit("gm", operatorOf(r), "send_global_mail", req.ServerID, req.Title, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-// --- Ops Handlers ---
-
-func (s *Server) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{
-		"time": time.Now().UTC(),
-	}
-	if s.opts.Auth != nil {
-		if servers, err := s.opts.Auth.ListServers(r.Context()); err == nil {
-			out["servers"] = servers
+func clientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if first, _, ok := strings.Cut(xff, ","); ok {
+			return strings.TrimSpace(first)
 		}
+		return xff
 	}
-	if s.opts.Cluster != nil {
-		if nodes, err := s.opts.Cluster.ClusterNodes(r.Context()); err == nil {
-			out["nodes"] = nodes
-		}
-		if gates, err := s.opts.Cluster.GateEndpoints(r.Context()); err == nil {
-			out["gateEndpoints"] = gates
-		}
-		if onlineRaw, err := s.callGame(r.Context(), operatorOf(r), "online_summary", "", map[string]any{}); err == nil {
-			out["online"] = onlineRaw
-		}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
 	}
-	writeJSON(w, http.StatusOK, out)
+	return strings.TrimSpace(r.RemoteAddr)
 }
 
-func (s *Server) handleOpsServerState(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Auth == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "auth backend unavailable"})
-		return
+func truncateString(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
 	}
-	serverID := strings.TrimSpace(r.PathValue("id"))
-	var req struct {
-		Status string `json:"status"`
-		Notice string `json:"notice"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	err := s.opts.Auth.AdminSetServerState(r.Context(), serverID, req.Status, req.Notice)
-	s.recordAudit("ops", operatorOf(r), "set_server_state", serverID, req.Status+" "+req.Notice, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"serverId": serverID, "status": req.Status, "notice": req.Notice})
-}
-
-func (s *Server) handleOpsBroadcast(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Text   string `json:"text"`
-		Sender string `json:"sender"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil || strings.TrimSpace(req.Text) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text required"})
-		return
-	}
-	res, err := s.callGame(r.Context(), operatorOf(r), "broadcast_notice", "", req)
-	s.recordAudit("ops", operatorOf(r), "broadcast_notice", "all", req.Text, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleOpsKickAll(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Reason string `json:"reason"`
-	}
-	_ = decodeJSONBody(r, &req)
-	res, err := s.callGame(r.Context(), operatorOf(r), "kick_all", "", req)
-	s.recordAudit("ops", operatorOf(r), "kick_all", "all", req.Reason, err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeRawJSON(w, http.StatusOK, res)
-}
-
-func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) {
-	if s.opts.Cluster == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "cluster backend unavailable"})
-		return
-	}
-	var req struct {
-		Target     string `json:"target"` // "gate" | "world" | "all"
-		AllowGuest *bool  `json:"allowGuest"`
-		CellCap    *int32 `json:"cellCap"`
-		SafeCap    *int32 `json:"safeCap"`
-	}
-	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	if req.Target == "" {
-		req.Target = "all"
-	}
-	msg := &pbi.OpsRuntimeConfig{Target: req.Target}
-	if req.AllowGuest != nil {
-		msg.HasAllowGuest = true
-		msg.AllowGuest = *req.AllowGuest
-	}
-	if req.CellCap != nil {
-		msg.HasCellCap = true
-		msg.CellCap = *req.CellCap
-	}
-	if req.SafeCap != nil {
-		msg.HasSafeCap = true
-		msg.SafeCap = *req.SafeCap
-	}
-	err := s.opts.Cluster.PublishOpsConfig(msg)
-	detail, _ := json.Marshal(req)
-	s.recordAudit("ops", operatorOf(r), "runtime_config", req.Target, string(detail), err)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"applied": true, "target": req.Target})
-}
-
-func (s *Server) handleOpsMetrics(w http.ResponseWriter, r *http.Request) {
-	results := make(map[string]any, len(s.opts.MetricsTargets))
-	for _, target := range s.opts.MetricsTargets {
-		u := strings.TrimSpace(target)
-		if u == "" {
-			continue
-		}
-		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-			u = "http://" + u
-		}
-		if !strings.HasSuffix(u, "/metrics") {
-			u = strings.TrimRight(u, "/") + "/metrics"
-		}
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
-		if err != nil {
-			results[target] = map[string]string{"error": err.Error()}
-			continue
-		}
-		resp, err := s.httpCl.Do(req)
-		if err != nil {
-			results[target] = map[string]string{"error": err.Error()}
-			continue
-		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32768))
-		resp.Body.Close()
-		var lines []string
-		for _, line := range strings.Split(string(raw), "\n") {
-			if strings.HasPrefix(line, "grain_") {
-				lines = append(lines, line)
-			}
-		}
-		results[target] = lines
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"targets": results})
-}
-
-func (s *Server) handleAudit(role string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		limit := 50
-		if q := r.URL.Query().Get("limit"); q != "" {
-			if n, err := strconv.Atoi(q); err == nil && n > 0 {
-				limit = n
-			}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"entries": s.events.ReadRecentAudit(role, limit)})
-	}
+	return s[:maxLen]
 }
 
 func parsePositiveID(raw string) (int64, error) {
@@ -770,7 +559,7 @@ func decodeJSONBody(r *http.Request, dst any) error {
 	if r.Body == nil {
 		return nil
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 16384))
+	dec := json.NewDecoder(io.LimitReader(r.Body, 32768))
 	return dec.Decode(dst)
 }
 

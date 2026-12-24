@@ -44,20 +44,35 @@ type Options struct {
 	Mirror     *slog.Logger // Optional mirror for Audit entries into runtime operational logs.
 }
 
-// AuditEvent records a GM or Ops administrative operation.
+// AuditEvent records a real-name administrative operation with optional Maker-Checker approval linkage.
 type AuditEvent struct {
-	ID        int64     `json:"id"`
-	Time      time.Time `json:"time"`
-	Category  Category  `json:"category"`
-	Role      string    `json:"role"` // "gm" | "ops"
-	Operator  string    `json:"operator"`
-	Action    string    `json:"action"`
-	Target    string    `json:"target"`
-	Detail    string    `json:"detail,omitempty"`
-	OK        bool      `json:"ok"`
-	Error     string    `json:"error,omitempty"`
-	RemoteIP  string    `json:"remoteIp,omitempty"`
-	RequestID string    `json:"requestId,omitempty"`
+	ID           int64     `json:"id"`
+	Time         time.Time `json:"time"`
+	Category     Category  `json:"category"`
+	OperatorType string    `json:"operatorType,omitempty"` // "human" | "service" | "cli"
+	OperatorID   string    `json:"operatorId,omitempty"`
+	Operator     string    `json:"operator"`
+	Roles        []string  `json:"roles,omitempty"`
+	Role         string    `json:"role,omitempty"` // domain label ("gm" | "ops" | "admin" | "auth")
+	Action       string    `json:"action"`
+	Target       string    `json:"target"`
+	Detail       string    `json:"detail,omitempty"`
+	Reason       string    `json:"reason,omitempty"`
+	ApprovalID   string    `json:"approvalId,omitempty"`
+	Approver     string    `json:"approver,omitempty"`
+	OK           bool      `json:"ok"`
+	Error        string    `json:"error,omitempty"`
+	RemoteIP     string    `json:"remoteIp,omitempty"`
+	RequestID    string    `json:"requestId,omitempty"`
+}
+
+// AuditFilter controls filtering when querying recent audit entries from audit.log.
+type AuditFilter struct {
+	Role     string
+	Operator string
+	Action   string
+	Target   string
+	Limit    int
 }
 
 // ItemEvent records an inventory/equipment item addition or removal with reconciliation balances.
@@ -265,6 +280,12 @@ const maxAuditTailBytes = 256 << 10 // read at most the last 256 KiB of audit.lo
 // ReadRecentAudit reads the most recent audit events (newest first) directly from audit.log.
 // This avoids keeping an in-memory audit slice or mutex while keeping console views working across restarts.
 func (l *Logger) ReadRecentAudit(role string, limit int) []AuditEvent {
+	return l.ReadAuditFiltered(AuditFilter{Role: role, Limit: limit})
+}
+
+// ReadAuditFiltered reads recent audit events (newest first) matching optional role/operator/action/target filters.
+func (l *Logger) ReadAuditFiltered(filter AuditFilter) []AuditEvent {
+	limit := filter.Limit
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -309,7 +330,16 @@ func (l *Logger) ReadRecentAudit(role string, limit int) []AuditEvent {
 		if json.Unmarshal(line, &ev) != nil {
 			continue
 		}
-		if role != "" && ev.Role != role {
+		if filter.Role != "" && ev.Role != filter.Role {
+			continue
+		}
+		if filter.Operator != "" && ev.Operator != filter.Operator {
+			continue
+		}
+		if filter.Action != "" && ev.Action != filter.Action {
+			continue
+		}
+		if filter.Target != "" && ev.Target != filter.Target {
 			continue
 		}
 		out = append(out, ev)
