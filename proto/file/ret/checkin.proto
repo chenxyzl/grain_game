@@ -2,19 +2,34 @@ syntax = "proto3";
 package ret;
 option go_package = "grain_game/proto/gen/ret";
 
+import "ret/options.proto";
+
 message CheckIn {
-    message Request {}
-    message Reply {
-        uint64 days = 1;
-        bool rank_pending = 2;
-    }
+  message Request {}
+  message Reply {
+    uint64 days = 1;
+    bool rank_pending = 2;
+  }
 }
+
 message GetRank {
-    message Request {}
-    message Entry {
-        uint64 uid = 1;
-        uint64 days = 2;
-        int32 position = 3;
-    }
-    message Reply { repeated Entry entries = 1; }
+  message Request {}
+  message Entry {
+    uint64 uid = 1;
+    uint64 days = 2;
+    int32 position = 3;
+  }
+  message Reply {
+    repeated Entry entries = 1;
+  }
+}
+
+service CheckInService {
+  option (ret.service) = { id_min: 10300, id_max: 10399 };
+  rpc CheckIn(CheckIn.Request) returns (CheckIn.Reply) {
+    option (ret.rpc) = { id: 10300, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc GetRank(GetRank.Request) returns (GetRank.Reply) {
+    option (ret.rpc) = { id: 10301, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
 }

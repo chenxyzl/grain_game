@@ -23,7 +23,8 @@ func Run(f func(logger *slog.Logger)) {
 // RunWithSetup 启动标准服务命令行框架，并允许调用方通过 setup 回调注册额外 Cobra 参数或子命令（如 Admin Break-Glass CLI）。
 func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 	//log
-	logger := grain.NewLogger(fmt.Sprintf("./%v_%v.%v.log", utils.GetExecName(), time.Now().Format("20060102150405"), os.Getpid()), slog.LevelInfo)
+	logger, logCloser := grain.NewLogger(fmt.Sprintf("./%v_%v.%v.log", utils.GetExecName(), time.Now().Format("20060102150405"), os.Getpid()), slog.LevelInfo)
+	defer func() { _ = logCloser.Close() }()
 	slog.SetDefault(logger)
 	//command
 	rootCmd := &cobra.Command{

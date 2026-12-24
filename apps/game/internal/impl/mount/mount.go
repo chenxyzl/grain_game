@@ -3,6 +3,7 @@ package mount
 import (
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/giface"
 )
 
 var _ iface.IMount = (*Mount)(nil)
@@ -12,12 +13,21 @@ var _ iface.IMount = (*Mount)(nil)
 type Mount struct {
 	iface.BasePlayerModule[model.CharMounts]
 	MountDefs map[uint32]iface.MountDef
+	wallet    iface.IWallet
+	ach       iface.IAchievement
+	attr      iface.IAttr
 }
 
 func (m *Mount) OnInit() {
 	if m.MountDefs == nil {
 		m.MountDefs = iface.DefaultMountDefs()
 	}
+}
+
+func (m *Mount) OnStarted() {
+	m.wallet, _ = giface.Get[iface.IWallet](m.GetEntity())
+	m.ach, _ = giface.Get[iface.IAchievement](m.GetEntity())
+	m.attr, _ = giface.Get[iface.IAttr](m.GetEntity())
 }
 
 func (m *Mount) OnLoad(isNew bool) {

@@ -1,0 +1,33 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message EnqueueMatch {
+  message Request { string mode = 1; string map_id = 2; }
+  message Reply { string match_id = 1; string scene_id = 2; bool matched = 3; }
+}
+
+message CancelMatch {
+  message Request {}
+  message Reply {}
+}
+
+message SettleMatch {
+  message Request { string match_id = 1; int64 winner_id = 2; }
+  message Reply { string status = 1; }
+}
+
+service MatchService {
+  option (ret.service) = { id_min: 11300, id_max: 11399 };
+  rpc EnqueueMatch(EnqueueMatch.Request) returns (EnqueueMatch.Reply) {
+    option (ret.rpc) = { id: 11300, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc CancelMatch(CancelMatch.Request) returns (CancelMatch.Reply) {
+    option (ret.rpc) = { id: 11301, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc SettleMatch(SettleMatch.Request) returns (SettleMatch.Reply) {
+    option (ret.rpc) = { id: 11302, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/runner"
 	social "grain_game/apps/social/internal"
 	pbi "grain_game/proto/gen/inner"
@@ -22,9 +23,10 @@ type socialActor struct {
 	grain.BaseActor
 	store social.SocialStore
 	svc   *social.SocialService
+	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
-func (a *socialActor) Started() {
+func (a *socialActor) Started() error {
 	svc := social.NewSocialService(func(_ string, recipient identity.CharacterID, msg social.ChatMessage) {
 		sys := a.System()
 		if sys == nil {
@@ -54,6 +56,8 @@ func (a *socialActor) Started() {
 		}
 	}
 	a.svc = svc
+	a.rpc = social.NewRPCDispatcher(svc)
+	return nil
 }
 func (a *socialActor) PreStop() {
 	if a.svc != nil {
@@ -64,7 +68,7 @@ func (a *socialActor) PreStop() {
 }
 func (a *socialActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
-		ctx.Reply(social.HandleServiceRPC(a.svc, env))
+		ctx.Reply(social.DispatchServiceRPC(a.svc, a.rpc, env))
 	}
 }
 

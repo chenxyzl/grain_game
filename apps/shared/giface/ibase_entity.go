@@ -39,8 +39,6 @@ func NewBaseEntity[E IEntity, M IModule[E]](owner E) *BaseEntity[E, M] {
 
 /*---------------------------------------actor life---------------------------------------*/
 
-func (e *BaseEntity[E, M]) Started() {}
-func (e *BaseEntity[E, M]) PreStop() {}
 func (e *BaseEntity[E, M]) Receive(ctx grain.Context) {
 	e.Dispatch(ctx)
 }

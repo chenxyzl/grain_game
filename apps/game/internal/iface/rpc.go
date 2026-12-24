@@ -1,0 +1,15 @@
+package iface
+
+import (
+	"context"
+
+	pbi "grain_game/proto/gen/inner"
+)
+
+// ClientCall carries per-request server context and cross-service attribute sync hooks
+// for external client RPC handlers registered on a PlayerActor's ClientDispatcher.
+type ClientCall struct {
+	ServerID     string
+	RefreshStats func() *pbi.AttrSnapshot
+	SyncAttr     func(ctx context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)
+}

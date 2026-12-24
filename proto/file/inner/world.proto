@@ -1,0 +1,220 @@
+syntax = "proto3";
+package inner;
+option go_package = "grain_game/proto/gen/inner;pbi";
+
+import "ret/combat.proto";
+import "ret/move.proto";
+
+// World service internal actor messages: AvatarActor, RegionActor, NPCActor, and CombatActor.
+
+message SceneMove {
+  uint64 uid = 1;
+  ret.Move.Request input = 2;
+  uint64 revision = 3;
+  uint32 speed_cm = 4;
+  bool npc = 5;
+  int64 conn_gen = 6;
+  bool has_spawn = 7;
+  sint32 spawn_x = 8;
+  sint32 spawn_y = 9;
+  uint32 weapon_model = 10;
+  uint32 faction = 11;
+  int32 hp = 12;
+  int32 max_hp = 13;
+  uint32 mount_id = 14;
+  bool teleport = 15;
+}
+
+message SceneLeave {
+  uint64 uid = 1;
+  bool npc = 2;
+  int64 conn_gen = 3;
+}
+
+message SceneLeaveReply {
+  bool ok = 1;
+}
+
+message SpatialBody {
+  uint64 uid = 1;
+  bool npc = 2;
+  sint32 x = 3;
+  sint32 y = 4;
+  uint64 epoch = 5;
+  uint64 revision = 6;
+  uint32 speed = 7;
+  double credit = 8;
+  int64 updated = 9;
+  uint32 weapon_model = 10;
+  uint32 faction = 11;
+  int32 hp = 12;
+  int32 max_hp = 13;
+  uint32 mount_id = 14;
+}
+
+message SpatialZone {
+  sint32 x = 1;
+  sint32 y = 2;
+  bool disk = 3;
+}
+
+message RegionOp {
+  string token = 1;
+  enum Phase { LOCK = 0; APPLY = 1; RELEASE = 2; SOLVE = 3; SYNC = 4; FRAME = 5; }
+  Phase phase = 2;
+  SpatialBody body = 3;
+  bool remove = 4;
+  repeated SpatialZone closed = 5;
+  sint32 rx = 6;
+  sint32 ry = 7;
+  SceneMove input = 8;
+  reserved 9;
+  repeated RegionCursor peers = 10;
+  uint64 frame = 11;
+}
+
+message RegionView {
+  bool ok = 1;
+  uint64 node = 2;
+  repeated SpatialBody bodies = 3;
+  repeated SpatialZone closed = 4;
+  ret.Move.Reply result = 5;
+  RegionDelta delta = 6;
+  uint64 frame = 7;
+}
+
+message RegionCursor {
+  sint32 x = 1;
+  sint32 y = 2;
+  string generation = 3;
+  uint64 version = 4;
+}
+
+message RegionDelta {
+  RegionCursor cursor = 1;
+  bool full = 2;
+  repeated SpatialBody changed = 3;
+  repeated SpatialBody removed = 4;
+}
+
+message FrameTick {}
+
+message AreaQuery {
+  uint64 uid = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+}
+
+message Patrol {
+  uint64 uid = 1;
+  bool tick = 2;
+}
+
+message NPCSync {
+  uint64 uid = 1;
+  int32 hp = 2;
+  int32 max_hp = 3;
+  bool dead = 4;
+}
+
+message AreaFlush {}
+
+message RegionBatch {
+  sint32 x = 1;
+  sint32 y = 2;
+  int64 started = 3;
+  uint64 base_version = 4;
+  RegionDelta delta = 5;
+}
+
+message LeaseWake {}
+
+// CombatActor messages (lock-free authoritative combat actor in World).
+message CombatUpsertUnit {
+  uint64 uid = 1;
+  bool npc = 2;
+  sint32 x = 3;
+  sint32 y = 4;
+  int32 max_hp = 5;
+  int32 attack = 6;
+  int32 defense = 7;
+  uint32 faction = 8;
+  bool non_combat = 9;
+  bool update_pos_only = 10;
+  bool update_stats_only = 11;
+}
+
+message CombatLearnSkill {
+  uint64 uid = 1;
+  uint32 skill_id = 2;
+}
+
+message CombatSelectTarget {
+  uint64 uid = 1;
+  uint64 target_id = 2;
+  bool npc = 3;
+}
+
+message CombatOpReply {
+  bool ok = 1;
+  string msg = 2;
+}
+
+message CombatCastSkill {
+  uint64 uid = 1;
+  uint32 skill_id = 2;
+  string cast_id = 3;
+}
+
+message CombatCastReply {
+  bool ok = 1;
+  string msg = 2;
+  ret.CastSkill.Reply result = 3;
+}
+
+message CombatRespawn {
+  uint64 uid = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+}
+
+message CombatRespawnReply {
+  bool ok = 1;
+  string msg = 2;
+  int32 hp = 3;
+  int32 max_hp = 4;
+}
+
+message CombatUnitStatusReq {
+  uint64 uid = 1;
+  bool npc = 2;
+}
+
+message CombatUnitStatusReply {
+  bool ok = 1;
+  int32 hp = 2;
+  int32 max_hp = 3;
+  bool dead = 4;
+}
+
+// Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.
+message CombatNPCRespawnTick {
+  uint64 npc_id = 1;
+}
+
+// InstanceSwitchReq routes scene instance create/switch requests to World's lock-free CombatActor.
+message InstanceSwitchReq {
+  uint64 uid = 1;
+  string world_id = 2;
+  string map_id = 3;
+  string from_scene_id = 4;
+  string to_scene_id = 5;
+}
+
+message InstanceSwitchReply {
+  bool ok = 1;
+  string msg = 2;
+  string world_id = 3;
+  string map_id = 4;
+  string scene_id = 5;
+}

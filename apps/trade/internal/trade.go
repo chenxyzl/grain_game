@@ -32,7 +32,7 @@ const (
 )
 
 type Item struct {
-	UID        string
+	UID        identity.ItemUID
 	TemplateID uint64
 }
 
@@ -119,7 +119,7 @@ func (t *TradeService) Flush(ctx context.Context) error {
 
 func tradeItemToDoc(it Item) *model.TradeItemDoc {
 	d := new(model.TradeItemDoc)
-	d.SetUid(it.UID)
+	d.SetUid(int64(it.UID))
 	d.SetTemplateId(it.TemplateID)
 	return d
 }
@@ -128,7 +128,7 @@ func listingSnapshot(doc *model.ListingDoc) *Listing {
 	return &Listing{
 		ListingID: doc.GetId(),
 		Seller:    identity.CharacterID(doc.GetSeller()),
-		Item:      Item{UID: doc.GetItemUid(), TemplateID: doc.GetItemTemplateId()},
+		Item:      Item{UID: identity.ItemUID(doc.GetItemUid()), TemplateID: doc.GetItemTemplateId()},
 		PriceGold: doc.GetPriceGold(),
 		Status:    ListingStatus(doc.GetStatus()),
 		Buyer:     identity.CharacterID(doc.GetBuyer()),
@@ -136,10 +136,10 @@ func listingSnapshot(doc *model.ListingDoc) *Listing {
 	}
 }
 
-func ensureAccountItems(doc *model.AccountLedgerDoc) *gsmodel.DMap[string, *model.TradeItemDoc] {
+func ensureAccountItems(doc *model.AccountLedgerDoc) *gsmodel.DMap[int64, *model.TradeItemDoc] {
 	dm := doc.GetItems()
 	if dm == nil {
-		dm = gsmodel.NewDMap[string, *model.TradeItemDoc]()
+		dm = gsmodel.NewDMap[int64, *model.TradeItemDoc]()
 		doc.SetItems(dm)
 	}
 	return dm
@@ -180,16 +180,16 @@ func (t *TradeService) InitAccount(id identity.CharacterID, gold int64, items ..
 		t.accountDocs[id] = doc
 	}
 	doc.SetGold(gold)
-	dm := gsmodel.NewDMap[string, *model.TradeItemDoc]()
+	dm := gsmodel.NewDMap[int64, *model.TradeItemDoc]()
 	for _, it := range items {
-		dm.Set(it.UID, tradeItemToDoc(it))
+		dm.Set(int64(it.UID), tradeItemToDoc(it))
 	}
 	doc.SetItems(dm)
 	t.persistAccount(doc, isNew)
 }
 
 // DirectTrade atomically swaps items and gold between party A and party B (or leaves both unchanged on error).
-func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []string, aGold int64, bItems []string, bGold int64) error {
+func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []identity.ItemUID, aGold int64, bItems []identity.ItemUID, bGold int64) error {
 	if a == b || aGold < 0 || bGold < 0 {
 		return ErrForbidden
 	}
@@ -208,22 +208,22 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []string, a
 		if itemsA == nil {
 			return ErrItemNotOwned
 		}
-		it := itemsA.Get(uid)
+		it := itemsA.Get(int64(uid))
 		if it == nil {
 			return ErrItemNotOwned
 		}
-		aSnapshots = append(aSnapshots, Item{UID: it.GetUid(), TemplateID: it.GetTemplateId()})
+		aSnapshots = append(aSnapshots, Item{UID: identity.ItemUID(it.GetUid()), TemplateID: it.GetTemplateId()})
 	}
 	bSnapshots := make([]Item, 0, len(bItems))
 	for _, uid := range bItems {
 		if itemsB == nil {
 			return ErrItemNotOwned
 		}
-		it := itemsB.Get(uid)
+		it := itemsB.Get(int64(uid))
 		if it == nil {
 			return ErrItemNotOwned
 		}
-		bSnapshots = append(bSnapshots, Item{UID: it.GetUid(), TemplateID: it.GetTemplateId()})
+		bSnapshots = append(bSnapshots, Item{UID: identity.ItemUID(it.GetUid()), TemplateID: it.GetTemplateId()})
 	}
 
 	// Atomic commit directly on gsgen documents
@@ -233,12 +233,12 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []string, a
 		itemsA = ensureAccountItems(docA)
 		itemsB = ensureAccountItems(docB)
 		for _, it := range aSnapshots {
-			itemsA.Remove(it.UID)
-			itemsB.Set(it.UID, tradeItemToDoc(it))
+			itemsA.Remove(int64(it.UID))
+			itemsB.Set(int64(it.UID), tradeItemToDoc(it))
 		}
 		for _, it := range bSnapshots {
-			itemsB.Remove(it.UID)
-			itemsA.Set(it.UID, tradeItemToDoc(it))
+			itemsB.Remove(int64(it.UID))
+			itemsA.Set(int64(it.UID), tradeItemToDoc(it))
 		}
 	}
 	t.persistAccount(docA, false)
@@ -247,8 +247,8 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []string, a
 }
 
 // ListAuction escrows seller's item into an open auction listing.
-func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, priceGold int64) (*Listing, error) {
-	if priceGold <= 0 {
+func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID identity.ItemUID, priceGold int64) (*Listing, error) {
+	if itemUID <= 0 || priceGold <= 0 {
 		return nil, ErrForbidden
 	}
 	docAcc, ok := t.accountDocs[seller]
@@ -259,12 +259,12 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, 
 	if items == nil {
 		return nil, ErrItemNotOwned
 	}
-	itemDoc := items.Get(itemUID)
+	itemDoc := items.Get(int64(itemUID))
 	if itemDoc == nil {
 		return nil, ErrItemNotOwned
 	}
-	item := Item{UID: itemDoc.GetUid(), TemplateID: itemDoc.GetTemplateId()}
-	items.Remove(itemUID) // Escrow item
+	item := Item{UID: identity.ItemUID(itemDoc.GetUid()), TemplateID: itemDoc.GetTemplateId()}
+	items.Remove(int64(itemUID)) // Escrow item
 	t.persistAccount(docAcc, false)
 
 	t.seq++
@@ -272,7 +272,7 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID string, 
 	lDoc := new(model.ListingDoc)
 	lDoc.SetId(id)
 	lDoc.SetSeller(int64(seller))
-	lDoc.SetItemUid(item.UID)
+	lDoc.SetItemUid(int64(item.UID))
 	lDoc.SetItemTemplateId(item.TemplateID)
 	lDoc.SetPriceGold(priceGold)
 	lDoc.SetStatus(string(ListingOpen))
@@ -300,7 +300,7 @@ func (t *TradeService) CancelListing(seller identity.CharacterID, listingID stri
 	}
 	lDoc.SetStatus(string(ListingCanceled))
 	ensureAccountItems(docAcc).Set(lDoc.GetItemUid(), tradeItemToDoc(Item{
-		UID:        lDoc.GetItemUid(),
+		UID:        identity.ItemUID(lDoc.GetItemUid()),
 		TemplateID: lDoc.GetItemTemplateId(),
 	}))
 	t.persistAccount(docAcc, false)
@@ -333,7 +333,7 @@ func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) erro
 	docBuyer.SetGold(docBuyer.GetGold() - price)
 	docSeller.SetGold(docSeller.GetGold() + price)
 	ensureAccountItems(docBuyer).Set(lDoc.GetItemUid(), tradeItemToDoc(Item{
-		UID:        lDoc.GetItemUid(),
+		UID:        identity.ItemUID(lDoc.GetItemUid()),
 		TemplateID: lDoc.GetItemTemplateId(),
 	}))
 	lDoc.SetStatus(string(ListingSold))

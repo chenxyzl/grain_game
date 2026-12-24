@@ -19,7 +19,7 @@ func TestEventLogCategorySeparationJSONLAndAuditTail(t *testing.T) {
 
 	l.Audit(AuditEvent{Role: "gm", Operator: "alice", Action: "adjust_gold", Target: "9001", Detail: "delta=100", OK: true})
 	l.Audit(AuditEvent{Role: "ops", Operator: "bob", Action: "broadcast_notice", Target: "all", Detail: "maint", OK: true})
-	l.Item(ItemEvent{ServerID: "s1", CharID: 9001, TxID: "tx_1", Event: "item_add", ItemUID: "sw_1", TemplateID: 101, Delta: 1, Before: 0, After: 1, Reason: "quest_reward"})
+	l.Item(ItemEvent{ServerID: "s1", CharID: 9001, TxID: "tx_1", Event: "item_add", ItemUID: 1000000000001, TemplateID: 101, Delta: 1, Before: 0, After: 1, Reason: "quest_reward"})
 	l.Currency(CurrencyEvent{ServerID: "s1", CharID: 9001, TxID: "tx_1", Currency: "gold", Delta: 200, Before: 100, After: 300, Reason: "quest_reward"})
 	l.Behavior(BehaviorEvent{ServerID: "s1", CharID: 9001, Event: "quest_complete", Detail: "q_frontier_hunt"})
 

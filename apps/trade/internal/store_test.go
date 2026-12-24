@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"grain_game/apps/shared/identity"
 	"grain_game/apps/trade/internal/mock"
 )
 
@@ -18,10 +19,14 @@ func TestTradePersistenceRestartAndIncrementalDelta(t *testing.T) {
 	if err := svc1.AttachStore(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	svc1.InitAccount(1001, 100, Item{UID: "sword_1", TemplateID: 101}, Item{UID: "ring_1", TemplateID: 401})
+	const (
+		swordUID identity.ItemUID = 2000000000001
+		ringUID  identity.ItemUID = 2000000000002
+	)
+	svc1.InitAccount(1001, 100, Item{UID: swordUID, TemplateID: 101}, Item{UID: ringUID, TemplateID: 401})
 	svc1.InitAccount(2002, 500)
 
-	listing, err := svc1.ListAuction(1001, "sword_1", 250)
+	listing, err := svc1.ListAuction(1001, swordUID, 250)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +39,7 @@ func TestTradePersistenceRestartAndIncrementalDelta(t *testing.T) {
 	}
 
 	// List a second item and leave it open across restart.
-	openListing, err := svc1.ListAuction(1001, "ring_1", 120)
+	openListing, err := svc1.ListAuction(1001, ringUID, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +63,7 @@ func TestTradePersistenceRestartAndIncrementalDelta(t *testing.T) {
 	if err := svc2.CancelListing(1001, openListing.ListingID); err != nil {
 		t.Fatal(err)
 	}
-	nextListing, err := svc2.ListAuction(1001, "ring_1", 150)
+	nextListing, err := svc2.ListAuction(1001, ringUID, 150)
 	if err != nil {
 		t.Fatal(err)
 	}

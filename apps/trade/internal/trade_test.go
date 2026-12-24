@@ -10,10 +10,15 @@ import (
 func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	svc := NewTradeService(nil)
 	const seller identity.CharacterID = 1
+	const (
+		swordUID  identity.ItemUID = 1000000000001
+		shieldUID identity.ItemUID = 1000000000002
+		ringUID   identity.ItemUID = 1000000000003
+	)
 	svc.InitAccount(seller, 100,
-		Item{UID: "sword-1", TemplateID: 101},
-		Item{UID: "shield-1", TemplateID: 102},
-		Item{UID: "ring-1", TemplateID: 103},
+		Item{UID: swordUID, TemplateID: 101},
+		Item{UID: shieldUID, TemplateID: 102},
+		Item{UID: ringUID, TemplateID: 103},
 	)
 	for i := int64(2); i <= 17; i++ {
 		svc.InitAccount(identity.CharacterID(i), 500)
@@ -21,17 +26,17 @@ func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	svc.InitAccount(99, 50) // Low-balance buyer for insufficient-gold rejection check
 	initGold, initItems := svc.TotalEconomy()
 
-	// 1. Direct trade between seller (1) and buyer (2): ring-1 for 150 gold
-	if err := svc.DirectTrade(seller, 2, []string{"ring-1"}, 0, nil, 150); err != nil {
+	// 1. Direct trade between seller (1) and buyer (2): ring for 150 gold
+	if err := svc.DirectTrade(seller, 2, []identity.ItemUID{ringUID}, 0, nil, 150); err != nil {
 		t.Fatal(err)
 	}
 	// Failed direct trade (insufficient funds) leaves everything untouched
-	if err := svc.DirectTrade(seller, 2, []string{"shield-1"}, 0, nil, 99999); !errors.Is(err, ErrInsufficientGold) {
+	if err := svc.DirectTrade(seller, 2, []identity.ItemUID{shieldUID}, 0, nil, 99999); !errors.Is(err, ErrInsufficientGold) {
 		t.Fatalf("expected ErrInsufficientGold, got %v", err)
 	}
 
 	// 2. Auction cancel returns escrowed item cleanly
-	lCancel, err := svc.ListAuction(seller, "shield-1", 300)
+	lCancel, err := svc.ListAuction(seller, shieldUID, 300)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +48,7 @@ func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	}
 
 	// 3. Insufficient-gold or self-buyout leaves listing open and buyer balance untouched
-	lSword, err := svc.ListAuction(seller, "sword-1", 250)
+	lSword, err := svc.ListAuction(seller, swordUID, 250)
 	if err != nil {
 		t.Fatal(err)
 	}

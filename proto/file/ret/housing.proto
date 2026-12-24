@@ -1,0 +1,81 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message StructureView {
+  string id = 1;
+  string kind = 2;
+  uint32 template_id = 3;
+  sint32 min_x = 4;
+  sint32 min_y = 5;
+  sint32 max_x = 6;
+  sint32 max_y = 7;
+  int32 rot_deg = 8;
+}
+
+message ClaimPlot {
+  message Request { string plot_id = 1; }
+  message Reply { string estate_id = 1; uint64 version = 2; }
+}
+
+message VisitEstate {
+  message Request { string estate_id = 1; }
+  message Reply {
+    string estate_id = 1;
+    int64 owner_id = 2;
+    uint64 version = 3;
+    repeated StructureView structures = 4;
+  }
+}
+
+message GrantEstateAccess {
+  message Request { string estate_id = 1; int64 grantee_id = 2; uint32 level = 3; }
+  message Reply {}
+}
+
+message PlaceStructure {
+  message Request { string estate_id = 1; StructureView structure = 2; }
+  message Reply { uint64 version = 1; string structure_id = 2; }
+}
+
+message MoveStructure {
+  message Request { string estate_id = 1; StructureView structure = 2; }
+  message Reply { uint64 version = 1; }
+}
+
+message DemolishStructure {
+  message Request { string estate_id = 1; string structure_id = 2; }
+  message Reply { uint64 version = 1; }
+}
+
+message ApplyBlueprint {
+  message Request { string estate_id = 1; string name = 2; repeated StructureView items = 3; }
+  message Reply { uint64 version = 1; }
+}
+
+service HousingService {
+  option (ret.service) = { id_min: 11100, id_max: 11199 };
+  rpc ClaimPlot(ClaimPlot.Request) returns (ClaimPlot.Reply) {
+    option (ret.rpc) = { id: 11100, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc VisitEstate(VisitEstate.Request) returns (VisitEstate.Reply) {
+    option (ret.rpc) = { id: 11101, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global", retryable: true };
+  }
+  rpc GrantEstateAccess(GrantEstateAccess.Request) returns (GrantEstateAccess.Reply) {
+    option (ret.rpc) = { id: 11102, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc PlaceStructure(PlaceStructure.Request) returns (PlaceStructure.Reply) {
+    option (ret.rpc) = { id: 11103, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc MoveStructure(MoveStructure.Request) returns (MoveStructure.Reply) {
+    option (ret.rpc) = { id: 11104, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc DemolishStructure(DemolishStructure.Request) returns (DemolishStructure.Reply) {
+    option (ret.rpc) = { id: 11105, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc ApplyBlueprint(ApplyBlueprint.Request) returns (ApplyBlueprint.Reply) {
+    option (ret.rpc) = { id: 11106, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+}

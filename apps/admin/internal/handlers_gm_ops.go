@@ -515,11 +515,12 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Target     string `json:"target"` // "gate" | "world" | "all"
-		AllowGuest *bool  `json:"allowGuest"`
-		CellCap    *int32 `json:"cellCap"`
-		SafeCap    *int32 `json:"safeCap"`
-		Reason     string `json:"reason"`
+		Target         string   `json:"target"` // "gate" | "world" | "all"
+		AllowGuest     *bool    `json:"allowGuest"`
+		CellCap        *int32   `json:"cellCap"`
+		SafeCap        *int32   `json:"safeCap"`
+		DisabledRpcIds *[]int32 `json:"disabledRpcIds"`
+		Reason         string   `json:"reason"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
@@ -540,6 +541,10 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 	if req.SafeCap != nil {
 		msg.HasSafeCap = true
 		msg.SafeCap = *req.SafeCap
+	}
+	if req.DisabledRpcIds != nil {
+		msg.HasDisabledRpcIds = true
+		msg.DisabledRpcIds = *req.DisabledRpcIds
 	}
 	err := s.opts.Cluster.PublishOpsConfig(msg)
 	detail, _ := json.Marshal(req)

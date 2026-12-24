@@ -1,0 +1,70 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message LearnSkill {
+  message Request { uint32 skill_id = 1; }
+  message Reply { uint32 skill_id = 1; }
+}
+
+message SelectTarget {
+  message Request { uint64 target_id = 1; bool npc = 2; }
+  message Reply { uint64 target_id = 1; bool npc = 2; }
+}
+
+message CastSkill {
+  message Request {
+    uint32 skill_id = 1;
+    string cast_id = 2;
+  }
+  message Reply {
+    uint64 target_id = 1;
+    bool target_npc = 2;
+    int32 damage = 3;
+    int32 healed = 4;
+    int32 target_hp = 5;
+    bool target_dead = 6;
+    bool buff_applied = 7;
+    int32 target_max_hp = 8;
+    int32 caster_hp = 9;
+    int32 caster_max_hp = 10;
+    int32 counter_damage = 11;
+    bool caster_dead = 12;
+  }
+}
+
+message Respawn {
+  message Request {}
+  message Reply {
+    int32 hp = 1;
+    int32 max_hp = 2;
+    sint32 x = 3;
+    sint32 y = 4;
+  }
+}
+
+message SwitchInstance {
+  message Request { string map_id = 1; string scene_id = 2; }
+  message Reply { string world_id = 1; string map_id = 2; string scene_id = 3; }
+}
+
+service CombatService {
+  option (ret.service) = { id_min: 10700, id_max: 10799 };
+  rpc LearnSkill(LearnSkill.Request) returns (LearnSkill.Reply) {
+    option (ret.rpc) = { id: 10700, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SelectTarget(SelectTarget.Request) returns (SelectTarget.Reply) {
+    option (ret.rpc) = { id: 10701, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc CastSkill(CastSkill.Request) returns (CastSkill.Reply) {
+    option (ret.rpc) = { id: 10702, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc Respawn(Respawn.Request) returns (Respawn.Reply) {
+    option (ret.rpc) = { id: 10703, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SwitchInstance(SwitchInstance.Request) returns (SwitchInstance.Reply) {
+    option (ret.rpc) = { id: 10704, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+}

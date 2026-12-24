@@ -16,24 +16,45 @@ import (
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/giface"
+	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcmeta"
+	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-func isImmediateFlushRPC(rpcID int32) bool {
-	switch ret.Rpc_Id(rpcID) {
-	case ret.Rpc_ClaimMail, ret.Rpc_ClaimAllMails, ret.Rpc_SendPlayerMail,
-		ret.Rpc_ClaimQuestReward, ret.Rpc_ClaimSeasonReward,
-		ret.Rpc_EquipItem, ret.Rpc_UnequipItem:
-		return true
-	default:
-		return false
+type playerCheckInRPC struct {
+	services *Services
+}
+
+var _ rpcx.CheckInServiceServer[*iface.ClientCall] = playerCheckInRPC{}
+
+func (r playerCheckInRPC) CheckIn(_ context.Context, _ *iface.ClientCall, _ *ret.CheckIn_Request) (*ret.CheckIn_Reply, error) {
+	return nil, rpcx.NotImplemented("check-in not enabled for formal character")
+}
+
+func (r playerCheckInRPC) GetRank(ctx context.Context, _ *iface.ClientCall, _ *ret.GetRank_Request) (*ret.GetRank_Reply, error) {
+	if r.services == nil || r.services.board == nil {
+		return nil, rpcx.Unavailable("rank board unavailable")
 	}
+	rows, err := r.services.board.GetRankList(ctx, attendanceBoard, 1, 10)
+	if err != nil {
+		return nil, rpcx.Unavailable("rank board unavailable")
+	}
+	list := &ret.GetRank_Reply{}
+	for _, row := range rows {
+		list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.UID, Days: row.Score, Position: row.Rank})
+	}
+	return list, nil
 }
 
 func (s *Services) NewPlayer() grain.Actor {
 	p := NewPlayer()
+	if s.gameplay != nil {
+		s.gameplay.BindPlayerRPCs(p)
+	}
+	rpcx.BindCheckInService(p.ClientDispatcher(), playerCheckInRPC{services: s})
 	var cache *CharacterCache
 	var combatRegistered bool
 
@@ -286,13 +307,19 @@ func (s *Services) NewPlayer() grain.Actor {
 		goldBefore := walletMod.Balance(iface.CurrencyGold)
 		gemsBefore := walletMod.Balance(iface.CurrencyGems)
 
-		rep := s.dispatchFormal(reqCtx, p, env.Req, pushAttr)
+		var call *iface.ClientCall
+		if s.gameplay != nil {
+			call = s.gameplay.NewClientCall(p, p.ServerID(), pushAttr)
+		} else {
+			call = &iface.ClientCall{ServerID: p.ServerID(), SyncAttr: pushAttr}
+		}
+		rep := p.DispatchClientRPC(reqCtx, call, env.Req)
 		if rep != nil && rep.Code == 0 {
 			goldAfter := walletMod.Balance(iface.CurrencyGold)
 			gemsAfter := walletMod.Balance(iface.CurrencyGems)
 			// Immediate synchronous incremental save for currency mutations & high-value asset RPCs;
 			// normal state changes wait for the tick-end incremental save.
-			if goldAfter != goldBefore || gemsAfter != gemsBefore || isImmediateFlushRPC(env.Req.RpcId) {
+			if goldAfter != goldBefore || gemsAfter != gemsBefore || rpcmeta.IsImmediateFlush(env.Req.RpcId) {
 				if flushErr := p.Save(reqCtx, iface.SaveDirty); flushErr != nil && p.Logger() != nil {
 					p.Logger().Error("immediate character save failed", "charId", charID, "rpcId", env.Req.RpcId, "err", flushErr)
 				}
@@ -382,14 +409,27 @@ func (s *Services) execPlayerAdminOp(
 		if err := json.Unmarshal(op.Payload, &req); err != nil || req.TemplateID == 0 || req.Count <= 0 {
 			return errReply(400, "characterId, templateId, and positive count required")
 		}
-		reqID := op.RequestId
+		reqID := strings.TrimSpace(op.RequestId)
 		if reqID == "" {
 			reqID = fmt.Sprintf("gm_grant_%d_%d_%d", op.CharacterId, req.TemplateID, time.Now().UnixNano())
 		}
+		if bagMod.HasGrantTx(reqID) {
+			return okReply(map[string]any{
+				"characterId": op.CharacterId,
+				"templateId":  req.TemplateID,
+				"count":       req.Count,
+				"delivered":   "idempotent",
+				"idempotent":  true,
+				"inventory": iface.InventorySnapshot{
+					Bag:      bagMod.ListBag(),
+					Equipped: equipMod.ListEquipped(),
+				},
+			})
+		}
 		delivered := "bag"
 		if !req.ViaMail {
-			addErr := bagMod.AddItem(iface.BagItem{
-				UID:        reqID,
+			_, addErr := bagMod.AddItemIdempotent(reqID, iface.BagItem{
+				UID:        idgen.NextItemUID(),
 				TemplateID: req.TemplateID,
 				Count:      req.Count,
 			})
@@ -419,6 +459,11 @@ func (s *Services) execPlayerAdminOp(
 			}); mailErr != nil {
 				return errReply(500, mailErr.Error())
 			}
+			// Record grant tx on Character too so later retries after freeing bag space cannot double-grant into bag.
+			bagMod.MarkGrantTx(reqID)
+			if err := p.Save(ctx, iface.SaveDirty); err != nil {
+				return errReply(503, err.Error())
+			}
 		} else {
 			if err := p.Save(ctx, iface.SaveDirty); err != nil {
 				return errReply(503, err.Error())
@@ -446,7 +491,15 @@ func (s *Services) execPlayerAdminOp(
 		if err := json.Unmarshal(op.Payload, &req); err != nil {
 			return errReply(400, "valid characterId required")
 		}
-		removed, remErr := bagMod.RemoveItem(strings.TrimSpace(req.ItemUID), req.TemplateID, req.Count)
+		var itemUID identity.ItemUID
+		if rawUID := strings.TrimSpace(req.ItemUID); rawUID != "" {
+			parsed, pErr := strconv.ParseInt(rawUID, 10, 64)
+			if pErr != nil || parsed <= 0 {
+				return errReply(400, "invalid itemUid")
+			}
+			itemUID = identity.ItemUID(parsed)
+		}
+		removed, remErr := bagMod.RemoveItem(itemUID, req.TemplateID, req.Count)
 		if remErr != nil {
 			return errReply(404, remErr.Error())
 		}
@@ -498,56 +551,6 @@ func (s *Services) execPlayerAdminOp(
 
 	default:
 		return errReply(404, "unknown player admin op: "+op.Action)
-	}
-}
-
-func (s *Services) dispatchFormal(ctx context.Context, p *Player, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
-	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
-	switch ret.Rpc_Id(r.RpcId) {
-	case ret.Rpc_GetUserInfo:
-		if len(r.Data) != 0 {
-			reply.Code = 400
-			return reply
-		}
-		baseMod := giface.GetMust[iface.IBase](p)
-		raw, err := proto.Marshal(&ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uint64(p.CharID()), Name: baseMod.GetName()}})
-		if err != nil {
-			reply.Code = 500
-			return reply
-		}
-		reply.Data = raw
-		return reply
-	case ret.Rpc_GetRank:
-		if len(r.Data) != 0 {
-			reply.Code = 400
-			return reply
-		}
-		if s.board == nil {
-			reply.Code = 503
-			return reply
-		}
-		rows, err := s.board.GetRankList(ctx, attendanceBoard, 1, 10)
-		if err != nil {
-			reply.Code = 503
-			return reply
-		}
-		list := &ret.GetRank_Reply{}
-		for _, row := range rows {
-			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.UID, Days: row.Score, Position: row.Rank})
-		}
-		raw, err := proto.Marshal(list)
-		if err != nil {
-			reply.Code = 500
-			return reply
-		}
-		reply.Data = raw
-		return reply
-	default:
-		if s.gameplay != nil && p != nil {
-			return s.gameplay.HandleRPC(ctx, p, p.ServerID(), r, pushAttr)
-		}
-		reply.Code = 404
-		return reply
 	}
 }
 

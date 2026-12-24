@@ -1,0 +1,43 @@
+syntax = "proto3";
+package inner;
+option go_package = "grain_game/proto/gen/inner;pbi";
+
+// GM & Ops management commands and runtime configuration broadcasts.
+
+message AdminCommand {
+  string action = 1;
+  string operator = 2;
+  string request_id = 3;
+  bytes payload = 4;
+}
+
+message AdminReply {
+  int32 code = 1;
+  string msg = 2;
+  bytes payload = 3;
+}
+
+// PlayerAdminOp routes single-character GM mutations/reads to the owning PlayerActor
+// so no external actor mutates character memory or MongoDB documents directly.
+message PlayerAdminOp {
+  int64 character_id = 1;
+  string action = 2;
+  string operator = 3;
+  string request_id = 4;
+  bytes payload = 5;
+}
+
+// OpsRuntimeConfig broadcasts live operational parameter updates (including RPC circuit breakers)
+// to Gate and World nodes.
+message OpsRuntimeConfig {
+  string target = 1; // "gate" | "world" | "all"
+  bool has_allow_guest = 2;
+  bool allow_guest = 3;
+  bool has_cell_cap = 4;
+  int32 cell_cap = 5;
+  bool has_safe_cap = 6;
+  int32 safe_cap = 7;
+  string broadcast_notice = 8;
+  bool has_disabled_rpc_ids = 9;
+  repeated int32 disabled_rpc_ids = 10;
+}

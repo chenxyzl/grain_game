@@ -10,6 +10,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/runner"
 	trade "grain_game/apps/trade/internal"
 	pbi "grain_game/proto/gen/inner"
@@ -19,9 +20,10 @@ type tradeActor struct {
 	grain.BaseActor
 	store trade.TradeStore
 	svc   *trade.TradeService
+	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
-func (a *tradeActor) Started() {
+func (a *tradeActor) Started() error {
 	svc := trade.NewTradeService(nil)
 	if a.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -31,6 +33,8 @@ func (a *tradeActor) Started() {
 		}
 	}
 	a.svc = svc
+	a.rpc = trade.NewRPCDispatcher(svc)
+	return nil
 }
 func (a *tradeActor) PreStop() {
 	if a.svc != nil {
@@ -41,7 +45,7 @@ func (a *tradeActor) PreStop() {
 }
 func (a *tradeActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
-		ctx.Reply(trade.HandleServiceRPC(a.svc, env))
+		ctx.Reply(trade.DispatchServiceRPC(a.rpc, env))
 	}
 }
 

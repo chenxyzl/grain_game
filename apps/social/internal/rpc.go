@@ -1,138 +1,135 @@
 package social
 
 import (
-	"google.golang.org/protobuf/proto"
+	"context"
+
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-// HandleServiceRPC dispatches verified Social RPCs from Gate to SocialService.
-func HandleServiceRPC(svc *SocialService, env *pbi.ServiceRPC) *ret.ReplyPack {
-	if env == nil || env.Req == nil {
-		return &ret.ReplyPack{Code: 400, Msg: "invalid request"}
+type socialRPC struct{ svc *SocialService }
+
+var _ rpcx.SocialServiceServer[rpcx.ServiceCall] = socialRPC{}
+
+// NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the SocialActor.
+func NewRPCDispatcher(svc *SocialService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
+	rpcx.BindSocialService(d, socialRPC{svc: svc})
+	return d
+}
+
+// DispatchServiceRPC binds online gate routing and dispatches a verified Gate ServiceRPC.
+func DispatchServiceRPC(svc *SocialService, d *rpcx.Dispatcher[rpcx.ServiceCall], env *pbi.ServiceRPC) *ret.ReplyPack {
+	return rpcx.DispatchServiceRPC(context.Background(), d, env, func(call rpcx.ServiceCall) {
+		if call.GateID != "" {
+			svc.BindOnline(call.CharacterID, call.GateID)
+		}
+	})
+}
+
+func (s socialRPC) AddFriend(_ context.Context, call rpcx.ServiceCall, req *ret.FriendOp_Request) (*ret.FriendOp_Reply, error) {
+	if req.TargetId <= 0 {
+		return nil, rpcx.BadRequest("target_id required")
 	}
-	reply := &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId}
-	actor := identity.CharacterID(env.CharacterId)
-	if actor <= 0 {
-		reply.Code = 403
-		reply.Msg = "character not selected"
-		return reply
+	if err := s.svc.AddFriend(call.CharacterID, identity.CharacterID(req.TargetId)); err != nil {
+		return nil, err
 	}
-	if env.GateId != "" {
-		svc.BindOnline(actor, env.GateId)
+	return &ret.FriendOp_Reply{}, nil
+}
+
+func (s socialRPC) RemoveFriend(_ context.Context, call rpcx.ServiceCall, req *ret.FriendOp_Request) (*ret.FriendOp_Reply, error) {
+	if req.TargetId <= 0 {
+		return nil, rpcx.BadRequest("target_id required")
 	}
-	var out proto.Message
+	s.svc.RemoveFriend(call.CharacterID, identity.CharacterID(req.TargetId))
+	return &ret.FriendOp_Reply{}, nil
+}
+
+func (s socialRPC) SendChat(_ context.Context, call rpcx.ServiceCall, req *ret.SendChat_Request) (*ret.SendChat_Reply, error) {
+	if req.Text == "" {
+		return nil, rpcx.BadRequest("text required")
+	}
 	var err error
-
-	switch ret.Rpc_Id(env.Req.RpcId) {
-	case ret.Rpc_AddFriend:
-		var req ret.FriendOp_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.TargetId <= 0 {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.AddFriend(actor, identity.CharacterID(req.TargetId))
-		out = &ret.FriendOp_Reply{}
-
-	case ret.Rpc_RemoveFriend:
-		var req ret.FriendOp_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.TargetId <= 0 {
-			reply.Code = 400
-			return reply
-		}
-		svc.RemoveFriend(actor, identity.CharacterID(req.TargetId))
-		out = &ret.FriendOp_Reply{}
-
-	case ret.Rpc_SendChat:
-		var req ret.SendChat_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.Text == "" {
-			reply.Code = 400
-			return reply
-		}
-		switch ChatChannel(req.Channel) {
-		case ChannelPrivate:
-			err = svc.SendPrivateChat(actor, identity.CharacterID(req.ToId), req.Text)
-		case ChannelParty:
-			err = svc.SendPartyChat(actor, req.Text)
-		case ChannelGuild:
-			err = svc.SendGuildChat(actor, req.Text)
-		default:
-			reply.Code = 400
-			return reply
-		}
-		out = &ret.SendChat_Reply{}
-
-	case ret.Rpc_CreateParty:
-		var pid string
-		pid, err = svc.CreateParty(actor)
-		out = &ret.PartyOp_Reply{PartyId: pid, LeaderId: int64(actor)}
-
-	case ret.Rpc_JoinParty:
-		var req ret.PartyOp_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.PartyId == "" {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.JoinParty(req.PartyId, actor)
-		leader, _ := svc.PartyLeader(req.PartyId)
-		out = &ret.PartyOp_Reply{PartyId: req.PartyId, LeaderId: int64(leader)}
-
-	case ret.Rpc_LeaveParty:
-		err = svc.LeaveParty(actor)
-		out = &ret.PartyOp_Reply{}
-
-	case ret.Rpc_CreateGuild:
-		var req ret.GuildCreate_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.Name == "" {
-			reply.Code = 400
-			return reply
-		}
-		var gid string
-		gid, err = svc.CreateGuild(actor, req.Name)
-		out = &ret.GuildCreate_Reply{GuildId: gid}
-
-	case ret.Rpc_JoinGuild:
-		var req ret.GuildJoin_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.GuildId == "" {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.JoinGuild(req.GuildId, actor)
-		out = &ret.GuildJoin_Reply{}
-
-	case ret.Rpc_ManageGuild:
-		var req ret.GuildManage_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.TargetId <= 0 {
-			reply.Code = 400
-			return reply
-		}
-		switch req.Action {
-		case "set_role":
-			err = svc.SetGuildRole(actor, identity.CharacterID(req.TargetId), GuildRole(req.Role))
-		case "kick":
-			err = svc.KickFromGuild(actor, identity.CharacterID(req.TargetId))
-		default:
-			reply.Code = 400
-			return reply
-		}
-		out = &ret.GuildManage_Reply{}
-
+	switch ChatChannel(req.Channel) {
+	case ChannelPrivate:
+		err = s.svc.SendPrivateChat(call.CharacterID, identity.CharacterID(req.ToId), req.Text)
+	case ChannelParty:
+		err = s.svc.SendPartyChat(call.CharacterID, req.Text)
+	case ChannelGuild:
+		err = s.svc.SendGuildChat(call.CharacterID, req.Text)
 	default:
-		reply.Code = 404
-		return reply
+		return nil, rpcx.BadRequest("invalid chat channel")
 	}
-
 	if err != nil {
-		reply.Code = 409
-		reply.Msg = err.Error()
-		return reply
+		return nil, err
 	}
-	raw, mErr := proto.Marshal(out)
-	if mErr != nil {
-		reply.Code = 500
-		return reply
+	return &ret.SendChat_Reply{}, nil
+}
+
+func (s socialRPC) CreateParty(_ context.Context, call rpcx.ServiceCall, _ *ret.PartyOp_Request) (*ret.PartyOp_Reply, error) {
+	pid, err := s.svc.CreateParty(call.CharacterID)
+	if err != nil {
+		return nil, err
 	}
-	reply.Data = raw
-	return reply
+	return &ret.PartyOp_Reply{PartyId: pid, LeaderId: int64(call.CharacterID)}, nil
+}
+
+func (s socialRPC) JoinParty(_ context.Context, call rpcx.ServiceCall, req *ret.PartyOp_Request) (*ret.PartyOp_Reply, error) {
+	if req.PartyId == "" {
+		return nil, rpcx.BadRequest("party_id required")
+	}
+	if err := s.svc.JoinParty(req.PartyId, call.CharacterID); err != nil {
+		return nil, err
+	}
+	leader, _ := s.svc.PartyLeader(req.PartyId)
+	return &ret.PartyOp_Reply{PartyId: req.PartyId, LeaderId: int64(leader)}, nil
+}
+
+func (s socialRPC) LeaveParty(_ context.Context, call rpcx.ServiceCall, _ *ret.PartyOp_Request) (*ret.PartyOp_Reply, error) {
+	if err := s.svc.LeaveParty(call.CharacterID); err != nil {
+		return nil, err
+	}
+	return &ret.PartyOp_Reply{}, nil
+}
+
+func (s socialRPC) CreateGuild(_ context.Context, call rpcx.ServiceCall, req *ret.GuildCreate_Request) (*ret.GuildCreate_Reply, error) {
+	if req.Name == "" {
+		return nil, rpcx.BadRequest("guild name required")
+	}
+	gid, err := s.svc.CreateGuild(call.CharacterID, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	return &ret.GuildCreate_Reply{GuildId: gid}, nil
+}
+
+func (s socialRPC) JoinGuild(_ context.Context, call rpcx.ServiceCall, req *ret.GuildJoin_Request) (*ret.GuildJoin_Reply, error) {
+	if req.GuildId == "" {
+		return nil, rpcx.BadRequest("guild_id required")
+	}
+	if err := s.svc.JoinGuild(req.GuildId, call.CharacterID); err != nil {
+		return nil, err
+	}
+	return &ret.GuildJoin_Reply{}, nil
+}
+
+func (s socialRPC) ManageGuild(_ context.Context, call rpcx.ServiceCall, req *ret.GuildManage_Request) (*ret.GuildManage_Reply, error) {
+	if req.TargetId <= 0 {
+		return nil, rpcx.BadRequest("target_id required")
+	}
+	var err error
+	switch req.Action {
+	case "set_role":
+		err = s.svc.SetGuildRole(call.CharacterID, identity.CharacterID(req.TargetId), GuildRole(req.Role))
+	case "kick":
+		err = s.svc.KickFromGuild(call.CharacterID, identity.CharacterID(req.TargetId))
+	default:
+		return nil, rpcx.BadRequest("invalid guild action")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ret.GuildManage_Reply{}, nil
 }

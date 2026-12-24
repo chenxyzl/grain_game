@@ -6,6 +6,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
+	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 	"log/slog"
@@ -54,6 +55,22 @@ func main() {
 			panic(err)
 		}
 		system.Logger().Warn("system started successfully")
+		idTracker, err := idgen.StartEtcdWatermark(context.Background(), idgen.EtcdWatermarkConfig{
+			Endpoints: config.Get().GetEtcd().ToList(),
+			Prefix:    config.Get().GetApp(),
+			ZoneID:    config.ZoneID(),
+			NodeID:    system.NodeID(),
+			Logger:    system.Logger(),
+		})
+		if err != nil {
+			panic(err)
+		}
+		idgen.SetDefault(idTracker.Generator())
+		defer func() {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = idTracker.Close(closeCtx)
+		}()
 		services.AttachSystem(system)
 		defer metrics.Start(system)()
 		//wait ctrl+c

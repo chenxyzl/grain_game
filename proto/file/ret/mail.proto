@@ -3,107 +3,164 @@ package ret;
 option go_package = "grain_game/proto/gen/ret";
 
 import "ret/common.proto";
+import "ret/options.proto";
+
+// 兼容批量按 ID 查询邮件
+message GetMails {
+  message Request {
+    repeated uint64 uids = 1;
+  }
+  message Reply {
+    repeated Mail mails = 1;
+  }
+  message Mail {
+    uint64 uid = 1;
+    uint64 tid = 2;
+    uint64 toUid = 3;
+    uint64 fromUid = 4;
+    string fromName = 5;
+    string title = 6;
+    string content = 7;
+    repeated Item rewards = 8;
+    map<string, string> params = 9;
+    int64 createTime = 10;
+    bool readTime = 11;
+    bool getTime = 12;
+    bool deletedTime = 13;
+  }
+}
 
 message MailHeader {
-    uint64 mail_id = 1;
-    uint64 template_id = 2;
-    uint64 from_uid = 3;
-    string from_name = 4;
-    string title = 5;
-    int64 create_time = 6;
-    int64 expire_time = 7;
-    bool read = 8;
-    bool claimed = 9;
-    bool has_attachments = 10;
-    int64 gold = 11;
-    int64 gems = 12;
-    bool is_system = 13;
+  uint64 mail_id = 1;
+  uint64 template_id = 2;
+  uint64 from_uid = 3;
+  string from_name = 4;
+  string title = 5;
+  int64 create_time = 6;
+  int64 expire_time = 7;
+  bool read = 8;
+  bool claimed = 9;
+  bool has_attachments = 10;
+  int64 gold = 11;
+  int64 gems = 12;
+  bool is_system = 13;
 }
 
 message MailDetail {
-    MailHeader header = 1;
-    string content = 2;
-    repeated Item items = 3;
-    map<string, string> params = 4;
+  MailHeader header = 1;
+  string content = 2;
+  repeated Item items = 3;
+  map<string, string> params = 4;
 }
 
 message ListMailHeaders {
-    message Request {
-        int32 offset = 1;
-        int32 limit = 2;
-    }
-    message Reply {
-        repeated MailHeader headers = 1;
-        int32 total = 2;
-        int32 unread_count = 3;
-        int32 unclaimed_count = 4;
-    }
+  message Request {
+    int32 offset = 1;
+    int32 limit = 2;
+  }
+  message Reply {
+    repeated MailHeader headers = 1;
+    int32 total = 2;
+    int32 unread_count = 3;
+    int32 unclaimed_count = 4;
+  }
 }
 
 message ReadMail {
-    message Request {
-        uint64 mail_id = 1;
-    }
-    message Reply {
-        MailDetail mail = 1;
-    }
+  message Request {
+    uint64 mail_id = 1;
+  }
+  message Reply {
+    MailDetail mail = 1;
+  }
 }
 
 message ClaimMail {
-    message Request {
-        uint64 mail_id = 1;
-    }
-    message Reply {
-        uint64 mail_id = 1;
-        repeated Item items = 2;
-        int64 gold = 3;
-        int64 gems = 4;
-    }
+  message Request {
+    uint64 mail_id = 1;
+  }
+  message Reply {
+    uint64 mail_id = 1;
+    repeated Item items = 2;
+    int64 gold = 3;
+    int64 gems = 4;
+  }
 }
 
 message ClaimAllMails {
-    message Request {}
-    message Reply {
-        repeated uint64 claimed_mail_ids = 1;
-        repeated uint64 skipped_mail_ids = 2; // 背包满等原因跳过但未丢失
-        repeated Item total_items = 3;
-        int64 total_gold = 4;
-        int64 total_gems = 5;
-    }
+  message Request {}
+  message Reply {
+    repeated uint64 claimed_mail_ids = 1;
+    repeated uint64 skipped_mail_ids = 2; // 背包满等原因跳过但未丢失
+    repeated Item total_items = 3;
+    int64 total_gold = 4;
+    int64 total_gems = 5;
+  }
 }
 
 message DeleteMail {
-    message Request {
-        uint64 mail_id = 1;
-    }
-    message Reply {
-        uint64 mail_id = 1;
-    }
+  message Request {
+    uint64 mail_id = 1;
+  }
+  message Reply {
+    uint64 mail_id = 1;
+  }
 }
 
 message DeleteReadMails {
-    message Request {}
-    message Reply {
-        repeated uint64 deleted_mail_ids = 1;
-    }
+  message Request {}
+  message Reply {
+    repeated uint64 deleted_mail_ids = 1;
+  }
 }
 
 message SendPlayerMail {
-    message Request {
-        uint64 to_uid = 1;
-        string title = 2;
-        string content = 3;
-        int64 gold = 4;
-        string request_id = 5; // 幂等键，防止重发重复扣款或双份邮件
-    }
-    message Reply {
-        uint64 mail_id = 1;
-    }
+  message Request {
+    uint64 to_uid = 1;
+    string title = 2;
+    string content = 3;
+    int64 gold = 4;
+    string request_id = 5; // 幂等键，防止重发重复扣款或双份邮件
+  }
+  message Reply {
+    uint64 mail_id = 1;
+  }
 }
 
-// 服务端主动推送新邮件红点通知 (Rpc_NewMail = 10003, sn = 0)
+// 服务端主动推送新邮件红点通知 (Rpc_NewMail = 10501, sn = 0)
 message NewMailNotify {
-    MailHeader header = 1;
-    int32 unread_count = 2;
-    int32 unclaimed_count = 3;
+  MailHeader header = 1;
+  int32 unread_count = 2;
+  int32 unclaimed_count = 3;
+}
+
+service MailService {
+  option (ret.service) = { id_min: 10500, id_max: 10599 };
+  rpc GetMails(GetMails.Request) returns (GetMails.Reply) {
+    option (ret.rpc) = { id: 10500, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc NewMail(NewMailNotify) returns (NewMailNotify) {
+    option (ret.rpc) = { id: 10501, target: ROUTE_GATE, auth: AUTH_CHARACTER, is_push: true };
+  }
+  rpc ListMailHeaders(ListMailHeaders.Request) returns (ListMailHeaders.Reply) {
+    option (ret.rpc) = { id: 10502, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc ReadMail(ReadMail.Request) returns (ReadMail.Reply) {
+    option (ret.rpc) = { id: 10503, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc ClaimMail(ClaimMail.Request) returns (ClaimMail.Reply) {
+    option (ret.rpc) = { id: 10504, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc ClaimAllMails(ClaimAllMails.Request) returns (ClaimAllMails.Reply) {
+    option (ret.rpc) = { id: 10505, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc DeleteMail(DeleteMail.Request) returns (DeleteMail.Reply) {
+    option (ret.rpc) = { id: 10506, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc DeleteReadMails(DeleteReadMails.Request) returns (DeleteReadMails.Reply) {
+    option (ret.rpc) = { id: 10507, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SendPlayerMail(SendPlayerMail.Request) returns (SendPlayerMail.Reply) {
+    option (ret.rpc) = { id: 10508, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
 }

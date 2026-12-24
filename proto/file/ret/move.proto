@@ -2,6 +2,8 @@ syntax = "proto3";
 package ret;
 option go_package = "grain_game/proto/gen/ret";
 
+import "ret/options.proto";
+
 // XY ground plane, centimetres. Zero delta joins or refreshes the scene.
 message Move {
   message Request { sint32 dx = 1; sint32 dy = 2; uint64 input_seq = 3; }
@@ -30,10 +32,24 @@ message WatchArea {
   message Request { bool enabled = 1; }
   message Reply {}
 }
+
 message AreaDelta {
   uint64 sequence = 1;
   bool initial = 2;
   repeated Move.Nearby entered = 3;
   repeated Move.Nearby updated = 4;
   repeated Move.Nearby left = 5;
+}
+
+service WorldSyncService {
+  option (ret.service) = { id_min: 10400, id_max: 10499 };
+  rpc Move(Move.Request) returns (Move.Reply) {
+    option (ret.rpc) = { id: 10400, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
+  }
+  rpc WatchArea(WatchArea.Request) returns (WatchArea.Reply) {
+    option (ret.rpc) = { id: 10401, target: ROUTE_GATE, auth: AUTH_CHARACTER };
+  }
+  rpc AreaDelta(.ret.AreaDelta) returns (.ret.AreaDelta) {
+    option (ret.rpc) = { id: 10402, target: ROUTE_GATE, auth: AUTH_CHARACTER, is_push: true };
+  }
 }

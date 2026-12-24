@@ -2,12 +2,13 @@ extends SceneTree
 # Standalone Godot headless compatibility test for client/wire.gd:
 #   godot_console.exe --headless --path client --script res://wire_test.gd
 const Wire = preload("res://wire.gd")
+const RpcIDs = preload("res://rpc_ids.gen.gd")
 
 func _init():
 	var wire := Wire.new()
 	# 1. 63-bit big int ID round-trip
 	var big_id: int = (1 << 62) + 987654321
-	var req := Wire.request(big_id, 10012, Wire.select_character(big_id))
+	var req := Wire.request(big_id, RpcIDs.SELECT_CHARACTER, Wire.select_character(big_id))
 	var dec := wire.decode(req)
 	assert(dec.get(1, 0) == big_id, "63-bit sn round-trip failed")
 	var inner := wire.decode(dec.get(4, PackedByteArray()))

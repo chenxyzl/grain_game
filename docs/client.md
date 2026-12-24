@@ -75,7 +75,8 @@ bash tools/small-world.sh
 
 - [main.gd](../client/main.gd) 构建 3D 场景、角色与 HUD，处理输入、远端增删和插值。[map.gd](../client/map.gd) 绘制小地图。服务端 (X,Y) 厘米映射为 Godot (X,0,Z) 米。角色位置以应答为准，不做本地碰撞裁决。
 - [network.gd](../client/network.gd) 在帧循环调用 WebSocketPeer.poll。每次启动随机生成 32 字节游客密钥，断线后间隔 2 秒复用密钥重连，重启应用会更换身份。首次零位移加入后订阅 AOI。移动间隔至少 50 ms，每次最多一个在途，轴向单步 29 cm。每 3 秒心跳，静止 10 秒刷新一次角色。高 RTT 会降低移动速度。连续性依赖服务端实体尚未过期。
-- [wire.gd](../client/wire.gd) 是手写 Protobuf 子集，支持此演示所用的非负 varint、ZigZag sint32 和长度分隔字段。游客 ID 保持 63 位整数，视野以类型加完整 ID 为键。尚未接入通用协议生成器或正式账号系统。新增字段若使用其他 wire type 需先扩展解析器。
+- [rpc_ids.gen.gd](../client/rpc_ids.gen.gd) 由 `make proto`（[tools/rpcgen](../tools/rpcgen/main.go)）直接从服务端外网 `.proto` 的 `option (ret.rpc)` 自动生成 `RpcIDs` 常量类，[network.gd](../client/network.gd) 全面引用 `RpcIDs.*` 避免手写数字 ID 漂移。
+- [wire.gd](../client/wire.gd) 是手写 Protobuf 子集，支持此演示所用的非负 varint、ZigZag sint32 和长度分隔字段。游客 ID 保持 63 位整数，视野以类型加完整 ID 为键。新增字段若使用其他 wire type 需先扩展解析器。
 - 连接超过 5 秒未就绪、请求超过 12 秒、非零业务错误或推送序号断档时重新连接并重建视野。不会重放未确认的位移。客户端只使用心跳、移动和 AOI 协议，不请求签到或排行榜。
 
 ## 自动验证

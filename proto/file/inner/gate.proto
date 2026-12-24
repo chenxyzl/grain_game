@@ -1,3 +1,74 @@
 syntax = "proto3";
-package pbi;
-option  go_package = "grain_game/proto/gen/pbi";
+package inner;
+option go_package = "grain_game/proto/gen/inner;pbi";
+
+import "ret/wire.proto";
+
+// Session lifecycle & verified client RPC envelopes exchanged between Gate and backend actors.
+
+message SessionKick {
+  int64 account_id = 1;
+  int64 new_conn_gen = 2;
+  string session_id = 3;
+  string reason = 4;
+}
+
+message SessionDisconnect {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+}
+
+message SessionLeaseRenew {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+}
+
+message SessionLeaseReply {
+  bool ok = 1;
+  int64 expires_at_unix = 2;
+  string reason = 3;
+}
+
+message AccountRPC {
+  int64 account_id = 1;
+  string session_id = 2;
+  int64 conn_gen = 3;
+  string server_id = 4;
+  int64 bound_character_id = 5;
+  ret.ReqPack req = 6;
+}
+
+message AccountRPCReply {
+  ret.ReplyPack reply = 1;
+  int64 bound_character_id = 2;
+  bool left_world = 3;
+}
+
+message CharacterRPC {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+  ret.ReqPack req = 5;
+}
+
+// Generic verified envelope for Gate -> Housing / Social / Match / Trade actors.
+message ServiceRPC {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+  string gate_id = 5;
+  ret.ReqPack req = 6;
+}
+
+// Server-to-client push routed via Grain EventStream to the recipient's Gate.
+message DirectPush {
+  int64 recipient_char_id = 1;
+  int32 rpc_id = 2;
+  bytes data = 3;
+}

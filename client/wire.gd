@@ -83,9 +83,9 @@ static func send_player_mail_req(to_uid: int, title: String, content: String, go
 	str_field(buf, 5, req_id)
 	return buf
 
-static func equip_item_req(item_uid: String) -> PackedByteArray:
+static func equip_item_req(item_uid: int) -> PackedByteArray:
 	var buf := PackedByteArray()
-	str_field(buf, 1, item_uid)
+	field(buf, 1, item_uid)
 	return buf
 
 static func select_target_req(target_id: int, is_npc: bool) -> PackedByteArray:
@@ -171,7 +171,7 @@ static func send_chat_req(channel: String, to_id: int, text: String) -> PackedBy
 static func decode_bag_item(raw: PackedByteArray) -> Dictionary:
 	var f := new().decode(raw)
 	return {
-		"uid": decode_string(f.get(1, PackedByteArray())),
+		"uid": int(f.get(1, 0)),
 		"template_id": f.get(2, 0),
 		"count": f.get(3, 0),
 		"slot": decode_string(f.get(4, PackedByteArray())),

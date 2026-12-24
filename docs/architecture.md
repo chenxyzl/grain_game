@@ -102,12 +102,17 @@ sequenceDiagram
 
 ## 代码变更与验证
 
-修改协议从仓库根执行下列命令。需要 protoc 和 protoc-gen-go，保留 inner 的 Go 包名 pbi。
+协议分为 **对外协议平面（[proto/file/ret/](../proto/file/ret)）** 与 **对内协议平面（[proto/file/inner/](../proto/file/inner)）**：
+- **对外协议**：按业务域拆分为 `wire`/`options`/`auth`/`character`/`player`/`checkin`/`move`/`mail`/`inventory`/`combat`/`quest`/`progression`/`housing`/`social`/`match`/`trade`，所有 `service` 均通过 `option (ret.service)` 声明独占的 100 步长模块号段（`10000..11499`），所有客户端接口均通过 `option (ret.rpc)` 声明唯一 `id`、目标路由（`target`/`actor_name`）、鉴权级别（`auth`）、安全重试（`retryable`）与立即增量落盘（`immediate_flush`）策略；`tools/rpcgen` 在生成期强校验号段无重叠、方法 ID 不越界、全仓 ID 与方法名全局唯一；
+- **对内协议**：按被调服务域拆分为 `common`/`gate`/`game`/`world`/`admin`（已清理历史 `home`/`cms` 废弃文件），直接走 Grain 强类型 Protobuf 消息与 `giface.Router`；
+- **代码生成与强类型分发**：执行 `make proto` 自动调用 `protoc` + [tools/rpcgen](../tools/rpcgen/main.go) 生成 Go pb、[rpc_id.gen.go](../proto/gen/ret/rpc_id.gen.go)、Gate/Game 共享路由表 [apps/shared/rpcmeta/routes.gen.go](../apps/shared/rpcmeta/routes.gen.go)、**gRPC 风格 `*ServiceServer[C]` 接口与零反射 `Bind*Service`/`BindAuto`**（[apps/shared/rpcx/services.gen.go](../apps/shared/rpcx/services.gen.go)）以及 Godot 常量 [client/rpc_ids.gen.gd](../client/rpc_ids.gen.gd)；Gate 查表路由并支持 `OpsRuntimeConfig.disabled_rpc_ids` 无锁热熔断；`PlayerActor` 注册模块时由 `Player.RegisterModule` 自动调用 `rpcx.BindAuto` 零手动逐条注册，`AccountService`、`MailService`、`GameplayHub` 与 `Housing`/`Social`/`Match`/`Trade` 全量实现生成的 `*ServiceServer` 接口并通过 [apps/shared/rpcx](../apps/shared/rpcx/dispatcher.go) 无锁分发（编译期强制防漏配，全仓生产代码 0 处手工 `rpcx.Handle`）。
+
+修改协议从仓库根执行下列命令：
 
 ```sh
-protoc -I proto/file --go_out=paths=source_relative:proto/gen ret/1rpc.proto ret/move.proto inner/scene.proto
-go test -race ./apps/world/internal/scene ./apps/shared/world ./apps/gate/internal ./apps/game/internal ./apps/shared/config
-go vet ./apps/world/internal/scene ./apps/robot ./apps/gate/internal ./apps/shared/metrics
+make proto
+go test -race ./apps/shared/rpcmeta ./apps/shared/rpcx ./apps/gate/internal ./apps/game/internal ./apps/world/internal/scene
+go vet ./apps/shared/rpcmeta ./apps/shared/rpcx ./apps/gate/... ./apps/game/... ./apps/world/... ./apps/housing/... ./apps/social/... ./apps/match/... ./apps/trade/... ./apps/admin/...
 ```
 
 涉及内部协议升级时同步更新所有 Gate、Game 和 World。测试方法、监控面板和异常演练见[运行手册](operations.md)。

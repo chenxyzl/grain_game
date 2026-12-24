@@ -54,6 +54,7 @@ type GateServer struct {
 	allowGuest         atomic.Bool
 	directMove         bool
 	started            atomic.Bool
+	disabledRPCs       atomic.Pointer[map[int32]struct{}]
 	transportSrv       atomic.Pointer[aconn.Server]
 	lastStatsLog       time.Time
 	formalMu           sync.Mutex
@@ -158,7 +159,7 @@ func (g *GateServer) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 
 type guestUpgrade struct {
 	uid    string
-	player grain.ActorRef
+	player *grain.ActorRef
 }
 
 func (g *GateServer) wsUpgradeHook(r *http.Request) (any, int, error) {
@@ -391,12 +392,12 @@ func (g *GateServer) advertiseHostPort(bound net.Addr) string {
 	return net.JoinHostPort(host, port)
 }
 
-func (g *GateServer) Started() {
+func (g *GateServer) Started() error {
 	g.started.Store(true)
 	g.Logger().Info("gate server starting...")
 	srv, err := g.StartServer(context.Background())
 	if err != nil {
-		panic(fmt.Errorf("gate server start failed: %v", err))
+		return fmt.Errorf("gate server start failed: %w", err)
 	}
 
 	wsAddr := srv.Addr(aconn.TransportWS)
@@ -428,8 +429,11 @@ func (g *GateServer) Started() {
 		g.Logger().Info("gate kcp listener ready", "kcp.addr", kcpBound, "encrypted", g.kcpKey != "", "fecData", g.kcpDataShards, "fecParity", g.kcpParityShards)
 	}
 	if rawEP, err := json.Marshal(epRecord); err == nil {
-		if err = g.System().SetNodeExtData(common.GateEndpointsExtKey, string(rawEP)); err != nil {
-			panic(errors.Join(err, errors.New("gate server set endpoints ext data fail")))
+		extCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = g.System().SetNodeExtData(extCtx, common.GateEndpointsExtKey, string(rawEP))
+		cancel()
+		if err != nil {
+			return errors.Join(err, errors.New("gate server set endpoints ext data fail"))
 		}
 	}
 
@@ -440,9 +444,10 @@ func (g *GateServer) Started() {
 	g.System().Subscribe(g.Self(), &pbi.DirectPush{})
 	g.System().Subscribe(g.Self(), &pbi.OpsRuntimeConfig{})
 	if _, err := g.ScheduleRepeated(time.Second, time.Second, &pbi.AreaFlush{}); err != nil {
-		panic(err)
+		return err
 	}
 	g.Logger().Info("gate server started", "ws.addr", wsAddr, "ws.path", g.path, "tls", useTLS, "allowGuest", g.allowGuest.Load(), "serverId", epRecord.ServerID)
+	return nil
 }
 
 func (g *GateServer) PreStop() {
@@ -480,8 +485,39 @@ func (g *GateServer) Receive(ctx grain.Context) {
 					g.Logger().Warn("ops runtime config updated gate allowGuest", "allowGuest", msg.AllowGuest)
 				}
 			}
+			if msg.HasDisabledRpcIds {
+				g.SetDisabledRPCs(msg.DisabledRpcIds)
+				if g.system() != nil {
+					g.Logger().Warn("ops runtime config updated gate disabled RPCs", "count", len(msg.DisabledRpcIds), "ids", msg.DisabledRpcIds)
+				}
+			}
 		}
 	}
+}
+
+// SetDisabledRPCs atomically replaces the live RPC circuit-breaker blocklist.
+func (g *GateServer) SetDisabledRPCs(ids []int32) {
+	if len(ids) == 0 {
+		g.disabledRPCs.Store(nil)
+		return
+	}
+	m := make(map[int32]struct{}, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			m[id] = struct{}{}
+		}
+	}
+	g.disabledRPCs.Store(&m)
+}
+
+// IsRPCDisabled checks whether rpcID is currently circuit-broken by Ops (lock-free).
+func (g *GateServer) IsRPCDisabled(rpcID int32) bool {
+	m := g.disabledRPCs.Load()
+	if m == nil {
+		return false
+	}
+	_, blocked := (*m)[rpcID]
+	return blocked
 }
 
 func ready(nodes []grain.NodeInfo) bool {

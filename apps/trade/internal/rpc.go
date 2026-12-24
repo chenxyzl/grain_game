@@ -1,75 +1,75 @@
 package trade
 
 import (
-	"google.golang.org/protobuf/proto"
+	"context"
+
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-func HandleServiceRPC(svc *TradeService, env *pbi.ServiceRPC) *ret.ReplyPack {
-	if env == nil || env.Req == nil {
-		return &ret.ReplyPack{Code: 400, Msg: "invalid request"}
+type tradeRPC struct{ svc *TradeService }
+
+var _ rpcx.TradeServiceServer[rpcx.ServiceCall] = tradeRPC{}
+
+// NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the TradeActor.
+func NewRPCDispatcher(svc *TradeService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
+	rpcx.BindTradeService(d, tradeRPC{svc: svc})
+	return d
+}
+
+// DispatchServiceRPC dispatches a verified Gate ServiceRPC envelope through d.
+func DispatchServiceRPC(d *rpcx.Dispatcher[rpcx.ServiceCall], env *pbi.ServiceRPC) *ret.ReplyPack {
+	return rpcx.DispatchServiceRPC(context.Background(), d, env, nil)
+}
+
+func (t tradeRPC) ListAuction(_ context.Context, call rpcx.ServiceCall, req *ret.ListAuction_Request) (*ret.ListAuction_Reply, error) {
+	if req.ItemUid <= 0 || req.PriceGold <= 0 {
+		return nil, rpcx.BadRequest("item_uid and positive price_gold required")
 	}
-	reply := &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId}
-	actor := identity.CharacterID(env.CharacterId)
-	if actor <= 0 {
-		reply.Code = 403
-		reply.Msg = "character not selected"
-		return reply
-	}
-	var out proto.Message
-	var err error
-	switch ret.Rpc_Id(env.Req.RpcId) {
-	case ret.Rpc_ListAuction:
-		var req ret.ListAuction_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.ItemUid == "" || req.PriceGold <= 0 {
-			reply.Code = 400
-			return reply
-		}
-		var l *Listing
-		l, err = svc.ListAuction(actor, req.ItemUid, req.PriceGold)
-		if err == nil {
-			out = &ret.ListAuction_Reply{ListingId: l.ListingID}
-		}
-	case ret.Rpc_CancelAuction:
-		var req ret.CancelAuction_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.ListingId == "" {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.CancelListing(actor, req.ListingId)
-		out = &ret.CancelAuction_Reply{}
-	case ret.Rpc_BuyoutAuction:
-		var req ret.BuyoutAuction_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.ListingId == "" {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.Buyout(actor, req.ListingId)
-		out = &ret.BuyoutAuction_Reply{}
-	case ret.Rpc_DirectTrade:
-		var req ret.DirectTrade_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.PartnerId <= 0 {
-			reply.Code = 400
-			return reply
-		}
-		err = svc.DirectTrade(actor, identity.CharacterID(req.PartnerId), req.MyItems, req.MyGold, req.PartnerItems, req.PartnerGold)
-		out = &ret.DirectTrade_Reply{}
-	default:
-		reply.Code = 404
-		return reply
-	}
+	l, err := t.svc.ListAuction(call.CharacterID, identity.ItemUID(req.ItemUid), req.PriceGold)
 	if err != nil {
-		reply.Code = 409
-		reply.Msg = err.Error()
-		return reply
+		return nil, err
 	}
-	raw, mErr := proto.Marshal(out)
-	if mErr != nil {
-		reply.Code = 500
-		return reply
+	return &ret.ListAuction_Reply{ListingId: l.ListingID}, nil
+}
+
+func (t tradeRPC) CancelAuction(_ context.Context, call rpcx.ServiceCall, req *ret.CancelAuction_Request) (*ret.CancelAuction_Reply, error) {
+	if req.ListingId == "" {
+		return nil, rpcx.BadRequest("listing_id required")
 	}
-	reply.Data = raw
-	return reply
+	if err := t.svc.CancelListing(call.CharacterID, req.ListingId); err != nil {
+		return nil, err
+	}
+	return &ret.CancelAuction_Reply{}, nil
+}
+
+func (t tradeRPC) BuyoutAuction(_ context.Context, call rpcx.ServiceCall, req *ret.BuyoutAuction_Request) (*ret.BuyoutAuction_Reply, error) {
+	if req.ListingId == "" {
+		return nil, rpcx.BadRequest("listing_id required")
+	}
+	if err := t.svc.Buyout(call.CharacterID, req.ListingId); err != nil {
+		return nil, err
+	}
+	return &ret.BuyoutAuction_Reply{}, nil
+}
+
+func (t tradeRPC) DirectTrade(_ context.Context, call rpcx.ServiceCall, req *ret.DirectTrade_Request) (*ret.DirectTrade_Reply, error) {
+	if req.PartnerId <= 0 {
+		return nil, rpcx.BadRequest("partner_id required")
+	}
+	myItems := make([]identity.ItemUID, len(req.MyItems))
+	for i, id := range req.MyItems {
+		myItems[i] = identity.ItemUID(id)
+	}
+	partnerItems := make([]identity.ItemUID, len(req.PartnerItems))
+	for i, id := range req.PartnerItems {
+		partnerItems[i] = identity.ItemUID(id)
+	}
+	if err := t.svc.DirectTrade(call.CharacterID, identity.CharacterID(req.PartnerId), myItems, req.MyGold, partnerItems, req.PartnerGold); err != nil {
+		return nil, err
+	}
+	return &ret.DirectTrade_Reply{}, nil
 }

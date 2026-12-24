@@ -120,14 +120,14 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	ach1 := giface.GetMust[iface.IAchievement](p1)
 
 	// Equip starter sword, unlock achievement, complete & claim quest, mount steed, move to (-800, 450)
-	var swordUID string
+	var swordUID identity.ItemUID
 	for _, it := range bag1.ListBag() {
 		if it.TemplateID == 101 {
 			swordUID = it.UID
 			break
 		}
 	}
-	if swordUID == "" {
+	if swordUID <= 0 {
 		t.Fatal("starter sword missing")
 	}
 	if _, err := equip1.Equip(swordUID); err != nil {

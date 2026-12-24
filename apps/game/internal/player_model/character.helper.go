@@ -11,7 +11,10 @@ type ContainerInitializer interface {
 
 func (m *CharBag) EnsureContainers() {
 	if m.GetItems() == nil {
-		m.SetItems(gsmodel.NewDMap[string, *CharItem]())
+		m.SetItems(gsmodel.NewDMap[int64, *CharItem]())
+	}
+	if m.GetSeenGrantTx() == nil {
+		m.SetSeenGrantTx(gsmodel.NewDMap[string, bool]())
 	}
 }
 

@@ -1,0 +1,47 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message ListAuction {
+  message Request { int64 item_uid = 1; int64 price_gold = 2; }
+  message Reply { string listing_id = 1; }
+}
+
+message CancelAuction {
+  message Request { string listing_id = 1; }
+  message Reply {}
+}
+
+message BuyoutAuction {
+  message Request { string listing_id = 1; }
+  message Reply {}
+}
+
+message DirectTrade {
+  message Request {
+    int64 partner_id = 1;
+    repeated int64 my_items = 2;
+    int64 my_gold = 3;
+    repeated int64 partner_items = 4;
+    int64 partner_gold = 5;
+  }
+  message Reply {}
+}
+
+service TradeService {
+  option (ret.service) = { id_min: 11400, id_max: 11499 };
+  rpc ListAuction(ListAuction.Request) returns (ListAuction.Reply) {
+    option (ret.rpc) = { id: 11400, target: ROUTE_TRADE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc CancelAuction(CancelAuction.Request) returns (CancelAuction.Reply) {
+    option (ret.rpc) = { id: 11401, target: ROUTE_TRADE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc BuyoutAuction(BuyoutAuction.Request) returns (BuyoutAuction.Reply) {
+    option (ret.rpc) = { id: 11402, target: ROUTE_TRADE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+  rpc DirectTrade(DirectTrade.Request) returns (DirectTrade.Reply) {
+    option (ret.rpc) = { id: 11403, target: ROUTE_TRADE, auth: AUTH_CHARACTER, actor_name: "global" };
+  }
+}

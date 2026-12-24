@@ -589,7 +589,7 @@ var File_ret_character_proto protoreflect.FileDescriptor
 
 const file_ret_character_proto_rawDesc = "" +
 	"\n" +
-	"\x13ret/character.proto\x12\x03ret\x1a\x0eret/move.proto\"\x8a\x01\n" +
+	"\x13ret/character.proto\x12\x03ret\x1a\x0eret/move.proto\x1a\x11ret/options.proto\"\x8a\x01\n" +
 	"\x10CharacterSummary\x12!\n" +
 	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
@@ -618,7 +618,14 @@ const file_ret_character_proto_rawDesc = "" +
 	"\n" +
 	"LeaveWorld\x1a\t\n" +
 	"\aRequest\x1a\a\n" +
-	"\x05ReplyB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
+	"\x05Reply2\xf4\x02\n" +
+	"\x0eAccountService\x12W\n" +
+	"\x0eListCharacters\x12\x1b.ret.ListCharacters.Request\x1a\x19.ret.ListCharacters.Reply\"\r\x8a\xb5\x18\t\b\xf4N\x10\x01\x18\x01 \x01\x12X\n" +
+	"\x0fCreateCharacter\x12\x1c.ret.CreateCharacter.Request\x1a\x1a.ret.CreateCharacter.Reply\"\v\x8a\xb5\x18\a\b\xf5N\x10\x01\x18\x01\x12X\n" +
+	"\x0fSelectCharacter\x12\x1c.ret.SelectCharacter.Request\x1a\x1a.ret.SelectCharacter.Reply\"\v\x8a\xb5\x18\a\b\xf6N\x10\x01\x18\x01\x12I\n" +
+	"\n" +
+	"LeaveWorld\x12\x17.ret.LeaveWorld.Request\x1a\x15.ret.LeaveWorld.Reply\"\v\x8a\xb5\x18\a\b\xf7N\x10\x01\x18\x01\x1a\n" +
+	"\x92\xb5\x18\x06\b\xf4N\x10\xd7OB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
 	file_ret_character_proto_rawDescOnce sync.Once
@@ -654,8 +661,16 @@ var file_ret_character_proto_depIdxs = []int32{
 	0,  // 1: ret.CreateCharacter.Reply.character:type_name -> ret.CharacterSummary
 	0,  // 2: ret.SelectCharacter.Reply.character:type_name -> ret.CharacterSummary
 	13, // 3: ret.SelectCharacter.Reply.spawn:type_name -> ret.Move.Reply
-	4,  // [4:4] is the sub-list for method output_type
-	4,  // [4:4] is the sub-list for method input_type
+	5,  // 4: ret.AccountService.ListCharacters:input_type -> ret.ListCharacters.Request
+	7,  // 5: ret.AccountService.CreateCharacter:input_type -> ret.CreateCharacter.Request
+	9,  // 6: ret.AccountService.SelectCharacter:input_type -> ret.SelectCharacter.Request
+	11, // 7: ret.AccountService.LeaveWorld:input_type -> ret.LeaveWorld.Request
+	6,  // 8: ret.AccountService.ListCharacters:output_type -> ret.ListCharacters.Reply
+	8,  // 9: ret.AccountService.CreateCharacter:output_type -> ret.CreateCharacter.Reply
+	10, // 10: ret.AccountService.SelectCharacter:output_type -> ret.SelectCharacter.Reply
+	12, // 11: ret.AccountService.LeaveWorld:output_type -> ret.LeaveWorld.Reply
+	8,  // [8:12] is the sub-list for method output_type
+	4,  // [4:8] is the sub-list for method input_type
 	4,  // [4:4] is the sub-list for extension type_name
 	4,  // [4:4] is the sub-list for extension extendee
 	0,  // [0:4] is the sub-list for field type_name
@@ -667,6 +682,7 @@ func file_ret_character_proto_init() {
 		return
 	}
 	file_ret_move_proto_init()
+	file_ret_options_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
@@ -675,7 +691,7 @@ func file_ret_character_proto_init() {
 			NumEnums:      0,
 			NumMessages:   13,
 			NumExtensions: 0,
-			NumServices:   0,
+			NumServices:   1,
 		},
 		GoTypes:           file_ret_character_proto_goTypes,
 		DependencyIndexes: file_ret_character_proto_depIdxs,

@@ -231,3 +231,17 @@ func EventLog() EventLogSettings {
 	}
 	return s.private.EventLog
 }
+
+// ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.
+// Environment variable GRAIN_ZONE_ID overrides the TOML zoneId setting when set.
+func ZoneID() uint64 {
+	if raw, ok := os.LookupEnv("GRAIN_ZONE_ID"); ok {
+		if n, err := strconv.ParseUint(raw, 10, 64); err == nil {
+			return n
+		}
+	}
+	if cfg := Get(); cfg != nil {
+		return cfg.GetZoneId()
+	}
+	return 0
+}

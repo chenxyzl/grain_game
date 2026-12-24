@@ -16,6 +16,7 @@ type Gate struct {
 type Config struct {
 	app     string                 `toml:"app"`
 	version string                 `json:"version"`
+	zoneId  uint64                 `json:"zoneId"`
 	etcd    *gsmodel.AList[string] `json:"etcd"`
 	gate    *Gate                  `json:"gate"`
 }

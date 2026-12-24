@@ -1,0 +1,73 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "google/protobuf/descriptor.proto";
+
+// RouteTarget identifies the authoritative destination actor/service for an external client RPC.
+enum RouteTarget {
+  ROUTE_GATE = 0;
+  ROUTE_ACCOUNT = 1;
+  ROUTE_PLAYER = 2;
+  ROUTE_AVATAR = 3;
+  ROUTE_ESTATE = 4;
+  ROUTE_SOCIAL = 5;
+  ROUTE_TRADE = 6;
+  ROUTE_MATCH = 7;
+}
+
+// AuthScope defines the minimum authentication state required by Gate before forwarding an RPC.
+enum AuthScope {
+  AUTH_PUBLIC = 0;    // Handshake, heartbeat
+  AUTH_ACCOUNT = 1;   // Verified account ticket (list/create/select character, leave world)
+  AUTH_CHARACTER = 2; // Bound active character (all gameplay & peripheral services)
+}
+
+// RpcOption is attached to every external protobuf service method as the single source of truth
+// for Gate routing, Game flush policies, rpcgen constants, and Godot client ID generation.
+message RpcOption {
+  int32 id = 1;
+  RouteTarget target = 2;
+  AuthScope auth = 3;
+  bool retryable = 4;
+  bool immediate_flush = 5;
+  bool is_push = 6;
+  string actor_name = 7;       // Optional static actor name (e.g. "global")
+  string route_key_field = 8;  // Optional request field name for future sharded routing
+}
+
+// ServiceOption declares the exclusive RPC ID range [id_min, id_max] owned by a protobuf service.
+// tools/rpcgen enforces:
+//   1. Every service in package ret must declare a valid [id_min, id_max] range;
+//   2. No two services may have overlapping ID ranges;
+//   3. Every RPC method's id must fall inside its enclosing service's [id_min, id_max];
+//   4. All RPC IDs and method names are globally unique across all proto files.
+//
+// Allocated 100-ID module blocks (next free block: 11500..11599):
+//   10000..10099 GatewayAuthService (ret/auth.proto)
+//   10100..10199 AccountService     (ret/character.proto)
+//   10200..10299 PlayerBaseService  (ret/player.proto)
+//   10300..10399 CheckInService     (ret/checkin.proto)
+//   10400..10499 WorldSyncService   (ret/move.proto)
+//   10500..10599 MailService        (ret/mail.proto)
+//   10600..10699 InventoryService   (ret/inventory.proto)
+//   10700..10799 CombatService      (ret/combat.proto)
+//   10800..10899 QuestService       (ret/quest.proto)
+//   10900..10999 ProgressionService (ret/progression.proto)
+//   11000..11099 SeasonRankService  (ret/progression.proto)
+//   11100..11199 HousingService     (ret/housing.proto)
+//   11200..11299 SocialService      (ret/social.proto)
+//   11300..11399 MatchService       (ret/match.proto)
+//   11400..11499 TradeService       (ret/trade.proto)
+message ServiceOption {
+  int32 id_min = 1;
+  int32 id_max = 2;
+}
+
+extend google.protobuf.MethodOptions {
+  RpcOption rpc = 50001;
+}
+
+extend google.protobuf.ServiceOptions {
+  ServiceOption service = 50002;
+}

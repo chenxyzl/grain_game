@@ -1,6 +1,7 @@
 extends Node
 const Wire = preload("res://wire.gd")
 const Config = preload("res://config.gd")
+const RpcIDs = preload("res://rpc_ids.gen.gd")
 
 signal moved(state: Dictionary)
 signal area(delta: Dictionary)
@@ -382,77 +383,77 @@ func create_character(char_name: String, faction := 1):
 		return
 	var req_id := "gd-" + Crypto.new().generate_random_bytes(8).hex_encode()
 	status = "Creating character..."
-	send(10011, Wire.create_character(char_name.strip_edges(), req_id, faction))
+	send(RpcIDs.CREATE_CHARACTER, Wire.create_character(char_name.strip_edges(), req_id, faction))
 
 func select_character(char_id: int):
 	if not authenticated:
 		return
 	status = "Entering world..."
-	send(10012, Wire.select_character(char_id))
+	send(RpcIDs.SELECT_CHARACTER, Wire.select_character(char_id))
 
 func leave_world():
 	if not joined or not formal_mode:
 		return
-	send(10013)
+	send(RpcIDs.LEAVE_WORLD)
 
 func list_mails():
 	if joined and formal_mode:
-		send(10020, Wire.list_mails_req(0, 50))
+		send(RpcIDs.LIST_MAIL_HEADERS, Wire.list_mails_req(0, 50))
 
 func read_mail(mail_id: int):
 	if joined and formal_mode:
-		send(10021, Wire.mail_id_req(mail_id))
+		send(RpcIDs.READ_MAIL, Wire.mail_id_req(mail_id))
 
 func claim_mail(mail_id: int):
 	if joined and formal_mode:
-		send(10022, Wire.mail_id_req(mail_id))
+		send(RpcIDs.CLAIM_MAIL, Wire.mail_id_req(mail_id))
 
 func claim_all_mails():
 	if joined and formal_mode:
-		send(10023)
+		send(RpcIDs.CLAIM_ALL_MAILS)
 
 func delete_mail(mail_id: int):
 	if joined and formal_mode:
-		send(10024, Wire.mail_id_req(mail_id))
+		send(RpcIDs.DELETE_MAIL, Wire.mail_id_req(mail_id))
 
 func delete_read_mails():
 	if joined and formal_mode:
-		send(10025)
+		send(RpcIDs.DELETE_READ_MAILS)
 
 func send_player_mail(to_uid: int, title: String, content: String, gold: int):
 	if joined and formal_mode:
 		var req_id := "pm-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(10026, Wire.send_player_mail_req(to_uid, title, content, gold, req_id))
+		send(RpcIDs.SEND_PLAYER_MAIL, Wire.send_player_mail_req(to_uid, title, content, gold, req_id))
 
 func select_and_cast(target_id: int, is_npc: bool, skill_id: int):
 	if joined and formal_mode:
-		send(10034, Wire.select_target_req(target_id, is_npc))
+		send(RpcIDs.SELECT_TARGET, Wire.select_target_req(target_id, is_npc))
 		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(10035, Wire.cast_skill_req(skill_id, cid))
+		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid))
 
 func cast_self_skill(skill_id: int):
 	if joined and formal_mode:
 		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(10035, Wire.cast_skill_req(skill_id, cid))
+		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid))
 
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
 
 func respawn_self():
 	if joined and formal_mode:
-		send(10036)
+		send(RpcIDs.RESPAWN)
 
 func list_quests():
 	if joined and formal_mode:
-		send(10037)
+		send(RpcIDs.LIST_QUESTS)
 
 func accept_quest(quest_id: String):
 	if joined and formal_mode:
-		send(10038, Wire.quest_id_req(quest_id))
+		send(RpcIDs.ACCEPT_QUEST, Wire.quest_id_req(quest_id))
 
 func claim_quest(quest_id: String):
 	if joined and formal_mode:
-		send(10039, Wire.quest_id_req(quest_id))
+		send(RpcIDs.CLAIM_QUEST_REWARD, Wire.quest_id_req(quest_id))
 
 func accept_default_quest():
 	accept_quest("q_frontier_hunt")
@@ -462,23 +463,23 @@ func claim_default_quest():
 
 func toggle_mount(mount_id: int):
 	if joined and formal_mode:
-		send(10041, Wire.toggle_mount_req(mount_id))
+		send(RpcIDs.TOGGLE_MOUNT, Wire.toggle_mount_req(mount_id))
 
 func claim_default_plot():
 	if joined and formal_mode:
-		send(10050, Wire.claim_plot_req("plot_frontier_1"))
+		send(RpcIDs.CLAIM_PLOT, Wire.claim_plot_req("plot_frontier_1"))
 
 func get_inventory():
 	if joined and formal_mode:
-		send(10030)
+		send(RpcIDs.GET_INVENTORY)
 
-func equip_item(item_uid: String):
-	if joined and formal_mode and not item_uid.is_empty():
-		send(10031, Wire.equip_item_req(item_uid))
+func equip_item(item_uid: int):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.EQUIP_ITEM, Wire.equip_item_req(item_uid))
 
 func unequip_item(slot: String):
 	if joined and formal_mode and not slot.is_empty():
-		send(10032, Wire.unequip_item_req(slot))
+		send(RpcIDs.UNEQUIP_ITEM, Wire.unequip_item_req(slot))
 
 func send_chat(raw_text: String):
 	if not joined or not formal_mode:
@@ -494,7 +495,7 @@ func send_chat(raw_text: String):
 			channel = "whisper"
 			to_id = int(parts[1])
 			txt = parts[2]
-	send(10062, Wire.send_chat_req(channel, to_id, txt))
+	send(RpcIDs.SEND_CHAT, Wire.send_chat_req(channel, to_id, txt))
 	chat_received.emit("[%s] You: %s" % [channel, txt])
 
 func step(delta: Vector2i):
@@ -509,11 +510,11 @@ func step(delta: Vector2i):
 		input_seq += 1
 		seq = input_seq
 		pending_inputs.append({"seq": seq, "dx": delta.x, "dy": delta.y})
-	send(10006, Wire.move(delta, seq))
+	send(RpcIDs.MOVE, Wire.move(delta, seq))
 
 func subscribe():
 	sequence = 0
-	send(10007, PackedByteArray([8, 1]))
+	send(RpcIDs.WATCH_AREA, PackedByteArray([8, 1]))
 
 func receive(buf: PackedByteArray):
 	packets += 1
@@ -523,7 +524,7 @@ func receive(buf: PackedByteArray):
 	var code: int = packet.get(3, 0)
 	var payload: PackedByteArray = packet.get(4, PackedByteArray())
 	var err_msg := Wire.decode_string(packet.get(5, PackedByteArray()))
-	if rpc == 10008 and id == 0:
+	if rpc == RpcIDs.AREA_DELTA and id == 0:
 		var change := wire.decode(payload, true)
 		if change.get(1) != sequence + 1:
 			disconnect_gate(not formal_mode)
@@ -531,12 +532,12 @@ func receive(buf: PackedByteArray):
 		sequence += 1
 		area.emit(change)
 		return
-	if rpc == 10003 and id == 0:
+	if rpc == RpcIDs.NEW_MAIL and id == 0:
 		var notify := wire.decode(payload)
 		mail_badge_updated.emit(int(notify.get(2, 0)), int(notify.get(3, 0)))
 		gameplay_notice.emit("New mail received!")
 		return
-	if rpc == 10063 and id == 0:
+	if rpc == RpcIDs.CHAT_PUSH and id == 0:
 		var chat := wire.decode(payload)
 		var from_id := int(chat.get(2, 0))
 		var sender_name := "SYSTEM" if from_id == 0 else ("#" + str(from_id))
@@ -547,10 +548,10 @@ func receive(buf: PackedByteArray):
 	if not sent.has(id) or sent[id][0] != rpc:
 		disconnect_gate(not formal_mode)
 		return
-	if rpc == 10000:
+	if rpc == RpcIDs.HEARTBEAT:
 		rtt = Time.get_ticks_msec() - sent[id][1]
 	sent.erase(id)
-	if rpc == 10006:
+	if rpc == RpcIDs.MOVE:
 		inflight = false
 	if code != 0:
 		var friendly := err_msg
@@ -570,23 +571,23 @@ func receive(buf: PackedByteArray):
 			"cannot attack while mounted":
 				friendly = "骑乘状态下无法攻击，请按 [G] 下马"
 		var full_err := "%s (code %d)" % [friendly if not friendly.is_empty() else "RPC error", code]
-		if joined and rpc != 10009:
+		if joined and rpc != RpcIDs.AUTH_HANDSHAKE:
 			gameplay_notice.emit(full_err)
 		else:
 			status = full_err
 			auth_error.emit(full_err)
-		if rpc == 10009 or not formal_mode:
+		if rpc == RpcIDs.AUTH_HANDSHAKE or not formal_mode:
 			disconnect_gate(not formal_mode)
 		return
 	match rpc:
-		10009:
+		RpcIDs.AUTH_HANDSHAKE:
 			authenticated = true
 			pending_ticket = ""
 			stage = "character"
 			status = "Loading characters..."
 			auth_state_changed.emit(stage, status)
-			send(10010)
-		10010:
+			send(RpcIDs.LIST_CHARACTERS)
+		RpcIDs.LIST_CHARACTERS:
 			characters = Wire.decode_character_list(payload)
 			status = "Select character"
 			characters_loaded.emit(characters)
@@ -595,9 +596,9 @@ func receive(buf: PackedByteArray):
 					create_character(cli_char if not cli_char.is_empty() else "Hero_" + cli_user.right(4))
 				else:
 					select_character(int(characters[0]["id"]))
-		10011:
-			send(10010)
-		10012:
+		RpcIDs.CREATE_CHARACTER:
+			send(RpcIDs.LIST_CHARACTERS)
+		RpcIDs.SELECT_CHARACTER:
 			var sel := Wire.decode_select_reply(payload)
 			selected_character = sel.get("character", {})
 			joined = true
@@ -612,31 +613,31 @@ func receive(buf: PackedByteArray):
 			list_mails()
 			get_inventory()
 			list_quests()
-		10020:
+		RpcIDs.LIST_MAIL_HEADERS:
 			var mdata := Wire.decode_mail_headers_reply(payload)
 			mail_badge_updated.emit(int(mdata.get("unread", 0)), int(mdata.get("unclaimed", 0)))
 			mails_loaded.emit(mdata)
-		10021:
+		RpcIDs.READ_MAIL:
 			mail_detail_loaded.emit(Wire.decode_mail_detail_reply(payload))
 			list_mails()
-		10022, 10023, 10024, 10025:
+		RpcIDs.CLAIM_MAIL, RpcIDs.CLAIM_ALL_MAILS, RpcIDs.DELETE_MAIL, RpcIDs.DELETE_READ_MAILS:
 			gameplay_notice.emit("Mail action succeeded")
 			list_mails()
-		10026:
+		RpcIDs.SEND_PLAYER_MAIL:
 			gameplay_notice.emit("Mail sent!")
-		10030:
+		RpcIDs.GET_INVENTORY:
 			inventory_loaded.emit(Wire.decode_inventory_reply(payload))
-		10031:
+		RpcIDs.EQUIP_ITEM:
 			gameplay_notice.emit("Item equipped!")
 			get_inventory()
-		10032:
+		RpcIDs.UNEQUIP_ITEM:
 			gameplay_notice.emit("Item unequipped!")
 			get_inventory()
-		10062:
+		RpcIDs.SEND_CHAT:
 			pass
-		10034:
+		RpcIDs.SELECT_TARGET:
 			pass
-		10035:
+		RpcIDs.CAST_SKILL:
 			var c := Wire.decode_cast_skill_reply(payload)
 			skill_cast_result.emit(c)
 			if int(c.get("damage", 0)) > 0:
@@ -648,35 +649,35 @@ func receive(buf: PackedByteArray):
 			if bool(c.get("target_dead", false)):
 				list_quests()
 				get_inventory()
-		10036:
+		RpcIDs.RESPAWN:
 			var resp := Wire.decode_respawn_reply(payload)
 			respawned.emit(resp)
 			gameplay_notice.emit("Respawned (%d/%d HP)" % [int(resp.get("hp", 1000)), int(resp.get("max_hp", 1000))])
-		10037:
+		RpcIDs.LIST_QUESTS:
 			quests_loaded.emit(Wire.decode_quests_reply(payload))
-		10038:
+		RpcIDs.ACCEPT_QUEST:
 			gameplay_notice.emit("Quest accepted: Frontier Hunt")
 			list_quests()
-		10039:
+		RpcIDs.CLAIM_QUEST_REWARD:
 			gameplay_notice.emit("Quest reward claimed! (+500G + Frontier Greatsword)")
 			list_quests()
 			get_inventory()
-		10041:
+		RpcIDs.TOGGLE_MOUNT:
 			var m := wire.decode(payload)
 			var mid: int = int(m.get(1, 0))
 			var spd: int = int(m.get(2, 600))
 			mount_changed.emit(mid, spd)
 			gameplay_notice.emit("Mount %s (speed %d cm/s)" % ["ON" if mid > 0 else "OFF", spd])
-		10050:
+		RpcIDs.CLAIM_PLOT:
 			gameplay_notice.emit("Plot claimed!")
-		10013:
+		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"
 			status = "Select character"
 			reset.emit()
 			auth_state_changed.emit(stage, status)
-			send(10010)
-		10006:
+			send(RpcIDs.LIST_CHARACTERS)
+		RpcIDs.MOVE:
 			var mv := wire.decode(payload)
 			var ack: int = mv.get(16, 0)
 			if mv.get(3, 0) != 0 or mv.get(9, 0) != 0:
@@ -725,7 +726,7 @@ func _poll_tcp(now: int) -> bool:
 		stream = tls_peer
 	if not online:
 		online = true
-		send(10009, Wire.auth_handshake(pending_ticket))
+		send(RpcIDs.AUTH_HANDSHAKE, Wire.auth_handshake(pending_ticket))
 	var avail := stream.get_available_bytes()
 	if avail > 0:
 		var got := stream.get_partial_data(avail)
@@ -769,7 +770,7 @@ func _process(_dt):
 		if not online:
 			online = true
 			if formal_mode:
-				send(10009, Wire.auth_handshake(pending_ticket))
+				send(RpcIDs.AUTH_HANDSHAKE, Wire.auth_handshake(pending_ticket))
 			else:
 				step(Vector2i.ZERO)
 		while peer.get_available_packet_count() > 0 and online:
@@ -782,6 +783,6 @@ func _process(_dt):
 			return
 	if now - last_ping >= 3000 and (not formal_mode or authenticated):
 		last_ping = now
-		send(10000)
+		send(RpcIDs.HEARTBEAT)
 	if joined and now - last_move >= 10000:
 		step(Vector2i.ZERO)

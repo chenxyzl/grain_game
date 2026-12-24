@@ -19,11 +19,11 @@ var (
 
 type participant struct {
 	key  point
-	ref  grain.ActorRef
+	ref  *grain.ActorRef
 	view *pbi.RegionView
 }
 
-func (b *behavior) request(ref grain.ActorRef, r *pbi.RegionOp) (*pbi.RegionView, error) {
+func (b *behavior) request(ref *grain.ActorRef, r *pbi.RegionOp) (*pbi.RegionView, error) {
 	v, e := b.Ask[*pbi.RegionView](ref, r)
 	if e != nil {
 		return nil, e
@@ -243,7 +243,7 @@ func (b *behavior) leave(uid uint64) error {
 	return nil
 }
 
-func regionRef(sys *grain.System, k point) (grain.ActorRef, error) {
+func regionRef(sys *grain.System, k point) (*grain.ActorRef, error) {
 	kind := East
 	if k.X < 0 {
 		kind = West

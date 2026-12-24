@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/chenxyzl/grain"
-	"google.golang.org/protobuf/proto"
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -28,8 +28,9 @@ var (
 	errSeasonActorUnavailable = errors.New("season rank actor unavailable")
 )
 
-// GameplayHub 负责将邮件、战斗（路由至 World CombatActor）、赛季排行（路由至 SeasonRankActor）
-// 与副本切换等玩法 RPC 转发到对应无锁服务或 Actor；本身不持有任何单角色可变状态，全程无业务锁。
+// GameplayHub 负责跨服务协作（World CombatActor、SeasonRankActor、MailService）
+// 以及将跨服代理类客户端 RPC 强类型注册到 PlayerActor 的 ClientDispatcher；
+// 本身不持有任何单角色可变状态，全程无业务锁。
 type GameplayHub struct {
 	sys                 *grain.System
 	mail                *MailService
@@ -58,7 +59,7 @@ func (h *GameplayHub) SetPlayerTeleporter(fn func(ctx context.Context, charID id
 
 func (h *GameplayHub) Mail() *MailService { return h.mail }
 
-func (h *GameplayHub) combatRef() (grain.ActorRef, bool) {
+func (h *GameplayHub) combatRef() (*grain.ActorRef, bool) {
 	if h.sys == nil {
 		return nil, false
 	}
@@ -66,7 +67,7 @@ func (h *GameplayHub) combatRef() (grain.ActorRef, bool) {
 	return ref, err == nil
 }
 
-func (h *GameplayHub) seasonRef() (grain.ActorRef, bool) {
+func (h *GameplayHub) seasonRef() (*grain.ActorRef, bool) {
 	if h.sys == nil {
 		return nil, false
 	}
@@ -162,42 +163,187 @@ func (h *GameplayHub) SyncMovement(charID identity.CharacterID, mv *ret.Move_Rep
 	}
 }
 
-func isMailRPC(id int32) bool {
-	switch ret.Rpc_Id(id) {
-	case ret.Rpc_GetMails, ret.Rpc_ListMailHeaders, ret.Rpc_ReadMail,
-		ret.Rpc_ClaimMail, ret.Rpc_ClaimAllMails, ret.Rpc_DeleteMail,
-		ret.Rpc_DeleteReadMails, ret.Rpc_SendPlayerMail:
-		return true
-	default:
-		return false
-	}
+type playerGameplayRPC struct {
+	h *GameplayHub
+	p *Player
 }
 
-// HandleRPC dispatches Mail, Bag/Equip, Combat, Quest, Mount/Achievement, SeasonRank,
-// and Instance RPCs directly against the owning PlayerActor's IPlayerModule implementations.
-func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
-	if p == nil || p.Character() == nil {
-		return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 500, Msg: "player character not loaded"}
+var (
+	_ rpcx.CombatServiceServer[*iface.ClientCall]     = playerGameplayRPC{}
+	_ rpcx.SeasonRankServiceServer[*iface.ClientCall] = playerGameplayRPC{}
+)
+
+// BindPlayerRPCs auto-binds CombatService, SeasonRankService, and MailService onto p's ClientDispatcher.
+func (h *GameplayHub) BindPlayerRPCs(p *Player) {
+	if p == nil {
+		return
 	}
+	d := p.ClientDispatcher()
+	if d.Has(ret.Rpc_LearnSkill) {
+		return
+	}
+	if h.mail != nil {
+		h.mail.RegisterPlayerRPCs(p)
+	}
+	rpcx.BindAuto(d, playerGameplayRPC{h: h, p: p})
+}
+
+func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error) {
+	if req.SkillId == 0 {
+		return nil, rpcx.BadRequest("skill_id required")
+	}
+	ref, ok := g.h.combatRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	rep, err := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatLearnSkill{Uid: uint64(g.p.CharID()), SkillId: req.SkillId})
+	if err != nil {
+		return nil, err
+	}
+	if !rep.Ok {
+		return nil, errors.New(rep.Msg)
+	}
+	return &ret.LearnSkill_Reply{SkillId: req.SkillId}, nil
+}
+
+func (g playerGameplayRPC) SelectTarget(ctx context.Context, _ *iface.ClientCall, req *ret.SelectTarget_Request) (*ret.SelectTarget_Reply, error) {
+	if req.TargetId == 0 {
+		return nil, rpcx.BadRequest("target_id required")
+	}
+	ref, ok := g.h.combatRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	rep, err := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatSelectTarget{Uid: uint64(g.p.CharID()), TargetId: req.TargetId, Npc: req.Npc})
+	if err != nil {
+		return nil, err
+	}
+	if !rep.Ok {
+		return nil, errors.New(rep.Msg)
+	}
+	return &ret.SelectTarget_Reply{TargetId: req.TargetId, Npc: req.Npc}, nil
+}
+
+func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall, req *ret.CastSkill_Request) (*ret.CastSkill_Reply, error) {
+	if req.SkillId == 0 {
+		return nil, rpcx.BadRequest("skill_id required")
+	}
+	mountMod := giface.GetMust[iface.IMount](g.p)
+	if mountMod.ActiveMount() != 0 && combat.IsOffensiveSkillID(req.SkillId) {
+		return nil, rpcx.Conflict("cannot attack while mounted")
+	}
+	ref, ok := g.h.combatRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	charID := g.p.CharID()
+	cr, err := grain.Ask[*pbi.CombatCastReply](ctx, ref, &pbi.CombatCastSkill{
+		Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !cr.Ok {
+		return nil, errors.New(cr.Msg)
+	}
+	castReply := cr.Result
+	if castReply != nil {
+		if castReply.TargetNpc && castReply.TargetDead {
+			killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, castReply.TargetId, time.Now().UTC().UnixNano())
+			giface.GetMust[iface.IQuest](g.p).RecordKill(killEvt, 1, 501)
+			_, _ = giface.GetMust[iface.IAchievement](g.p).Unlock("first_kill", time.Now().UTC())
+			if sRef, ok := g.h.seasonRef(); ok {
+				sRef.Tell(&pbi.SeasonReportScore{ReportId: killEvt, CharacterId: int64(charID), Delta: 100})
+			}
+		}
+		if castReply.Healed > 0 || castReply.CounterDamage > 0 {
+			g.h.RefreshPlayerStats(g.p)
+			if call != nil && call.SyncAttr != nil {
+				_, _ = giface.GetMust[iface.IAttr](g.p).SyncWithRetry(ctx, 2, time.Millisecond, call.SyncAttr)
+			}
+		}
+		if !castReply.TargetNpc && castReply.Damage > 0 && g.h.notifyPlayerDamaged != nil {
+			g.h.notifyPlayerDamaged(ctx, identity.CharacterID(castReply.TargetId))
+		}
+	}
+	return castReply, nil
+}
+
+func (g playerGameplayRPC) Respawn(ctx context.Context, call *iface.ClientCall, _ *ret.Respawn_Request) (*ret.Respawn_Reply, error) {
+	ref, ok := g.h.combatRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	charID := g.p.CharID()
+	spawnPos := world.Point{X: 0, Y: 0}
+	cr, err := grain.Ask[*pbi.CombatRespawnReply](ctx, ref, &pbi.CombatRespawn{
+		Uid: uint64(charID), X: spawnPos.X, Y: spawnPos.Y,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !cr.Ok {
+		return nil, errors.New(cr.Msg)
+	}
+	snap := g.h.RefreshPlayerStats(g.p)
+	if call != nil && call.SyncAttr != nil {
+		_, _ = giface.GetMust[iface.IAttr](g.p).SyncWithRetry(ctx, 2, time.Millisecond, call.SyncAttr)
+	}
+	rx, ry := spawnPos.X, spawnPos.Y
+	if g.h.teleportPlayer != nil {
+		if mv, tpErr := g.h.teleportPlayer(ctx, charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
+			rx, ry = mv.X, mv.Y
+			g.h.SyncMovement(charID, mv)
+		}
+	}
+	return &ret.Respawn_Reply{Hp: cr.Hp, MaxHp: cr.MaxHp, X: rx, Y: ry}, nil
+}
+
+func (g playerGameplayRPC) SwitchInstance(ctx context.Context, _ *iface.ClientCall, req *ret.SwitchInstance_Request) (*ret.SwitchInstance_Reply, error) {
+	if req.MapId == "" {
+		return nil, rpcx.BadRequest("map_id required")
+	}
+	cRef, ok := g.h.combatRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	ir, err := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
+		Uid:         uint64(g.p.CharID()),
+		WorldId:     "w1",
+		MapId:       req.MapId,
+		FromSceneId: g.p.curSceneID,
+		ToSceneId:   req.SceneId,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !ir.Ok {
+		return nil, errors.New(ir.Msg)
+	}
+	g.p.curSceneID = ir.SceneId
+	return &ret.SwitchInstance_Reply{WorldId: ir.WorldId, MapId: ir.MapId, SceneId: ir.SceneId}, nil
+}
+
+func (g playerGameplayRPC) GetSeasonRank(ctx context.Context, _ *iface.ClientCall, req *ret.GetSeasonRank_Request) (*ret.GetSeasonRank_Reply, error) {
+	sRef, ok := g.h.seasonRef()
+	if !ok {
+		return nil, rpcx.Unavailable(errSeasonActorUnavailable.Error())
+	}
+	sr, err := grain.Ask[*pbi.SeasonQueryTopReply](ctx, sRef, &pbi.SeasonQueryTop{SeasonId: req.SeasonId, Limit: req.Limit})
+	if err != nil {
+		return nil, err
+	}
+	return &ret.GetSeasonRank_Reply{SeasonId: sr.SeasonId, Rows: sr.Rows}, nil
+}
+
+func (g playerGameplayRPC) ClaimSeasonReward(_ context.Context, _ *iface.ClientCall, _ *ret.ClaimSeasonReward_Request) (*ret.ClaimSeasonReward_Reply, error) {
+	return nil, rpcx.NotImplemented("season settlement not enabled")
+}
+
+// NewClientCall constructs the per-request ClientCall context wired with combat stats refresh
+// and authoritative Avatar attribute synchronization.
+func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *iface.ClientCall {
 	charID := p.CharID()
-	uid := world.ID{Number: uint64(charID)}
-	baseMod := giface.GetMust[iface.IBase](p)
-	bagMod := giface.GetMust[iface.IBag](p)
-	equipMod := giface.GetMust[iface.IEquip](p)
-	walletMod := giface.GetMust[iface.IWallet](p)
-	questMod := giface.GetMust[iface.IQuest](p)
-	mountMod := giface.GetMust[iface.IMount](p)
-	achMod := giface.GetMust[iface.IAchievement](p)
-	attrMod := giface.GetMust[iface.IAttr](p)
-
-	if isMailRPC(r.RpcId) {
-		mailMod := giface.GetMust[iface.IMails](p)
-		return h.mail.HandleMailRPC(ctx, uint64(charID), baseMod.GetName(), serverID, bagMod, walletMod, mailMod, r)
-	}
-	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
-	var out proto.Message
-	var err error
-
 	if pushAttr == nil {
 		pushAttr = func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
 			if ref, ok := h.combatRef(); ok {
@@ -208,312 +354,18 @@ func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string,
 			return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: snap.MaxHp}, nil
 		}
 	}
-
-	switch ret.Rpc_Id(r.RpcId) {
-	case ret.Rpc_GetInventory:
-		snap := attrMod.Recompute(0, false)
-		rep := &ret.GetInventory_Reply{
-			MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense,
-			SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
-		}
-		for _, it := range bagMod.ListBag() {
-			rep.Bag = append(rep.Bag, &ret.BagItemView{Uid: it.UID, TemplateId: it.TemplateID, Count: it.Count})
-		}
-		for slot, it := range equipMod.ListEquipped() {
-			rep.Equipped = append(rep.Equipped, &ret.BagItemView{Uid: it.UID, TemplateId: it.TemplateID, Count: it.Count, Slot: string(slot)})
-		}
-		out = rep
-
-	case ret.Rpc_EquipItem:
-		var req ret.EquipItem_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.ItemUid == "" {
-			reply.Code = 400
-			return reply
-		}
-		var slot iface.EquipSlot
-		slot, err = equipMod.Equip(req.ItemUid)
-		if err == nil {
-			snap := h.RefreshPlayerStats(p)
-			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
-			_, _ = achMod.Unlock("first_equip", time.Now().UTC())
-			out = &ret.EquipItem_Reply{
-				Slot: string(slot), MaxHp: snap.MaxHp, Attack: snap.Attack,
-				Defense: snap.Defense, SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
-			}
-		}
-
-	case ret.Rpc_UnequipItem:
-		var req ret.UnequipItem_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.Slot == "" {
-			reply.Code = 400
-			return reply
-		}
-		err = equipMod.Unequip(iface.EquipSlot(req.Slot))
-		if err == nil {
-			snap := h.RefreshPlayerStats(p)
-			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
-			out = &ret.UnequipItem_Reply{
-				MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense,
-				SpeedCm: snap.SpeedCm, WeaponModel: snap.WeaponModel,
-			}
-		}
-
-	case ret.Rpc_LearnSkill:
-		var req ret.LearnSkill_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.SkillId == 0 {
-			reply.Code = 400
-			return reply
-		}
-		ref, ok := h.combatRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errCombatActorUnavailable.Error()
-			return reply
-		}
-		rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatLearnSkill{Uid: uint64(charID), SkillId: req.SkillId})
-		if askErr != nil {
-			err = askErr
-		} else if !rep.Ok {
-			err = errors.New(rep.Msg)
-		}
-		out = &ret.LearnSkill_Reply{SkillId: req.SkillId}
-
-	case ret.Rpc_SelectTarget:
-		var req ret.SelectTarget_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.TargetId == 0 {
-			reply.Code = 400
-			return reply
-		}
-		ref, ok := h.combatRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errCombatActorUnavailable.Error()
-			return reply
-		}
-		rep, askErr := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatSelectTarget{Uid: uint64(charID), TargetId: req.TargetId, Npc: req.Npc})
-		if askErr != nil {
-			err = askErr
-		} else if !rep.Ok {
-			err = errors.New(rep.Msg)
-		}
-		out = &ret.SelectTarget_Reply{TargetId: req.TargetId, Npc: req.Npc}
-
-	case ret.Rpc_CastSkill:
-		var req ret.CastSkill_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.SkillId == 0 {
-			reply.Code = 400
-			return reply
-		}
-		if mountMod.ActiveMount() != 0 && combat.IsOffensiveSkillID(req.SkillId) {
-			reply.Code = 409
-			reply.Msg = "cannot attack while mounted"
-			return reply
-		}
-		ref, ok := h.combatRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errCombatActorUnavailable.Error()
-			return reply
-		}
-		var castReply *ret.CastSkill_Reply
-		cr, askErr := grain.Ask[*pbi.CombatCastReply](ctx, ref, &pbi.CombatCastSkill{
-			Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
-		})
-		if askErr != nil {
-			err = askErr
-		} else if !cr.Ok {
-			err = errors.New(cr.Msg)
-		} else {
-			castReply = cr.Result
-		}
-		if err == nil && castReply != nil {
-			if castReply.TargetNpc && castReply.TargetDead {
-				killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, castReply.TargetId, time.Now().UTC().UnixNano())
-				questMod.RecordKill(killEvt, 1, 501)
-				_, _ = achMod.Unlock("first_kill", time.Now().UTC())
-				if sRef, ok := h.seasonRef(); ok {
-					sRef.Tell(&pbi.SeasonReportScore{ReportId: killEvt, CharacterId: int64(charID), Delta: 100})
-				}
-			}
-			if castReply.Healed > 0 || castReply.CounterDamage > 0 {
-				h.RefreshPlayerStats(p)
-				_, _ = attrMod.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
-			}
-			if !castReply.TargetNpc && castReply.Damage > 0 && h.notifyPlayerDamaged != nil {
-				h.notifyPlayerDamaged(ctx, identity.CharacterID(castReply.TargetId))
-			}
-			out = castReply
-		}
-
-	case ret.Rpc_Respawn:
-		ref, ok := h.combatRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errCombatActorUnavailable.Error()
-			return reply
-		}
-		spawnPos := world.Point{X: 0, Y: 0}
-		var hp, maxHP int32
-		cr, askErr := grain.Ask[*pbi.CombatRespawnReply](ctx, ref, &pbi.CombatRespawn{
-			Uid: uint64(charID), X: spawnPos.X, Y: spawnPos.Y,
-		})
-		if askErr != nil {
-			err = askErr
-		} else if !cr.Ok {
-			err = errors.New(cr.Msg)
-		} else {
-			hp, maxHP = cr.Hp, cr.MaxHp
-		}
-		if err == nil {
-			snap := h.RefreshPlayerStats(p)
-			_, _ = attrMod.SyncWithRetry(ctx, 2, time.Millisecond, pushAttr)
-			rx, ry := spawnPos.X, spawnPos.Y
-			if h.teleportPlayer != nil {
-				if mv, tpErr := h.teleportPlayer(ctx, charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
-					rx, ry = mv.X, mv.Y
-					h.SyncMovement(charID, mv)
-				}
-			}
-			out = &ret.Respawn_Reply{Hp: hp, MaxHp: maxHP, X: rx, Y: ry}
-		}
-
-	case ret.Rpc_ListQuests:
-		rep := &ret.ListQuests_Reply{}
-		defs := questMod.Defs()
-		for _, qp := range questMod.List() {
-			def := defs[qp.QuestID]
-			rep.Quests = append(rep.Quests, &ret.QuestView{
-				QuestId:       qp.QuestID,
-				Title:         def.Title,
-				RequiredKills: def.RequiredKills,
-				Accepted:      qp.Accepted,
-				Kills:         qp.Kills,
-				Completed:     qp.Completed,
-				Claimed:       qp.Claimed,
-			})
-		}
-		out = rep
-
-	case ret.Rpc_AcceptQuest:
-		var req ret.AcceptQuest_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.QuestId == "" {
-			reply.Code = 400
-			return reply
-		}
-		var qp *iface.QuestProgress
-		qp, err = questMod.Accept(req.QuestId)
-		if err == nil {
-			def := questMod.Defs()[req.QuestId]
-			out = &ret.AcceptQuest_Reply{Quest: &ret.QuestView{
-				QuestId: qp.QuestID, Title: def.Title, Accepted: qp.Accepted,
-				Kills: qp.Kills, RequiredKills: def.RequiredKills, Completed: qp.Completed, Claimed: qp.Claimed,
-			}}
-		}
-
-	case ret.Rpc_ClaimQuestReward:
-		var req ret.ClaimQuestReward_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.QuestId == "" {
-			reply.Code = 400
-			return reply
-		}
-		var gold int64
-		gold, err = questMod.ClaimReward(req.QuestId)
-		if err == nil {
-			out = &ret.ClaimQuestReward_Reply{QuestId: req.QuestId, RewardGold: gold}
-		}
-
-	case ret.Rpc_GetProgression:
-		out = &ret.GetProgression_Reply{
-			Gold:                 walletMod.Balance(iface.CurrencyGold),
-			Gems:                 walletMod.Balance(iface.CurrencyGems),
-			ActiveMount:          mountMod.ActiveMount(),
-			UnlockedAchievements: achMod.UnlockedIDs(),
-		}
-
-	case ret.Rpc_ToggleMount:
-		var req ret.ToggleMount_Request
-		if proto.Unmarshal(r.Data, &req) != nil {
-			reply.Code = 400
-			return reply
-		}
-		if req.MountId == 0 {
-			mountMod.Dismount()
-		} else {
-			_, err = mountMod.Mount(req.MountId)
-		}
-		if err == nil {
-			snap := attrMod.Recompute(0, false)
-			_, _ = attrMod.SyncWithRetry(ctx, 3, time.Millisecond, pushAttr)
-			out = &ret.ToggleMount_Reply{ActiveMount: mountMod.ActiveMount(), SpeedCm: snap.SpeedCm}
-		}
-
-	case ret.Rpc_GetSeasonRank:
-		var req ret.GetSeasonRank_Request
-		if len(r.Data) > 0 && proto.Unmarshal(r.Data, &req) != nil {
-			reply.Code = 400
-			return reply
-		}
-		sRef, ok := h.seasonRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errSeasonActorUnavailable.Error()
-			return reply
-		}
-		sr, askErr := grain.Ask[*pbi.SeasonQueryTopReply](ctx, sRef, &pbi.SeasonQueryTop{SeasonId: req.SeasonId, Limit: req.Limit})
-		if askErr != nil {
-			err = askErr
-		} else {
-			out = &ret.GetSeasonRank_Reply{SeasonId: sr.SeasonId, Rows: sr.Rows}
-		}
-
-	case ret.Rpc_ClaimSeasonReward:
-		reply.Code = 501
-		reply.Msg = "season settlement not enabled"
-		return reply
-
-	case ret.Rpc_SwitchInstance:
-		var req ret.SwitchInstance_Request
-		if proto.Unmarshal(r.Data, &req) != nil || req.MapId == "" {
-			reply.Code = 400
-			return reply
-		}
-		cRef, ok := h.combatRef()
-		if !ok {
-			reply.Code = 503
-			reply.Msg = errCombatActorUnavailable.Error()
-			return reply
-		}
-		ir, askErr := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
-			Uid:         uid.Number,
-			WorldId:     "w1",
-			MapId:       req.MapId,
-			FromSceneId: p.curSceneID,
-			ToSceneId:   req.SceneId,
-		})
-		if askErr != nil {
-			err = askErr
-		} else if !ir.Ok {
-			err = errors.New(ir.Msg)
-		} else {
-			p.curSceneID = ir.SceneId
-			out = &ret.SwitchInstance_Reply{WorldId: ir.WorldId, MapId: ir.MapId, SceneId: ir.SceneId}
-		}
-
-	default:
-		reply.Code = 404
-		return reply
+	return &iface.ClientCall{
+		ServerID:     serverID,
+		RefreshStats: func() *pbi.AttrSnapshot { return h.RefreshPlayerStats(p) },
+		SyncAttr:     pushAttr,
 	}
+}
 
-	if err != nil {
-		reply.Code = 409
-		reply.Msg = err.Error()
-		return reply
+// HandleRPC dispatches a formal client ReqPack through p's unified module-owned ClientDispatcher.
+func (h *GameplayHub) HandleRPC(ctx context.Context, p *Player, serverID string, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+	if p == nil || p.Character() == nil {
+		return &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId, Code: 500, Msg: "player character not loaded"}
 	}
-	raw, mErr := proto.Marshal(out)
-	if mErr != nil {
-		reply.Code = 500
-		return reply
-	}
-	reply.Data = raw
-	return reply
+	h.BindPlayerRPCs(p)
+	return p.DispatchClientRPC(ctx, h.NewClientCall(p, serverID, pushAttr), r)
 }

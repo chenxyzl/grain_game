@@ -84,7 +84,7 @@ type ItemEvent struct {
 	CharID     int64     `json:"charId"`
 	TxID       string    `json:"txId,omitempty"`
 	Event      string    `json:"event"` // "item_add" | "item_remove"
-	ItemUID    string    `json:"itemUid,omitempty"`
+	ItemUID    int64     `json:"itemUid,string,omitempty"`
 	TemplateID uint64    `json:"templateId"`
 	Delta      int32     `json:"delta"`
 	Before     int32     `json:"before"`

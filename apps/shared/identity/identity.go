@@ -1,10 +1,12 @@
 // Package identity defines identifiers shared across service boundaries.
 package identity
 
-// AccountID comes from Auth. CharacterID is assigned by Game.
-// Both use the positive BSON int64 range.
+// AccountID comes from Auth. CharacterID and ItemUID are assigned by Game.
+// All use the positive 63-bit BSON int64 range (1..math.MaxInt64) for native
+// compatibility with MongoDB BSON Int64, Godot GDScript int, and SQL BIGINT.
 type AccountID int64
 type CharacterID int64
+type ItemUID int64
 
 // SessionID identifies a login, not a bearer credential.
 type SessionID string

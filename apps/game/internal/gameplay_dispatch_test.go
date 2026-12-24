@@ -31,8 +31,6 @@ type recordingNPCActor struct {
 	events *[]npcSyncEvent
 }
 
-func (*recordingNPCActor) Started() {}
-func (*recordingNPCActor) PreStop() {}
 func (a *recordingNPCActor) Receive(ctx grain.Context) {
 	if ns, ok := ctx.Message().(*pbi.NPCSync); ok {
 		a.mu.Lock()
@@ -51,13 +49,14 @@ type testCombatActor struct {
 	npcCancels   map[uint64]context.CancelFunc
 }
 
-func (a *testCombatActor) Started() {
+func (a *testCombatActor) Started() error {
 	a.eng = combat.NewDefaultEngine()
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	a.instances.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
 	_, _ = a.instances.CreateInstance("w1", "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
+	return nil
 }
 
 func (a *testCombatActor) PreStop() {
@@ -270,8 +269,18 @@ func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testin
 	if rep := call(ret.Rpc_GetInventory, &ret.GetInventory_Request{}, &invOut); rep.Code != 0 || len(invOut.Bag) < 3 {
 		t.Fatalf("get inventory failed: %+v %+v", rep, &invOut)
 	}
+	var swordUID int64
+	for _, it := range invOut.Bag {
+		if it.TemplateId == 101 {
+			swordUID = it.Uid
+			break
+		}
+	}
+	if swordUID <= 0 {
+		t.Fatalf("expected positive 63-bit starter sword UID in bag: %+v", invOut.Bag)
+	}
 	var eqOut ret.EquipItem_Reply
-	if rep := call(ret.Rpc_EquipItem, &ret.EquipItem_Request{ItemUid: "starter_sword_5001"}, &eqOut); rep.Code != 0 || eqOut.WeaponModel != 2 || eqOut.Attack != 80 {
+	if rep := call(ret.Rpc_EquipItem, &ret.EquipItem_Request{ItemUid: swordUID}, &eqOut); rep.Code != 0 || eqOut.WeaponModel != 2 || eqOut.Attack != 80 {
 		t.Fatalf("equip sword failed: %+v %+v", rep, &eqOut)
 	}
 

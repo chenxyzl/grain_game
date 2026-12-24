@@ -26,7 +26,7 @@ var (
 type formalConnState struct {
 	sock        *socket
 	verified    *VerifiedSession
-	sess        grain.ActorRef
+	sess        *grain.ActorRef
 	authed      atomic.Bool
 	rejected    bool
 	hsTimer   *time.Timer
@@ -44,7 +44,7 @@ func (st *formalConnState) stopArea() {
 type guestConnState struct {
 	uid         string
 	sock        *socket
-	sess        grain.ActorRef
+	sess        *grain.ActorRef
 	joined    bool
 	stopWatch func()
 }
@@ -72,7 +72,7 @@ func (g *GateServer) onConnOpen(c aconn.Conn) error {
 		if sys == nil {
 			return errGateAuthUnavailable
 		}
-		sess, err := sys.Spawn(func() grain.Actor { return &session{player: gu.player} }, grain.WithKindName(common.SessionKind))
+		sess, err := sys.Spawn(func() grain.Actor { return &session{player: gu.player, isDisabled: g.IsRPCDisabled} }, grain.WithKindName(common.SessionKind))
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 			return errGateAuthUnavailable
 		}
 		sess, err := sys.Spawn(func() grain.Actor {
-			return &session{auth: verified, directMove: g.directMove}
+			return &session{auth: verified, directMove: g.directMove, isDisabled: g.IsRPCDisabled}
 		}, grain.WithKindName(common.SessionKind))
 		if err != nil {
 			return err

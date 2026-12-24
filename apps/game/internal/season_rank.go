@@ -106,11 +106,10 @@ func NewSeasonRankActor(board *arank.Service) grain.Actor {
 	return &seasonRankActor{board: board}
 }
 
-func (a *seasonRankActor) Started() {
+func (a *seasonRankActor) Started() error {
 	a.svc = NewSeasonRankService(a.board)
+	return nil
 }
-
-func (*seasonRankActor) PreStop() {}
 
 func (a *seasonRankActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {

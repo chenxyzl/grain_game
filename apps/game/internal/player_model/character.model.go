@@ -4,7 +4,7 @@ import "github.com/chenxyzl/gsgen/gsmodel"
 
 type CharItem struct {
 	gsmodel.DirtyModel `bson:"-"`
-	uid                string `bson:"uid"`
+	uid                int64  `bson:"uid"`
 	templateId         uint64 `bson:"templateId"`
 	count              int32  `bson:"count"`
 }
@@ -29,10 +29,11 @@ type CharBase struct {
 	posY               int32  `bson:"posY"`
 }
 
-// CharBag holds bag item slots owned by the Bag module.
+// CharBag holds bag item slots and persisted grant idempotency records owned by the Bag module.
 type CharBag struct {
 	gsmodel.DirtyModel `bson:"-"`
-	items              *gsmodel.DMap[string, *CharItem] `bson:"items,omitempty"`
+	items              *gsmodel.DMap[int64, *CharItem] `bson:"items,omitempty"`
+	seenGrantTx        *gsmodel.DMap[string, bool]     `bson:"seenGrantTx,omitempty"`
 }
 
 // CharEquip holds equipped item slots owned by the Equip module.

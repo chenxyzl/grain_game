@@ -33,16 +33,17 @@ type regionActor struct {
 	until    time.Time
 }
 
-func (a *regionActor) Started() {
+func (a *regionActor) Started() error {
 	a.feed.started = time.Now().UnixNano()
 	addr, err := world.ParseRegionAddress(a.Self().Name())
 	if err != nil {
-		panic(err)
+		return err
 	}
 	a.feed.key = addr.Coord
 	if sys := a.System(); sys != nil {
 		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
 	}
+	return nil
 }
 func (a *regionActor) PreStop() {
 	if sys := a.System(); sys != nil {

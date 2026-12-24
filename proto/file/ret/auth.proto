@@ -1,28 +1,34 @@
-//登录-非游戏服务器相关
 syntax = "proto3";
 package ret;
 option go_package = "grain_game/proto/gen/ret";
 
-//登录请求-返回token
-message Login {
-    message Request {
-        string acc = 1; //账户名或第三方的token
-    }
-    message Reply {
-        string token = 1;   //游戏内的token
-        string gateUrl = 2; //gate链接地址
-    }
+import "ret/options.proto";
+
+// 网关心跳
+message Heartbeat {
+  message Request {}
+  message Reply {}
 }
 
-// WSS 首帧一次性票据认证
+// WSS / TCP / KCP 首帧一次性票据认证
 message AuthHandshake {
-    message Request {
-        string ticket = 1; //一次性入服票据，禁止写入 URL、日志或指标
-    }
-    message Reply {
-        int64 account_id = 1;
-        string session_id = 2;
-        int64 conn_gen = 3;
-        int64 expires_at_unix = 4;
-    }
+  message Request {
+    string ticket = 1; // 一次性入服票据，禁止写入 URL、日志或指标
+  }
+  message Reply {
+    int64 account_id = 1;
+    string session_id = 2;
+    int64 conn_gen = 3;
+    int64 expires_at_unix = 4;
+  }
+}
+
+service GatewayAuthService {
+  option (ret.service) = { id_min: 10000, id_max: 10099 };
+  rpc Heartbeat(Heartbeat.Request) returns (Heartbeat.Reply) {
+    option (ret.rpc) = { id: 10000, target: ROUTE_GATE, auth: AUTH_PUBLIC, retryable: true };
+  }
+  rpc AuthHandshake(AuthHandshake.Request) returns (AuthHandshake.Reply) {
+    option (ret.rpc) = { id: 10001, target: ROUTE_GATE, auth: AUTH_PUBLIC };
+  }
 }

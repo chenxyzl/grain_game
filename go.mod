@@ -7,8 +7,9 @@ replace github.com/spf13/viper => github.com/chenxyzl/viper v1.0.5
 require (
 	github.com/chenxyzl/aconn v1.0.1-0.20261224050702-3d3d6d940c1c
 	github.com/chenxyzl/arank v1.0.1
-	github.com/chenxyzl/grain v1.3.2
+	github.com/chenxyzl/grain v1.4.1
 	github.com/chenxyzl/gsgen/gsmodel v0.0.0-20261222123440-5cbf5f6c0e92
+	github.com/golang/protobuf v1.5.4
 	github.com/gomodule/redigo v1.9.3
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2
@@ -34,7 +35,6 @@ require (
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/pool v0.2.1 // indirect
 	github.com/gobwas/ws v1.4.0 // indirect
-	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

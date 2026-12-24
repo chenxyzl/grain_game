@@ -11,11 +11,11 @@ func TestTradeDocBSONRoundTripAndDirtyDelta(t *testing.T) {
 	acc := new(AccountLedgerDoc)
 	acc.SetId(1001)
 	acc.SetGold(500)
-	items := gsmodel.NewDMap[string, *TradeItemDoc]()
+	items := gsmodel.NewDMap[int64, *TradeItemDoc]()
 	it := new(TradeItemDoc)
-	it.SetUid("sword_1")
+	it.SetUid(2000000000001)
 	it.SetTemplateId(101)
-	items.Set("sword_1", it)
+	items.Set(2000000000001, it)
 	acc.SetItems(items)
 
 	raw, err := bson.Marshal(acc)
@@ -27,24 +27,24 @@ func TestTradeDocBSONRoundTripAndDirtyDelta(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded.CleanDirty()
-	if loaded.GetGold() != 500 || loaded.GetItems().Get("sword_1").GetTemplateId() != 101 {
+	if loaded.GetGold() != 500 || loaded.GetItems().Get(2000000000001).GetTemplateId() != 101 {
 		t.Fatalf("account ledger round-trip mismatch: %s", loaded.String())
 	}
 
 	loaded.SetGold(350)
-	loaded.GetItems().Remove("sword_1")
+	loaded.GetItems().Remove(2000000000001)
 	delta := bson.M{}
 	loaded.BuildBson(delta, "")
 	set, _ := delta["$set"].(bson.M)
 	unset, _ := delta["$unset"].(bson.M)
-	if set["gold"] != int64(350) || unset["items.sword_1"] == nil {
+	if set["gold"] != int64(350) || unset["items.2000000000001"] == nil {
 		t.Fatalf("unexpected ledger dirty delta: %#v", delta)
 	}
 
 	l := new(ListingDoc)
 	l.SetId("auc_1")
 	l.SetSeller(1001)
-	l.SetItemUid("sword_1")
+	l.SetItemUid(2000000000001)
 	l.SetItemTemplateId(101)
 	l.SetPriceGold(150)
 	l.SetStatus("open")

@@ -1,13 +1,15 @@
 package giface
 
 import (
+	"context"
 	"errors"
+	"grain_game/apps/shared/testkit"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"testing"
+	"time"
 
 	"github.com/chenxyzl/grain"
-	"google.golang.org/protobuf/proto"
 )
 
 type iTestEntity interface {
@@ -63,20 +65,6 @@ func newTestEntity(id uint64) *testEntity {
 	return e
 }
 
-type fakeContext struct {
-	msg     proto.Message
-	replied proto.Message
-	err     error
-}
-
-func (c *fakeContext) Target() grain.ActorRef      { return nil }
-func (c *fakeContext) Sender() grain.ActorRef      { return nil }
-func (c *fakeContext) MessageID() uint64           { return 1 }
-func (c *fakeContext) Message() proto.Message      { return c.msg }
-func (c *fakeContext) Reply(message proto.Message) { c.replied = message }
-func (c *fakeContext) ReplyError(err error)        { c.err = err }
-func (c *fakeContext) Forward(grain.ActorRef)      {}
-
 func TestEntityModules(t *testing.T) {
 	entity := newTestEntity(1001)
 	entity.RegisterModule[iAlphaModule](&alphaModule{})
@@ -126,45 +114,50 @@ func TestGetMustMissingPanicsRetError(t *testing.T) {
 }
 
 func TestRouterHandleAndHandleAsk(t *testing.T) {
-	entity := newTestEntity(9)
-	entity.RegisterModule[iAlphaModule](&alphaModule{})
-	alpha := entity.GetModuleMust[iAlphaModule]()
+	sys := testkit.StartGrainSystem(t, testkit.NewTestAppName("giface"))
+	ticked := make(chan struct{}, 1)
 
-	ticked := false
-	entity.Handle(func(_ grain.Context, _ *pbi.Tick) {
-		ticked = true
+	ref, err := sys.Spawn(func() grain.Actor {
+		entity := newTestEntity(9)
+		entity.RegisterModule[iAlphaModule](&alphaModule{})
+		alpha := entity.GetModuleMust[iAlphaModule]()
+
+		entity.Handle(func(_ grain.Context, _ *pbi.Tick) {
+			select {
+			case ticked <- struct{}{}:
+			default:
+			}
+		})
+
+		// 模块直接通过 BaseModule 泛型方法向实体注册 Ask 处理器
+		alpha.(*alphaModule).HandleAsk(func(_ grain.Context, req *pbi.PlayerFlush) (*pbi.PlayerFlushReply, error) {
+			if req.GetCharacterId() <= 0 {
+				return nil, errors.New("invalid character id")
+			}
+			return &pbi.PlayerFlushReply{Ok: true}, nil
+		})
+		return entity
 	})
+	if err != nil {
+		t.Fatalf("spawn entity failed: %v", err)
+	}
 
-	// 模块直接通过 BaseModule 泛型方法向实体注册 Ask 处理器
-	alpha.(*alphaModule).HandleAsk(func(_ grain.Context, req *pbi.SendMail_Request) (*pbi.SendMail_Reply, error) {
-		if req.GetMail() == nil {
-			return nil, errors.New("empty mail")
-		}
-		return &pbi.SendMail_Reply{}, nil
-	})
-
-	ctxTick := &fakeContext{msg: &pbi.Tick{}}
-	if !entity.Dispatch(ctxTick) || !ticked {
+	ref.Tell(&pbi.Tick{})
+	select {
+	case <-ticked:
+	case <-time.After(2 * time.Second):
 		t.Fatal("expected tick handled")
 	}
 
-	ctxOk := &fakeContext{msg: &pbi.SendMail_Request{Mail: &pbi.MailTemplate{}}}
-	if !entity.Dispatch(ctxOk) {
-		t.Fatal("expected send mail request handled")
-	}
-	if _, ok := ctxOk.replied.(*pbi.SendMail_Reply); !ok || ctxOk.err != nil {
-		t.Fatalf("unexpected reply=%v err=%v", ctxOk.replied, ctxOk.err)
-	}
-
-	ctxErr := &fakeContext{msg: &pbi.SendMail_Request{}}
-	if !entity.Dispatch(ctxErr) {
-		t.Fatal("expected error send mail request handled")
-	}
-	if ctxErr.err == nil || ctxErr.replied != nil {
-		t.Fatalf("expected reply error, got reply=%v err=%v", ctxErr.replied, ctxErr.err)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	reply, err := grain.Ask[*pbi.PlayerFlushReply](ctx, ref, &pbi.PlayerFlush{CharacterId: 1001})
+	if err != nil || reply == nil || !reply.Ok {
+		t.Fatalf("expected flush reply, got reply=%v err=%v", reply, err)
 	}
 
-	if entity.Dispatch(&fakeContext{msg: &pbi.Offline_Notify{}}) {
-		t.Fatal("unexpected dispatch for unregistered message")
+	_, err = grain.Ask[*pbi.PlayerFlushReply](ctx, ref, &pbi.PlayerFlush{})
+	if err == nil {
+		t.Fatal("expected error reply for invalid character id")
 	}
 }

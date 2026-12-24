@@ -37,13 +37,14 @@ func NewCombatActorWithRespawnDelay(delay time.Duration) grain.Actor {
 	return &combatActor{respawnDelay: delay}
 }
 
-func (a *combatActor) Started() {
+func (a *combatActor) Started() error {
 	a.eng = combat.NewDefaultEngine()
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	a.instances.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
 	_, _ = a.instances.CreateInstance("w1", "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
+	return nil
 }
 
 func (a *combatActor) PreStop() {

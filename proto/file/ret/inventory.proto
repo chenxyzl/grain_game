@@ -1,0 +1,65 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message BagItemView {
+  int64 uid = 1;
+  uint64 template_id = 2;
+  int32 count = 3;
+  string slot = 4;
+}
+
+message GetInventory {
+  message Request {}
+  message Reply {
+    repeated BagItemView bag = 1;
+    repeated BagItemView equipped = 2;
+    int32 max_hp = 3;
+    int32 attack = 4;
+    int32 defense = 5;
+    uint32 speed_cm = 6;
+    uint32 weapon_model = 7;
+  }
+}
+
+message EquipItem {
+  message Request {
+    int64 item_uid = 1;
+  }
+  message Reply {
+    string slot = 1;
+    int32 max_hp = 2;
+    int32 attack = 3;
+    int32 defense = 4;
+    uint32 speed_cm = 5;
+    uint32 weapon_model = 6;
+  }
+}
+
+message UnequipItem {
+  message Request {
+    string slot = 1;
+  }
+  message Reply {
+    int32 max_hp = 1;
+    int32 attack = 2;
+    int32 defense = 3;
+    uint32 speed_cm = 4;
+    uint32 weapon_model = 5;
+  }
+}
+
+service InventoryService {
+  option (ret.service) = { id_min: 10600, id_max: 10699 };
+  rpc GetInventory(GetInventory.Request) returns (GetInventory.Reply) {
+    option (ret.rpc) = { id: 10600, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc EquipItem(EquipItem.Request) returns (EquipItem.Reply) {
+    option (ret.rpc) = { id: 10601, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc UnequipItem(UnequipItem.Request) returns (UnequipItem.Reply) {
+    option (ret.rpc) = { id: 10602, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+}

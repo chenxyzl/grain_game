@@ -6,6 +6,7 @@ import (
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
+	"grain_game/apps/shared/idgen"
 )
 
 var _ iface.IQuest = (*Quest)(nil)
@@ -89,7 +90,7 @@ func (m *Quest) RecordKill(killEventID string, npcTemplate uint32, dropTemplate 
 	sk.Set(killKey, true)
 
 	if dropTemplate > 0 && m.bag != nil {
-		if err := m.bag.AddItem(iface.BagItem{UID: "drop:" + killEventID, TemplateID: dropTemplate, Count: 1}); err == nil {
+		if err := m.bag.AddItem(iface.BagItem{UID: idgen.NextItemUID(), TemplateID: dropTemplate, Count: 1}); err == nil {
 			dropped = true
 		}
 	}
@@ -134,7 +135,7 @@ func (m *Quest) ClaimReward(questID string) (int64, error) {
 		if cnt <= 0 {
 			cnt = 1
 		}
-		if err := m.bag.AddItem(iface.BagItem{UID: "quest:" + questID, TemplateID: def.RewardItemTemplate, Count: cnt}); err != nil {
+		if err := m.bag.AddItem(iface.BagItem{UID: idgen.NextItemUID(), TemplateID: def.RewardItemTemplate, Count: cnt}); err != nil {
 			return 0, err
 		}
 	}

@@ -602,7 +602,7 @@ var File_ret_move_proto protoreflect.FileDescriptor
 
 const file_ret_move_proto_rawDesc = "" +
 	"\n" +
-	"\x0eret/move.proto\x12\x03ret\"\x8d\x06\n" +
+	"\x0eret/move.proto\x12\x03ret\x1a\x11ret/options.proto\"\x8d\x06\n" +
 	"\x04Move\x1aF\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02dx\x18\x01 \x01(\x11R\x02dx\x12\x0e\n" +
@@ -650,7 +650,12 @@ const file_ret_move_proto_rawDesc = "" +
 	"\ainitial\x18\x02 \x01(\bR\ainitial\x12*\n" +
 	"\aentered\x18\x03 \x03(\v2\x10.ret.Move.NearbyR\aentered\x12*\n" +
 	"\aupdated\x18\x04 \x03(\v2\x10.ret.Move.NearbyR\aupdated\x12$\n" +
-	"\x04left\x18\x05 \x03(\v2\x10.ret.Move.NearbyR\x04leftB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
+	"\x04left\x18\x05 \x03(\v2\x10.ret.Move.NearbyR\x04left2\xd7\x01\n" +
+	"\x10WorldSyncService\x127\n" +
+	"\x04Move\x12\x11.ret.Move.Request\x1a\x0f.ret.Move.Reply\"\v\x8a\xb5\x18\a\b\xa0Q\x10\x03\x18\x02\x12D\n" +
+	"\tWatchArea\x12\x16.ret.WatchArea.Request\x1a\x14.ret.WatchArea.Reply\"\t\x8a\xb5\x18\x05\b\xa1Q\x18\x02\x128\n" +
+	"\tAreaDelta\x12\x0e.ret.AreaDelta\x1a\x0e.ret.AreaDelta\"\v\x8a\xb5\x18\a\b\xa2Q\x18\x020\x01\x1a\n" +
+	"\x92\xb5\x18\x06\b\xa0Q\x10\x83RB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
 	file_ret_move_proto_rawDescOnce sync.Once
@@ -680,8 +685,14 @@ var file_ret_move_proto_depIdxs = []int32{
 	4, // 1: ret.AreaDelta.updated:type_name -> ret.Move.Nearby
 	4, // 2: ret.AreaDelta.left:type_name -> ret.Move.Nearby
 	4, // 3: ret.Move.Reply.nearby:type_name -> ret.Move.Nearby
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
+	3, // 4: ret.WorldSyncService.Move:input_type -> ret.Move.Request
+	6, // 5: ret.WorldSyncService.WatchArea:input_type -> ret.WatchArea.Request
+	2, // 6: ret.WorldSyncService.AreaDelta:input_type -> ret.AreaDelta
+	5, // 7: ret.WorldSyncService.Move:output_type -> ret.Move.Reply
+	7, // 8: ret.WorldSyncService.WatchArea:output_type -> ret.WatchArea.Reply
+	2, // 9: ret.WorldSyncService.AreaDelta:output_type -> ret.AreaDelta
+	7, // [7:10] is the sub-list for method output_type
+	4, // [4:7] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
 	4, // [4:4] is the sub-list for extension extendee
 	0, // [0:4] is the sub-list for field type_name
@@ -692,6 +703,7 @@ func file_ret_move_proto_init() {
 	if File_ret_move_proto != nil {
 		return
 	}
+	file_ret_options_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
@@ -700,7 +712,7 @@ func file_ret_move_proto_init() {
 			NumEnums:      0,
 			NumMessages:   8,
 			NumExtensions: 0,
-			NumServices:   0,
+			NumServices:   1,
 		},
 		GoTypes:           file_ret_move_proto_goTypes,
 		DependencyIndexes: file_ret_move_proto_depIdxs,

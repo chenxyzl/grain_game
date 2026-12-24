@@ -6,6 +6,7 @@ import (
 
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 )
 
 // SaveMode defines how character persistence writes to MongoDB.
@@ -28,4 +29,5 @@ type IPlayer interface {
 	ServerID() string
 	MarkDeleted(now time.Time) bool
 	Save(ctx context.Context, mode SaveMode) error
+	ClientDispatcher() *rpcx.Dispatcher[*ClientCall]
 }

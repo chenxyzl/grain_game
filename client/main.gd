@@ -792,8 +792,8 @@ func _build_bag_ui(layer: CanvasLayer):
 	bag_list.custom_minimum_size = Vector2(420, 195)
 	bag_list.item_activated.connect(func(idx: int):
 		if idx >= 0 and idx < known_bag.size():
-			var uid: String = str(known_bag[idx].get("uid", ""))
-			if not uid.is_empty():
+			var uid: int = int(known_bag[idx].get("uid", 0))
+			if uid > 0:
 				net.equip_item(uid)
 	)
 	v.add_child(bag_list)
@@ -809,7 +809,7 @@ func _build_bag_ui(layer: CanvasLayer):
 		if sel.is_empty():
 			last_notice = "请先在背包中点选一件装备"
 			return
-		net.equip_item(str(known_bag[sel[0]].get("uid", "")))
+		net.equip_item(int(known_bag[sel[0]].get("uid", 0)))
 	)
 	btns.add_child(b_eq)
 	var b_eq_all := Button.new()
@@ -819,7 +819,7 @@ func _build_bag_ui(layer: CanvasLayer):
 		for it in known_bag:
 			var tid: int = int(it.get("template_id", 0))
 			if tid == 101 or tid == 102 or tid == 201 or tid == 301:
-				net.equip_item(str(it.get("uid", "")))
+				net.equip_item(int(it.get("uid", 0)))
 	)
 	btns.add_child(b_eq_all)
 	var b_un_all := Button.new()

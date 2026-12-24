@@ -2,6 +2,7 @@ package internal
 
 import (
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/rpcmeta"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"testing"
@@ -36,9 +37,34 @@ func TestBatchRecovery(t *testing.T) {
 	}
 }
 func TestRetryPolicy(t *testing.T) {
+	check := func(r *ret.ReqPack) bool {
+		spec, _ := rpcmeta.Lookup(r.RpcId)
+		return isRetryable(spec, r)
+	}
 	data, _ := proto.Marshal(&ret.Move_Request{Dx: 1})
-	if retryable(&ret.ReqPack{RpcId: int32(ret.Rpc_Move), Data: data}) || retryable(&ret.ReqPack{RpcId: int32(ret.Rpc_CheckIn)}) || !retryable(&ret.ReqPack{RpcId: int32(ret.Rpc_Move)}) {
+	if check(&ret.ReqPack{RpcId: int32(ret.Rpc_Move), Data: data}) || check(&ret.ReqPack{RpcId: int32(ret.Rpc_CheckIn)}) || !check(&ret.ReqPack{RpcId: int32(ret.Rpc_Move)}) {
 		t.Fatal("unsafe retry policy")
+	}
+	if !check(&ret.ReqPack{RpcId: int32(ret.Rpc_GetUserInfo)}) || !check(&ret.ReqPack{RpcId: int32(ret.Rpc_GetRank)}) {
+		t.Fatal("expected read-only RPCs to be retryable via rpcmeta")
+	}
+}
+
+func TestGateCircuitBreaker(t *testing.T) {
+	g := NewGateServer("/ws", "127.0.0.1", "0", GateOptions{})
+	if g.IsRPCDisabled(int32(ret.Rpc_ListAuction)) {
+		t.Fatal("expected RPC enabled by default")
+	}
+	g.SetDisabledRPCs([]int32{int32(ret.Rpc_ListAuction), int32(ret.Rpc_DirectTrade)})
+	if !g.IsRPCDisabled(int32(ret.Rpc_ListAuction)) || !g.IsRPCDisabled(int32(ret.Rpc_DirectTrade)) {
+		t.Fatal("expected disabled RPCs to be blocked")
+	}
+	if g.IsRPCDisabled(int32(ret.Rpc_EquipItem)) {
+		t.Fatal("unexpected block on non-listed RPC")
+	}
+	g.SetDisabledRPCs(nil)
+	if g.IsRPCDisabled(int32(ret.Rpc_ListAuction)) {
+		t.Fatal("expected clearing disabled RPCs to re-enable")
 	}
 }
 

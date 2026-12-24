@@ -90,8 +90,6 @@ type testAccountActor struct {
 	st *testClusterState
 }
 
-func (*testAccountActor) Started() {}
-func (*testAccountActor) PreStop() {}
 func (a *testAccountActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.AccountRPC:
@@ -143,8 +141,6 @@ type testPlayerActor struct {
 	st *testClusterState
 }
 
-func (*testPlayerActor) Started() {}
-func (*testPlayerActor) PreStop() {}
 func (a *testPlayerActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.CharacterRPC:
@@ -172,8 +168,6 @@ type testAvatarActor struct {
 	st *testAvatarState
 }
 
-func (*testAvatarActor) Started() {}
-func (*testAvatarActor) PreStop() {}
 func (a *testAvatarActor) Receive(ctx grain.Context) {
 	m, ok := ctx.Message().(*pbi.SceneMove)
 	if !ok {

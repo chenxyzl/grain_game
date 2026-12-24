@@ -1,0 +1,131 @@
+syntax = "proto3";
+package inner;
+option go_package = "grain_game/proto/gen/inner;pbi";
+
+import "ret/move.proto";
+import "ret/progression.proto";
+
+// Game service internal actor messages: PlayerActor, AccountActor, and SeasonRankActor.
+
+message AttrSnapshot {
+  uint64 uid = 1;
+  uint64 revision = 2;
+  int32 max_hp = 3;
+  int32 attack = 4;
+  int32 defense = 5;
+  uint32 speed_cm = 6;
+  uint32 attack_speed_ms = 7;
+  uint32 radius_cm = 8;
+  uint32 weapon_model = 9;
+  uint32 faction = 10;
+  uint32 mount_id = 11;
+  int32 current_hp = 12;
+  bool has_current_hp = 13;
+}
+
+message AttrSyncReply {
+  bool applied = 1;
+  uint64 revision = 2;
+  int32 current_hp = 3;
+  bool need_resync = 4;
+}
+
+message AttrPullRequest {
+  uint64 uid = 1;
+}
+
+message MoveSync {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  ret.Move.Reply move = 3;
+}
+
+// PlayerFlush wakes the owning PlayerActor to immediately flush dirty character state.
+message PlayerFlush {
+  int64 character_id = 1;
+  string reason = 2;
+}
+
+message PlayerFlushReply {
+  bool ok = 1;
+  string msg = 2;
+}
+
+// PlayerPrepare wakes the owning PlayerActor on character select to load persisted state
+// and return the authoritative attribute snapshot for World Avatar synchronization.
+message PlayerPrepare {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string server_id = 3;
+  bool has_spawn = 4;
+  sint32 spawn_x = 5;
+  sint32 spawn_y = 6;
+  bool non_combat = 7;
+  int64 conn_gen = 8;
+  int64 lease_until_unix = 9;
+}
+
+// PlayerSessionSync propagates lease renewal or disconnect state from AccountActor to PlayerActor.
+message PlayerSessionSync {
+  int64 character_id = 1;
+  int64 conn_gen = 2;
+  int64 lease_until_unix = 3;
+  bool disconnected = 4;
+}
+
+// AccountTimerExpire is self-scheduled via AccountActor.ScheduleOnce for grace/lease expiry.
+message AccountTimerExpire {
+  int64 account_id = 1;
+  int64 conn_gen = 2;
+  string kind = 3; // "grace" | "lease"
+}
+
+// AccountForceEvict lets AdminActor evict an account's session via its owning AccountActor.
+message AccountForceEvict {
+  int64 account_id = 1;
+  string reason = 2;
+}
+
+message AccountForceEvictReply {
+  bool evicted = 1;
+  int64 character_id = 2;
+  int64 conn_gen = 3;
+}
+
+// OnlinePresenceUpdate notifies the singleton AdminActor of online session changes.
+message OnlinePresenceUpdate {
+  int64 account_id = 1;
+  int64 character_id = 2;
+  string session_id = 3;
+  int64 conn_gen = 4;
+  int64 lease_until_unix = 5;
+  bool offline = 6;
+}
+
+// SeasonRankActor messages (lock-free singleton actor in Game).
+message SeasonReportScore {
+  string report_id = 1;
+  int64 character_id = 2;
+  int64 delta = 3;
+}
+
+message SeasonQueryTop {
+  uint32 season_id = 1;
+  int32 limit = 2;
+}
+
+message SeasonQueryTopReply {
+  uint32 season_id = 1;
+  repeated ret.SeasonRankRow rows = 2;
+}
+
+message SeasonClaimReward {
+  uint32 season_id = 1;
+  int64 character_id = 2;
+}
+
+message SeasonClaimRewardReply {
+  bool ok = 1;
+  int64 reward_gold = 2;
+  string msg = 3;
+}

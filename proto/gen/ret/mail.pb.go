@@ -21,6 +21,43 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// 兼容批量按 ID 查询邮件
+type GetMails struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMails) Reset() {
+	*x = GetMails{}
+	mi := &file_ret_mail_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMails) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMails) ProtoMessage() {}
+
+func (x *GetMails) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_mail_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMails.ProtoReflect.Descriptor instead.
+func (*GetMails) Descriptor() ([]byte, []int) {
+	return file_ret_mail_proto_rawDescGZIP(), []int{0}
+}
+
 type MailHeader struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	MailId         uint64                 `protobuf:"varint,1,opt,name=mail_id,json=mailId,proto3" json:"mail_id,omitempty"`
@@ -42,7 +79,7 @@ type MailHeader struct {
 
 func (x *MailHeader) Reset() {
 	*x = MailHeader{}
-	mi := &file_ret_mail_proto_msgTypes[0]
+	mi := &file_ret_mail_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54,7 +91,7 @@ func (x *MailHeader) String() string {
 func (*MailHeader) ProtoMessage() {}
 
 func (x *MailHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[0]
+	mi := &file_ret_mail_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67,7 +104,7 @@ func (x *MailHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailHeader.ProtoReflect.Descriptor instead.
 func (*MailHeader) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *MailHeader) GetMailId() uint64 {
@@ -173,7 +210,7 @@ type MailDetail struct {
 
 func (x *MailDetail) Reset() {
 	*x = MailDetail{}
-	mi := &file_ret_mail_proto_msgTypes[1]
+	mi := &file_ret_mail_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -185,7 +222,7 @@ func (x *MailDetail) String() string {
 func (*MailDetail) ProtoMessage() {}
 
 func (x *MailDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[1]
+	mi := &file_ret_mail_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -198,7 +235,7 @@ func (x *MailDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MailDetail.ProtoReflect.Descriptor instead.
 func (*MailDetail) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *MailDetail) GetHeader() *MailHeader {
@@ -237,7 +274,7 @@ type ListMailHeaders struct {
 
 func (x *ListMailHeaders) Reset() {
 	*x = ListMailHeaders{}
-	mi := &file_ret_mail_proto_msgTypes[2]
+	mi := &file_ret_mail_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -249,7 +286,7 @@ func (x *ListMailHeaders) String() string {
 func (*ListMailHeaders) ProtoMessage() {}
 
 func (x *ListMailHeaders) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[2]
+	mi := &file_ret_mail_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -262,7 +299,7 @@ func (x *ListMailHeaders) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMailHeaders.ProtoReflect.Descriptor instead.
 func (*ListMailHeaders) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{2}
+	return file_ret_mail_proto_rawDescGZIP(), []int{3}
 }
 
 type ReadMail struct {
@@ -273,7 +310,7 @@ type ReadMail struct {
 
 func (x *ReadMail) Reset() {
 	*x = ReadMail{}
-	mi := &file_ret_mail_proto_msgTypes[3]
+	mi := &file_ret_mail_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -285,7 +322,7 @@ func (x *ReadMail) String() string {
 func (*ReadMail) ProtoMessage() {}
 
 func (x *ReadMail) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[3]
+	mi := &file_ret_mail_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -298,7 +335,7 @@ func (x *ReadMail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMail.ProtoReflect.Descriptor instead.
 func (*ReadMail) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{3}
+	return file_ret_mail_proto_rawDescGZIP(), []int{4}
 }
 
 type ClaimMail struct {
@@ -309,7 +346,7 @@ type ClaimMail struct {
 
 func (x *ClaimMail) Reset() {
 	*x = ClaimMail{}
-	mi := &file_ret_mail_proto_msgTypes[4]
+	mi := &file_ret_mail_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +358,7 @@ func (x *ClaimMail) String() string {
 func (*ClaimMail) ProtoMessage() {}
 
 func (x *ClaimMail) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[4]
+	mi := &file_ret_mail_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +371,7 @@ func (x *ClaimMail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimMail.ProtoReflect.Descriptor instead.
 func (*ClaimMail) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{4}
+	return file_ret_mail_proto_rawDescGZIP(), []int{5}
 }
 
 type ClaimAllMails struct {
@@ -345,7 +382,7 @@ type ClaimAllMails struct {
 
 func (x *ClaimAllMails) Reset() {
 	*x = ClaimAllMails{}
-	mi := &file_ret_mail_proto_msgTypes[5]
+	mi := &file_ret_mail_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +394,7 @@ func (x *ClaimAllMails) String() string {
 func (*ClaimAllMails) ProtoMessage() {}
 
 func (x *ClaimAllMails) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[5]
+	mi := &file_ret_mail_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +407,7 @@ func (x *ClaimAllMails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimAllMails.ProtoReflect.Descriptor instead.
 func (*ClaimAllMails) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{5}
+	return file_ret_mail_proto_rawDescGZIP(), []int{6}
 }
 
 type DeleteMail struct {
@@ -381,7 +418,7 @@ type DeleteMail struct {
 
 func (x *DeleteMail) Reset() {
 	*x = DeleteMail{}
-	mi := &file_ret_mail_proto_msgTypes[6]
+	mi := &file_ret_mail_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -393,7 +430,7 @@ func (x *DeleteMail) String() string {
 func (*DeleteMail) ProtoMessage() {}
 
 func (x *DeleteMail) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[6]
+	mi := &file_ret_mail_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -406,7 +443,7 @@ func (x *DeleteMail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMail.ProtoReflect.Descriptor instead.
 func (*DeleteMail) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{6}
+	return file_ret_mail_proto_rawDescGZIP(), []int{7}
 }
 
 type DeleteReadMails struct {
@@ -417,7 +454,7 @@ type DeleteReadMails struct {
 
 func (x *DeleteReadMails) Reset() {
 	*x = DeleteReadMails{}
-	mi := &file_ret_mail_proto_msgTypes[7]
+	mi := &file_ret_mail_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -429,7 +466,7 @@ func (x *DeleteReadMails) String() string {
 func (*DeleteReadMails) ProtoMessage() {}
 
 func (x *DeleteReadMails) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[7]
+	mi := &file_ret_mail_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -442,7 +479,7 @@ func (x *DeleteReadMails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteReadMails.ProtoReflect.Descriptor instead.
 func (*DeleteReadMails) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{7}
+	return file_ret_mail_proto_rawDescGZIP(), []int{8}
 }
 
 type SendPlayerMail struct {
@@ -453,7 +490,7 @@ type SendPlayerMail struct {
 
 func (x *SendPlayerMail) Reset() {
 	*x = SendPlayerMail{}
-	mi := &file_ret_mail_proto_msgTypes[8]
+	mi := &file_ret_mail_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -465,7 +502,7 @@ func (x *SendPlayerMail) String() string {
 func (*SendPlayerMail) ProtoMessage() {}
 
 func (x *SendPlayerMail) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[8]
+	mi := &file_ret_mail_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -478,10 +515,10 @@ func (x *SendPlayerMail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPlayerMail.ProtoReflect.Descriptor instead.
 func (*SendPlayerMail) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{8}
+	return file_ret_mail_proto_rawDescGZIP(), []int{9}
 }
 
-// 服务端主动推送新邮件红点通知 (Rpc_NewMail = 10003, sn = 0)
+// 服务端主动推送新邮件红点通知 (Rpc_NewMail = 10501, sn = 0)
 type NewMailNotify struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Header         *MailHeader            `protobuf:"bytes,1,opt,name=header,proto3" json:"header,omitempty"`
@@ -493,7 +530,7 @@ type NewMailNotify struct {
 
 func (x *NewMailNotify) Reset() {
 	*x = NewMailNotify{}
-	mi := &file_ret_mail_proto_msgTypes[9]
+	mi := &file_ret_mail_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -505,7 +542,7 @@ func (x *NewMailNotify) String() string {
 func (*NewMailNotify) ProtoMessage() {}
 
 func (x *NewMailNotify) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[9]
+	mi := &file_ret_mail_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,7 +555,7 @@ func (x *NewMailNotify) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NewMailNotify.ProtoReflect.Descriptor instead.
 func (*NewMailNotify) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{9}
+	return file_ret_mail_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NewMailNotify) GetHeader() *MailHeader {
@@ -542,6 +579,234 @@ func (x *NewMailNotify) GetUnclaimedCount() int32 {
 	return 0
 }
 
+type GetMails_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uids          []uint64               `protobuf:"varint,1,rep,packed,name=uids,proto3" json:"uids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMails_Request) Reset() {
+	*x = GetMails_Request{}
+	mi := &file_ret_mail_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMails_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMails_Request) ProtoMessage() {}
+
+func (x *GetMails_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_mail_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMails_Request.ProtoReflect.Descriptor instead.
+func (*GetMails_Request) Descriptor() ([]byte, []int) {
+	return file_ret_mail_proto_rawDescGZIP(), []int{0, 0}
+}
+
+func (x *GetMails_Request) GetUids() []uint64 {
+	if x != nil {
+		return x.Uids
+	}
+	return nil
+}
+
+type GetMails_Reply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mails         []*GetMails_Mail       `protobuf:"bytes,1,rep,name=mails,proto3" json:"mails,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMails_Reply) Reset() {
+	*x = GetMails_Reply{}
+	mi := &file_ret_mail_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMails_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMails_Reply) ProtoMessage() {}
+
+func (x *GetMails_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_mail_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMails_Reply.ProtoReflect.Descriptor instead.
+func (*GetMails_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_mail_proto_rawDescGZIP(), []int{0, 1}
+}
+
+func (x *GetMails_Reply) GetMails() []*GetMails_Mail {
+	if x != nil {
+		return x.Mails
+	}
+	return nil
+}
+
+type GetMails_Mail struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Tid           uint64                 `protobuf:"varint,2,opt,name=tid,proto3" json:"tid,omitempty"`
+	ToUid         uint64                 `protobuf:"varint,3,opt,name=toUid,proto3" json:"toUid,omitempty"`
+	FromUid       uint64                 `protobuf:"varint,4,opt,name=fromUid,proto3" json:"fromUid,omitempty"`
+	FromName      string                 `protobuf:"bytes,5,opt,name=fromName,proto3" json:"fromName,omitempty"`
+	Title         string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
+	Content       string                 `protobuf:"bytes,7,opt,name=content,proto3" json:"content,omitempty"`
+	Rewards       []*Item                `protobuf:"bytes,8,rep,name=rewards,proto3" json:"rewards,omitempty"`
+	Params        map[string]string      `protobuf:"bytes,9,rep,name=params,proto3" json:"params,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CreateTime    int64                  `protobuf:"varint,10,opt,name=createTime,proto3" json:"createTime,omitempty"`
+	ReadTime      bool                   `protobuf:"varint,11,opt,name=readTime,proto3" json:"readTime,omitempty"`
+	GetTime       bool                   `protobuf:"varint,12,opt,name=getTime,proto3" json:"getTime,omitempty"`
+	DeletedTime   bool                   `protobuf:"varint,13,opt,name=deletedTime,proto3" json:"deletedTime,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMails_Mail) Reset() {
+	*x = GetMails_Mail{}
+	mi := &file_ret_mail_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMails_Mail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMails_Mail) ProtoMessage() {}
+
+func (x *GetMails_Mail) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_mail_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMails_Mail.ProtoReflect.Descriptor instead.
+func (*GetMails_Mail) Descriptor() ([]byte, []int) {
+	return file_ret_mail_proto_rawDescGZIP(), []int{0, 2}
+}
+
+func (x *GetMails_Mail) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *GetMails_Mail) GetTid() uint64 {
+	if x != nil {
+		return x.Tid
+	}
+	return 0
+}
+
+func (x *GetMails_Mail) GetToUid() uint64 {
+	if x != nil {
+		return x.ToUid
+	}
+	return 0
+}
+
+func (x *GetMails_Mail) GetFromUid() uint64 {
+	if x != nil {
+		return x.FromUid
+	}
+	return 0
+}
+
+func (x *GetMails_Mail) GetFromName() string {
+	if x != nil {
+		return x.FromName
+	}
+	return ""
+}
+
+func (x *GetMails_Mail) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *GetMails_Mail) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *GetMails_Mail) GetRewards() []*Item {
+	if x != nil {
+		return x.Rewards
+	}
+	return nil
+}
+
+func (x *GetMails_Mail) GetParams() map[string]string {
+	if x != nil {
+		return x.Params
+	}
+	return nil
+}
+
+func (x *GetMails_Mail) GetCreateTime() int64 {
+	if x != nil {
+		return x.CreateTime
+	}
+	return 0
+}
+
+func (x *GetMails_Mail) GetReadTime() bool {
+	if x != nil {
+		return x.ReadTime
+	}
+	return false
+}
+
+func (x *GetMails_Mail) GetGetTime() bool {
+	if x != nil {
+		return x.GetTime
+	}
+	return false
+}
+
+func (x *GetMails_Mail) GetDeletedTime() bool {
+	if x != nil {
+		return x.DeletedTime
+	}
+	return false
+}
+
 type ListMailHeaders_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Offset        int32                  `protobuf:"varint,1,opt,name=offset,proto3" json:"offset,omitempty"`
@@ -552,7 +817,7 @@ type ListMailHeaders_Request struct {
 
 func (x *ListMailHeaders_Request) Reset() {
 	*x = ListMailHeaders_Request{}
-	mi := &file_ret_mail_proto_msgTypes[11]
+	mi := &file_ret_mail_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +829,7 @@ func (x *ListMailHeaders_Request) String() string {
 func (*ListMailHeaders_Request) ProtoMessage() {}
 
 func (x *ListMailHeaders_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[11]
+	mi := &file_ret_mail_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +842,7 @@ func (x *ListMailHeaders_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMailHeaders_Request.ProtoReflect.Descriptor instead.
 func (*ListMailHeaders_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{2, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{3, 0}
 }
 
 func (x *ListMailHeaders_Request) GetOffset() int32 {
@@ -606,7 +871,7 @@ type ListMailHeaders_Reply struct {
 
 func (x *ListMailHeaders_Reply) Reset() {
 	*x = ListMailHeaders_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[12]
+	mi := &file_ret_mail_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -618,7 +883,7 @@ func (x *ListMailHeaders_Reply) String() string {
 func (*ListMailHeaders_Reply) ProtoMessage() {}
 
 func (x *ListMailHeaders_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[12]
+	mi := &file_ret_mail_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -631,7 +896,7 @@ func (x *ListMailHeaders_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMailHeaders_Reply.ProtoReflect.Descriptor instead.
 func (*ListMailHeaders_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{2, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{3, 1}
 }
 
 func (x *ListMailHeaders_Reply) GetHeaders() []*MailHeader {
@@ -671,7 +936,7 @@ type ReadMail_Request struct {
 
 func (x *ReadMail_Request) Reset() {
 	*x = ReadMail_Request{}
-	mi := &file_ret_mail_proto_msgTypes[13]
+	mi := &file_ret_mail_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -683,7 +948,7 @@ func (x *ReadMail_Request) String() string {
 func (*ReadMail_Request) ProtoMessage() {}
 
 func (x *ReadMail_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[13]
+	mi := &file_ret_mail_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -696,7 +961,7 @@ func (x *ReadMail_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMail_Request.ProtoReflect.Descriptor instead.
 func (*ReadMail_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{3, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{4, 0}
 }
 
 func (x *ReadMail_Request) GetMailId() uint64 {
@@ -715,7 +980,7 @@ type ReadMail_Reply struct {
 
 func (x *ReadMail_Reply) Reset() {
 	*x = ReadMail_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[14]
+	mi := &file_ret_mail_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -727,7 +992,7 @@ func (x *ReadMail_Reply) String() string {
 func (*ReadMail_Reply) ProtoMessage() {}
 
 func (x *ReadMail_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[14]
+	mi := &file_ret_mail_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -740,7 +1005,7 @@ func (x *ReadMail_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadMail_Reply.ProtoReflect.Descriptor instead.
 func (*ReadMail_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{3, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{4, 1}
 }
 
 func (x *ReadMail_Reply) GetMail() *MailDetail {
@@ -759,7 +1024,7 @@ type ClaimMail_Request struct {
 
 func (x *ClaimMail_Request) Reset() {
 	*x = ClaimMail_Request{}
-	mi := &file_ret_mail_proto_msgTypes[15]
+	mi := &file_ret_mail_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +1036,7 @@ func (x *ClaimMail_Request) String() string {
 func (*ClaimMail_Request) ProtoMessage() {}
 
 func (x *ClaimMail_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[15]
+	mi := &file_ret_mail_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +1049,7 @@ func (x *ClaimMail_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimMail_Request.ProtoReflect.Descriptor instead.
 func (*ClaimMail_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{4, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{5, 0}
 }
 
 func (x *ClaimMail_Request) GetMailId() uint64 {
@@ -806,7 +1071,7 @@ type ClaimMail_Reply struct {
 
 func (x *ClaimMail_Reply) Reset() {
 	*x = ClaimMail_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[16]
+	mi := &file_ret_mail_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -818,7 +1083,7 @@ func (x *ClaimMail_Reply) String() string {
 func (*ClaimMail_Reply) ProtoMessage() {}
 
 func (x *ClaimMail_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[16]
+	mi := &file_ret_mail_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -831,7 +1096,7 @@ func (x *ClaimMail_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimMail_Reply.ProtoReflect.Descriptor instead.
 func (*ClaimMail_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{4, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{5, 1}
 }
 
 func (x *ClaimMail_Reply) GetMailId() uint64 {
@@ -870,7 +1135,7 @@ type ClaimAllMails_Request struct {
 
 func (x *ClaimAllMails_Request) Reset() {
 	*x = ClaimAllMails_Request{}
-	mi := &file_ret_mail_proto_msgTypes[17]
+	mi := &file_ret_mail_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -882,7 +1147,7 @@ func (x *ClaimAllMails_Request) String() string {
 func (*ClaimAllMails_Request) ProtoMessage() {}
 
 func (x *ClaimAllMails_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[17]
+	mi := &file_ret_mail_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -895,7 +1160,7 @@ func (x *ClaimAllMails_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimAllMails_Request.ProtoReflect.Descriptor instead.
 func (*ClaimAllMails_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{5, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{6, 0}
 }
 
 type ClaimAllMails_Reply struct {
@@ -911,7 +1176,7 @@ type ClaimAllMails_Reply struct {
 
 func (x *ClaimAllMails_Reply) Reset() {
 	*x = ClaimAllMails_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[18]
+	mi := &file_ret_mail_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1188,7 @@ func (x *ClaimAllMails_Reply) String() string {
 func (*ClaimAllMails_Reply) ProtoMessage() {}
 
 func (x *ClaimAllMails_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[18]
+	mi := &file_ret_mail_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1201,7 @@ func (x *ClaimAllMails_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimAllMails_Reply.ProtoReflect.Descriptor instead.
 func (*ClaimAllMails_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{5, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{6, 1}
 }
 
 func (x *ClaimAllMails_Reply) GetClaimedMailIds() []uint64 {
@@ -983,7 +1248,7 @@ type DeleteMail_Request struct {
 
 func (x *DeleteMail_Request) Reset() {
 	*x = DeleteMail_Request{}
-	mi := &file_ret_mail_proto_msgTypes[19]
+	mi := &file_ret_mail_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -995,7 +1260,7 @@ func (x *DeleteMail_Request) String() string {
 func (*DeleteMail_Request) ProtoMessage() {}
 
 func (x *DeleteMail_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[19]
+	mi := &file_ret_mail_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1008,7 +1273,7 @@ func (x *DeleteMail_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMail_Request.ProtoReflect.Descriptor instead.
 func (*DeleteMail_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{6, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{7, 0}
 }
 
 func (x *DeleteMail_Request) GetMailId() uint64 {
@@ -1027,7 +1292,7 @@ type DeleteMail_Reply struct {
 
 func (x *DeleteMail_Reply) Reset() {
 	*x = DeleteMail_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[20]
+	mi := &file_ret_mail_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1039,7 +1304,7 @@ func (x *DeleteMail_Reply) String() string {
 func (*DeleteMail_Reply) ProtoMessage() {}
 
 func (x *DeleteMail_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[20]
+	mi := &file_ret_mail_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1052,7 +1317,7 @@ func (x *DeleteMail_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMail_Reply.ProtoReflect.Descriptor instead.
 func (*DeleteMail_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{6, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{7, 1}
 }
 
 func (x *DeleteMail_Reply) GetMailId() uint64 {
@@ -1070,7 +1335,7 @@ type DeleteReadMails_Request struct {
 
 func (x *DeleteReadMails_Request) Reset() {
 	*x = DeleteReadMails_Request{}
-	mi := &file_ret_mail_proto_msgTypes[21]
+	mi := &file_ret_mail_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1082,7 +1347,7 @@ func (x *DeleteReadMails_Request) String() string {
 func (*DeleteReadMails_Request) ProtoMessage() {}
 
 func (x *DeleteReadMails_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[21]
+	mi := &file_ret_mail_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1095,7 +1360,7 @@ func (x *DeleteReadMails_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteReadMails_Request.ProtoReflect.Descriptor instead.
 func (*DeleteReadMails_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{7, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{8, 0}
 }
 
 type DeleteReadMails_Reply struct {
@@ -1107,7 +1372,7 @@ type DeleteReadMails_Reply struct {
 
 func (x *DeleteReadMails_Reply) Reset() {
 	*x = DeleteReadMails_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[22]
+	mi := &file_ret_mail_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1384,7 @@ func (x *DeleteReadMails_Reply) String() string {
 func (*DeleteReadMails_Reply) ProtoMessage() {}
 
 func (x *DeleteReadMails_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[22]
+	mi := &file_ret_mail_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1397,7 @@ func (x *DeleteReadMails_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteReadMails_Reply.ProtoReflect.Descriptor instead.
 func (*DeleteReadMails_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{7, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{8, 1}
 }
 
 func (x *DeleteReadMails_Reply) GetDeletedMailIds() []uint64 {
@@ -1155,7 +1420,7 @@ type SendPlayerMail_Request struct {
 
 func (x *SendPlayerMail_Request) Reset() {
 	*x = SendPlayerMail_Request{}
-	mi := &file_ret_mail_proto_msgTypes[23]
+	mi := &file_ret_mail_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1167,7 +1432,7 @@ func (x *SendPlayerMail_Request) String() string {
 func (*SendPlayerMail_Request) ProtoMessage() {}
 
 func (x *SendPlayerMail_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[23]
+	mi := &file_ret_mail_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1180,7 +1445,7 @@ func (x *SendPlayerMail_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPlayerMail_Request.ProtoReflect.Descriptor instead.
 func (*SendPlayerMail_Request) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{8, 0}
+	return file_ret_mail_proto_rawDescGZIP(), []int{9, 0}
 }
 
 func (x *SendPlayerMail_Request) GetToUid() uint64 {
@@ -1227,7 +1492,7 @@ type SendPlayerMail_Reply struct {
 
 func (x *SendPlayerMail_Reply) Reset() {
 	*x = SendPlayerMail_Reply{}
-	mi := &file_ret_mail_proto_msgTypes[24]
+	mi := &file_ret_mail_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1504,7 @@ func (x *SendPlayerMail_Reply) String() string {
 func (*SendPlayerMail_Reply) ProtoMessage() {}
 
 func (x *SendPlayerMail_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_mail_proto_msgTypes[24]
+	mi := &file_ret_mail_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1517,7 @@ func (x *SendPlayerMail_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPlayerMail_Reply.ProtoReflect.Descriptor instead.
 func (*SendPlayerMail_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_mail_proto_rawDescGZIP(), []int{8, 1}
+	return file_ret_mail_proto_rawDescGZIP(), []int{9, 1}
 }
 
 func (x *SendPlayerMail_Reply) GetMailId() uint64 {
@@ -1266,7 +1531,32 @@ var File_ret_mail_proto protoreflect.FileDescriptor
 
 const file_ret_mail_proto_rawDesc = "" +
 	"\n" +
-	"\x0eret/mail.proto\x12\x03ret\x1a\x10ret/common.proto\"\xf2\x02\n" +
+	"\x0eret/mail.proto\x12\x03ret\x1a\x10ret/common.proto\x1a\x11ret/options.proto\"\x95\x04\n" +
+	"\bGetMails\x1a\x1d\n" +
+	"\aRequest\x12\x12\n" +
+	"\x04uids\x18\x01 \x03(\x04R\x04uids\x1a1\n" +
+	"\x05Reply\x12(\n" +
+	"\x05mails\x18\x01 \x03(\v2\x12.ret.GetMails.MailR\x05mails\x1a\xb6\x03\n" +
+	"\x04Mail\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
+	"\x03tid\x18\x02 \x01(\x04R\x03tid\x12\x14\n" +
+	"\x05toUid\x18\x03 \x01(\x04R\x05toUid\x12\x18\n" +
+	"\afromUid\x18\x04 \x01(\x04R\afromUid\x12\x1a\n" +
+	"\bfromName\x18\x05 \x01(\tR\bfromName\x12\x14\n" +
+	"\x05title\x18\x06 \x01(\tR\x05title\x12\x18\n" +
+	"\acontent\x18\a \x01(\tR\acontent\x12#\n" +
+	"\arewards\x18\b \x03(\v2\t.ret.ItemR\arewards\x126\n" +
+	"\x06params\x18\t \x03(\v2\x1e.ret.GetMails.Mail.ParamsEntryR\x06params\x12\x1e\n" +
+	"\n" +
+	"createTime\x18\n" +
+	" \x01(\x03R\n" +
+	"createTime\x12\x1a\n" +
+	"\breadTime\x18\v \x01(\bR\breadTime\x12\x18\n" +
+	"\agetTime\x18\f \x01(\bR\agetTime\x12 \n" +
+	"\vdeletedTime\x18\r \x01(\bR\vdeletedTime\x1a9\n" +
+	"\vParamsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf2\x02\n" +
 	"\n" +
 	"MailHeader\x12\x17\n" +
 	"\amail_id\x18\x01 \x01(\x04R\x06mailId\x12\x1f\n" +
@@ -1351,7 +1641,19 @@ const file_ret_mail_proto_rawDesc = "" +
 	"\rNewMailNotify\x12'\n" +
 	"\x06header\x18\x01 \x01(\v2\x0f.ret.MailHeaderR\x06header\x12!\n" +
 	"\funread_count\x18\x02 \x01(\x05R\vunreadCount\x12'\n" +
-	"\x0funclaimed_count\x18\x03 \x01(\x05R\x0eunclaimedCountB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
+	"\x0funclaimed_count\x18\x03 \x01(\x05R\x0eunclaimedCount2\xdf\x05\n" +
+	"\vMailService\x12E\n" +
+	"\bGetMails\x12\x15.ret.GetMails.Request\x1a\x13.ret.GetMails.Reply\"\r\x8a\xb5\x18\t\b\x84R\x10\x02\x18\x02 \x01\x12>\n" +
+	"\aNewMail\x12\x12.ret.NewMailNotify\x1a\x12.ret.NewMailNotify\"\v\x8a\xb5\x18\a\b\x85R\x18\x020\x01\x12Z\n" +
+	"\x0fListMailHeaders\x12\x1c.ret.ListMailHeaders.Request\x1a\x1a.ret.ListMailHeaders.Reply\"\r\x8a\xb5\x18\t\b\x86R\x10\x02\x18\x02 \x01\x12C\n" +
+	"\bReadMail\x12\x15.ret.ReadMail.Request\x1a\x13.ret.ReadMail.Reply\"\v\x8a\xb5\x18\a\b\x87R\x10\x02\x18\x02\x12H\n" +
+	"\tClaimMail\x12\x16.ret.ClaimMail.Request\x1a\x14.ret.ClaimMail.Reply\"\r\x8a\xb5\x18\t\b\x88R\x10\x02\x18\x02(\x01\x12T\n" +
+	"\rClaimAllMails\x12\x1a.ret.ClaimAllMails.Request\x1a\x18.ret.ClaimAllMails.Reply\"\r\x8a\xb5\x18\t\b\x89R\x10\x02\x18\x02(\x01\x12I\n" +
+	"\n" +
+	"DeleteMail\x12\x17.ret.DeleteMail.Request\x1a\x15.ret.DeleteMail.Reply\"\v\x8a\xb5\x18\a\b\x8aR\x10\x02\x18\x02\x12X\n" +
+	"\x0fDeleteReadMails\x12\x1c.ret.DeleteReadMails.Request\x1a\x1a.ret.DeleteReadMails.Reply\"\v\x8a\xb5\x18\a\b\x8bR\x10\x02\x18\x02\x12W\n" +
+	"\x0eSendPlayerMail\x12\x1b.ret.SendPlayerMail.Request\x1a\x19.ret.SendPlayerMail.Reply\"\r\x8a\xb5\x18\t\b\x8cR\x10\x02\x18\x02(\x01\x1a\n" +
+	"\x92\xb5\x18\x06\b\x84R\x10\xe7RB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
 	file_ret_mail_proto_rawDescOnce sync.Once
@@ -1365,49 +1667,75 @@ func file_ret_mail_proto_rawDescGZIP() []byte {
 	return file_ret_mail_proto_rawDescData
 }
 
-var file_ret_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_ret_mail_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_ret_mail_proto_goTypes = []any{
-	(*MailHeader)(nil),              // 0: ret.MailHeader
-	(*MailDetail)(nil),              // 1: ret.MailDetail
-	(*ListMailHeaders)(nil),         // 2: ret.ListMailHeaders
-	(*ReadMail)(nil),                // 3: ret.ReadMail
-	(*ClaimMail)(nil),               // 4: ret.ClaimMail
-	(*ClaimAllMails)(nil),           // 5: ret.ClaimAllMails
-	(*DeleteMail)(nil),              // 6: ret.DeleteMail
-	(*DeleteReadMails)(nil),         // 7: ret.DeleteReadMails
-	(*SendPlayerMail)(nil),          // 8: ret.SendPlayerMail
-	(*NewMailNotify)(nil),           // 9: ret.NewMailNotify
-	nil,                             // 10: ret.MailDetail.ParamsEntry
-	(*ListMailHeaders_Request)(nil), // 11: ret.ListMailHeaders.Request
-	(*ListMailHeaders_Reply)(nil),   // 12: ret.ListMailHeaders.Reply
-	(*ReadMail_Request)(nil),        // 13: ret.ReadMail.Request
-	(*ReadMail_Reply)(nil),          // 14: ret.ReadMail.Reply
-	(*ClaimMail_Request)(nil),       // 15: ret.ClaimMail.Request
-	(*ClaimMail_Reply)(nil),         // 16: ret.ClaimMail.Reply
-	(*ClaimAllMails_Request)(nil),   // 17: ret.ClaimAllMails.Request
-	(*ClaimAllMails_Reply)(nil),     // 18: ret.ClaimAllMails.Reply
-	(*DeleteMail_Request)(nil),      // 19: ret.DeleteMail.Request
-	(*DeleteMail_Reply)(nil),        // 20: ret.DeleteMail.Reply
-	(*DeleteReadMails_Request)(nil), // 21: ret.DeleteReadMails.Request
-	(*DeleteReadMails_Reply)(nil),   // 22: ret.DeleteReadMails.Reply
-	(*SendPlayerMail_Request)(nil),  // 23: ret.SendPlayerMail.Request
-	(*SendPlayerMail_Reply)(nil),    // 24: ret.SendPlayerMail.Reply
-	(*Item)(nil),                    // 25: ret.Item
+	(*GetMails)(nil),                // 0: ret.GetMails
+	(*MailHeader)(nil),              // 1: ret.MailHeader
+	(*MailDetail)(nil),              // 2: ret.MailDetail
+	(*ListMailHeaders)(nil),         // 3: ret.ListMailHeaders
+	(*ReadMail)(nil),                // 4: ret.ReadMail
+	(*ClaimMail)(nil),               // 5: ret.ClaimMail
+	(*ClaimAllMails)(nil),           // 6: ret.ClaimAllMails
+	(*DeleteMail)(nil),              // 7: ret.DeleteMail
+	(*DeleteReadMails)(nil),         // 8: ret.DeleteReadMails
+	(*SendPlayerMail)(nil),          // 9: ret.SendPlayerMail
+	(*NewMailNotify)(nil),           // 10: ret.NewMailNotify
+	(*GetMails_Request)(nil),        // 11: ret.GetMails.Request
+	(*GetMails_Reply)(nil),          // 12: ret.GetMails.Reply
+	(*GetMails_Mail)(nil),           // 13: ret.GetMails.Mail
+	nil,                             // 14: ret.GetMails.Mail.ParamsEntry
+	nil,                             // 15: ret.MailDetail.ParamsEntry
+	(*ListMailHeaders_Request)(nil), // 16: ret.ListMailHeaders.Request
+	(*ListMailHeaders_Reply)(nil),   // 17: ret.ListMailHeaders.Reply
+	(*ReadMail_Request)(nil),        // 18: ret.ReadMail.Request
+	(*ReadMail_Reply)(nil),          // 19: ret.ReadMail.Reply
+	(*ClaimMail_Request)(nil),       // 20: ret.ClaimMail.Request
+	(*ClaimMail_Reply)(nil),         // 21: ret.ClaimMail.Reply
+	(*ClaimAllMails_Request)(nil),   // 22: ret.ClaimAllMails.Request
+	(*ClaimAllMails_Reply)(nil),     // 23: ret.ClaimAllMails.Reply
+	(*DeleteMail_Request)(nil),      // 24: ret.DeleteMail.Request
+	(*DeleteMail_Reply)(nil),        // 25: ret.DeleteMail.Reply
+	(*DeleteReadMails_Request)(nil), // 26: ret.DeleteReadMails.Request
+	(*DeleteReadMails_Reply)(nil),   // 27: ret.DeleteReadMails.Reply
+	(*SendPlayerMail_Request)(nil),  // 28: ret.SendPlayerMail.Request
+	(*SendPlayerMail_Reply)(nil),    // 29: ret.SendPlayerMail.Reply
+	(*Item)(nil),                    // 30: ret.Item
 }
 var file_ret_mail_proto_depIdxs = []int32{
-	0,  // 0: ret.MailDetail.header:type_name -> ret.MailHeader
-	25, // 1: ret.MailDetail.items:type_name -> ret.Item
-	10, // 2: ret.MailDetail.params:type_name -> ret.MailDetail.ParamsEntry
-	0,  // 3: ret.NewMailNotify.header:type_name -> ret.MailHeader
-	0,  // 4: ret.ListMailHeaders.Reply.headers:type_name -> ret.MailHeader
-	1,  // 5: ret.ReadMail.Reply.mail:type_name -> ret.MailDetail
-	25, // 6: ret.ClaimMail.Reply.items:type_name -> ret.Item
-	25, // 7: ret.ClaimAllMails.Reply.total_items:type_name -> ret.Item
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1,  // 0: ret.MailDetail.header:type_name -> ret.MailHeader
+	30, // 1: ret.MailDetail.items:type_name -> ret.Item
+	15, // 2: ret.MailDetail.params:type_name -> ret.MailDetail.ParamsEntry
+	1,  // 3: ret.NewMailNotify.header:type_name -> ret.MailHeader
+	13, // 4: ret.GetMails.Reply.mails:type_name -> ret.GetMails.Mail
+	30, // 5: ret.GetMails.Mail.rewards:type_name -> ret.Item
+	14, // 6: ret.GetMails.Mail.params:type_name -> ret.GetMails.Mail.ParamsEntry
+	1,  // 7: ret.ListMailHeaders.Reply.headers:type_name -> ret.MailHeader
+	2,  // 8: ret.ReadMail.Reply.mail:type_name -> ret.MailDetail
+	30, // 9: ret.ClaimMail.Reply.items:type_name -> ret.Item
+	30, // 10: ret.ClaimAllMails.Reply.total_items:type_name -> ret.Item
+	11, // 11: ret.MailService.GetMails:input_type -> ret.GetMails.Request
+	10, // 12: ret.MailService.NewMail:input_type -> ret.NewMailNotify
+	16, // 13: ret.MailService.ListMailHeaders:input_type -> ret.ListMailHeaders.Request
+	18, // 14: ret.MailService.ReadMail:input_type -> ret.ReadMail.Request
+	20, // 15: ret.MailService.ClaimMail:input_type -> ret.ClaimMail.Request
+	22, // 16: ret.MailService.ClaimAllMails:input_type -> ret.ClaimAllMails.Request
+	24, // 17: ret.MailService.DeleteMail:input_type -> ret.DeleteMail.Request
+	26, // 18: ret.MailService.DeleteReadMails:input_type -> ret.DeleteReadMails.Request
+	28, // 19: ret.MailService.SendPlayerMail:input_type -> ret.SendPlayerMail.Request
+	12, // 20: ret.MailService.GetMails:output_type -> ret.GetMails.Reply
+	10, // 21: ret.MailService.NewMail:output_type -> ret.NewMailNotify
+	17, // 22: ret.MailService.ListMailHeaders:output_type -> ret.ListMailHeaders.Reply
+	19, // 23: ret.MailService.ReadMail:output_type -> ret.ReadMail.Reply
+	21, // 24: ret.MailService.ClaimMail:output_type -> ret.ClaimMail.Reply
+	23, // 25: ret.MailService.ClaimAllMails:output_type -> ret.ClaimAllMails.Reply
+	25, // 26: ret.MailService.DeleteMail:output_type -> ret.DeleteMail.Reply
+	27, // 27: ret.MailService.DeleteReadMails:output_type -> ret.DeleteReadMails.Reply
+	29, // 28: ret.MailService.SendPlayerMail:output_type -> ret.SendPlayerMail.Reply
+	20, // [20:29] is the sub-list for method output_type
+	11, // [11:20] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_ret_mail_proto_init() }
@@ -1416,15 +1744,16 @@ func file_ret_mail_proto_init() {
 		return
 	}
 	file_ret_common_proto_init()
+	file_ret_options_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ret_mail_proto_rawDesc), len(file_ret_mail_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   30,
 			NumExtensions: 0,
-			NumServices:   0,
+			NumServices:   1,
 		},
 		GoTypes:           file_ret_mail_proto_goTypes,
 		DependencyIndexes: file_ret_mail_proto_depIdxs,

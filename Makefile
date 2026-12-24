@@ -24,9 +24,6 @@ BUILD_LDFLAG="-X 'grain_game/version.BuildTime=${BUILD_TIME}' -X 'grain_game/ver
 BUILD_FLAGS=-ldflags $(BUILD_LDFLAG)
 BUILD_CMD=go build $(BUILD_FLAGS)
 
-#proto可执行文件位置
-export PATH := $(CURRENT_DIR)/tools/:$(PATH)
-
 all: auth gate game world housing social match trade admin
 
 version:
@@ -79,12 +76,14 @@ else
 	cd bin && ./run.sh stop && ./run.sh clean && cd .. && make all && cd bin && ./run.sh restart
 endif
 
+PROTOC_INCLUDE ?= /usr/local/include
 proto: version
-	find . -type d -exec sh -c 'cd "{}" && rm -f *.pb.go' \; #查找当前目录和子目录,并删除所有*.pb.go
-	protoc -I=./proto/file --go-new_out=paths=source_relative:./proto/gen ./proto/file/inner/*.proto
-	protoc -I=./proto/file --go-new_out=paths=source_relative:./proto/gen ./proto/file/ret/*.proto
-
-
+	rm -f ./proto/gen/inner/*.pb.go ./proto/gen/ret/*.pb.go ./proto/gen/ret/rpc_id.gen.go
+	protoc -I=./proto/file -I=$(PROTOC_INCLUDE) --go_out=paths=source_relative:./proto/gen ./proto/file/ret/*.proto
+	protoc -I=./proto/file -I=$(PROTOC_INCLUDE) --go_out=paths=source_relative:./proto/gen ./proto/file/inner/*.proto
+	protoc -I=./proto/file -I=$(PROTOC_INCLUDE) --include_imports --descriptor_set_out=/tmp/grain_game_ret.pb ./proto/file/ret/*.proto
+	go run ./tools/rpcgen -desc=/tmp/grain_game_ret.pb -out-ret-id=./proto/gen/ret/rpc_id.gen.go -out-meta=./apps/shared/rpcmeta/routes.gen.go -out-services=./apps/shared/rpcx/services.gen.go -out-gd=./client/rpc_ids.gen.gd
+	rm -f /tmp/grain_game_ret.pb
 
 GSGEN_TOOLS ?= go tool gsgen_tools
 model:version

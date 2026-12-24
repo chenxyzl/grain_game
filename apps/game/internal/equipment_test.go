@@ -42,10 +42,16 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 	equipMod := giface.GetMust[iface.IEquip](p)
 	attrMod := giface.GetMust[iface.IAttr](p)
 
-	_ = bagMod.AddItem(iface.BagItem{UID: "w1", TemplateID: 101, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: "w2", TemplateID: 102, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: "a1", TemplateID: 201, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: "b1", TemplateID: 301, Count: 1})
+	const (
+		w1 identity.ItemUID = 1000000000101
+		w2 identity.ItemUID = 1000000000102
+		a1 identity.ItemUID = 1000000000201
+		b1 identity.ItemUID = 1000000000301
+	)
+	_ = bagMod.AddItem(iface.BagItem{UID: w1, TemplateID: 101, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: w2, TemplateID: 102, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: a1, TemplateID: 201, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: b1, TemplateID: 301, Count: 1})
 	totalItems := func(b iface.IBag, e iface.IEquip) int { return b.BagCount() + e.TotalEquipped() }
 	if totalItems(bagMod, equipMod) != 4 {
 		t.Fatalf("expected 4 items, got %d", totalItems(bagMod, equipMod))
@@ -61,7 +67,7 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 		}
 		return &pbi.AttrSyncReply{Applied: true, Revision: snap.Revision, CurrentHp: 1000}, nil
 	}
-	equipAndSync := func(uid string) error {
+	equipAndSync := func(uid identity.ItemUID) error {
 		if _, err := equipMod.Equip(uid); err != nil {
 			return err
 		}
@@ -71,7 +77,7 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 	}
 
 	// 1. Equip Iron Sword + Steel Armor + Swift Boots
-	for _, uid := range []string{"w1", "a1", "b1"} {
+	for _, uid := range []identity.ItemUID{w1, a1, b1} {
 		if err := equipAndSync(uid); err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +85,7 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 
 	// 2. Repeated equip requests (serialized in PlayerActor mailbox) MUST NOT duplicate items!
 	for range 8 {
-		if _, err := equipMod.Equip("w1"); !errors.Is(err, iface.ErrAlreadyEquipped) {
+		if _, err := equipMod.Equip(w1); !errors.Is(err, iface.ErrAlreadyEquipped) {
 			t.Fatalf("expected ErrAlreadyEquipped, got %v", err)
 		}
 	}
@@ -88,7 +94,7 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 	}
 
 	// 3. Swap weapon w1 -> w2: total items remains 4, bystander sees WeaponModel=9 and bumped Revision!
-	if err := equipAndSync("w2"); err != nil {
+	if err := equipAndSync(w2); err != nil {
 		t.Fatal(err)
 	}
 	if totalItems(bagMod, equipMod) != 4 {

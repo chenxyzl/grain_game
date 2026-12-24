@@ -11,6 +11,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/runner"
 	pbi "grain_game/proto/gen/inner"
 )
@@ -19,9 +20,10 @@ type estateActor struct {
 	grain.BaseActor
 	store housing.EstateStore
 	svc   *housing.HousingService
+	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
-func (e *estateActor) Started() {
+func (e *estateActor) Started() error {
 	svc := housing.NewHousingService(nil)
 	svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_1", WorldID: "w1", SceneID: "overworld", MinX: -600, MinY: 200, MaxX: 600, MaxY: 1400})
 	svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_2", WorldID: "w1", SceneID: "overworld", MinX: 800, MinY: 200, MaxX: 2000, MaxY: 1400})
@@ -33,6 +35,8 @@ func (e *estateActor) Started() {
 		}
 	}
 	e.svc = svc
+	e.rpc = housing.NewRPCDispatcher(svc)
+	return nil
 }
 func (e *estateActor) PreStop() {
 	if e.svc != nil {
@@ -43,7 +47,7 @@ func (e *estateActor) PreStop() {
 }
 func (e *estateActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
-		ctx.Reply(housing.HandleServiceRPC(e.svc, env))
+		ctx.Reply(housing.DispatchServiceRPC(e.rpc, env))
 	}
 }
 

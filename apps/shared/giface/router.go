@@ -59,7 +59,7 @@ func (r *Router) register(typ reflect.Type, fn func(ctx grain.Context)) {
 
 // Dispatch 按消息实际类型分发至已注册的处理器，命中返回 true。
 func (r *Router) Dispatch(ctx grain.Context) bool {
-	if r == nil || len(r.handlers) == 0 || ctx == nil || ctx.Message() == nil {
+	if r == nil || len(r.handlers) == 0 || ctx.Message() == nil {
 		return false
 	}
 	fn, ok := r.handlers[reflect.TypeOf(ctx.Message())]

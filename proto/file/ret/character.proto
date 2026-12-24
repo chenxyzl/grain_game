@@ -3,43 +3,60 @@ package ret;
 option go_package = "grain_game/proto/gen/ret";
 
 import "ret/move.proto";
+import "ret/options.proto";
 
 message CharacterSummary {
-    int64 character_id = 1;
-    string name = 2;
-    int32 schema_version = 3;
-    uint32 faction = 4; // 1=Dawn(守望联盟), 2=Ember(灰烬部落)
+  int64 character_id = 1;
+  string name = 2;
+  int32 schema_version = 3;
+  uint32 faction = 4; // 1=Dawn(守望联盟), 2=Ember(灰烬部落)
 }
 
 message ListCharacters {
-    message Request {}
-    message Reply {
-        repeated CharacterSummary characters = 1;
-    }
+  message Request {}
+  message Reply {
+    repeated CharacterSummary characters = 1;
+  }
 }
 
 message CreateCharacter {
-    message Request {
-        string name = 1;
-        string request_id = 2; // 幂等键，重复提交返回同一角色
-        uint32 faction = 3; // 1=Dawn(默认), 2=Ember
-    }
-    message Reply {
-        CharacterSummary character = 1;
-    }
+  message Request {
+    string name = 1;
+    string request_id = 2; // 幂等键，重复提交返回同一角色
+    uint32 faction = 3;    // 1=Dawn(默认), 2=Ember
+  }
+  message Reply {
+    CharacterSummary character = 1;
+  }
 }
 
 message SelectCharacter {
-    message Request {
-        int64 character_id = 1;
-    }
-    message Reply {
-        CharacterSummary character = 1;
-        Move.Reply spawn = 2;
-    }
+  message Request {
+    int64 character_id = 1;
+  }
+  message Reply {
+    CharacterSummary character = 1;
+    Move.Reply spawn = 2;
+  }
 }
 
 message LeaveWorld {
-    message Request {}
-    message Reply {}
+  message Request {}
+  message Reply {}
+}
+
+service AccountService {
+  option (ret.service) = { id_min: 10100, id_max: 10199 };
+  rpc ListCharacters(ListCharacters.Request) returns (ListCharacters.Reply) {
+    option (ret.rpc) = { id: 10100, target: ROUTE_ACCOUNT, auth: AUTH_ACCOUNT, retryable: true };
+  }
+  rpc CreateCharacter(CreateCharacter.Request) returns (CreateCharacter.Reply) {
+    option (ret.rpc) = { id: 10101, target: ROUTE_ACCOUNT, auth: AUTH_ACCOUNT };
+  }
+  rpc SelectCharacter(SelectCharacter.Request) returns (SelectCharacter.Reply) {
+    option (ret.rpc) = { id: 10102, target: ROUTE_ACCOUNT, auth: AUTH_ACCOUNT };
+  }
+  rpc LeaveWorld(LeaveWorld.Request) returns (LeaveWorld.Reply) {
+    option (ret.rpc) = { id: 10103, target: ROUTE_ACCOUNT, auth: AUTH_ACCOUNT };
+  }
 }

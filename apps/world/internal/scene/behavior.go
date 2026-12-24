@@ -48,8 +48,6 @@ func NewNPC() grain.Actor {
 	}
 	return b
 }
-func (*behavior) Started()   {}
-func (*behavior) PreStop()   {}
 func (b *behavior) Receive(ctx grain.Context) {
 	id, err := parseActorID(b.Self().Name())
 	if p, yes := ctx.Message().(*pbi.Patrol); yes && err == nil && p.Uid == id {

@@ -3,6 +3,8 @@ package iface
 import (
 	"errors"
 	"strings"
+
+	"grain_game/apps/shared/identity"
 )
 
 type EquipSlot string
@@ -52,9 +54,9 @@ type ItemTemplate struct {
 }
 
 type BagItem struct {
-	UID        string `json:"uid"`
-	TemplateID uint64 `json:"templateId"`
-	Count      int32  `json:"count"`
+	UID        identity.ItemUID `json:"uid,string"`
+	TemplateID uint64           `json:"templateId"`
+	Count      int32            `json:"count"`
 }
 
 type InventorySnapshot struct {

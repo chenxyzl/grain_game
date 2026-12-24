@@ -1,10 +1,13 @@
 package base
 
 import (
+	"context"
 	"time"
 
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/rpcx"
+	"grain_game/proto/gen/ret"
 )
 
 const (
@@ -12,12 +15,24 @@ const (
 	defaultSceneID = "overworld"
 )
 
-var _ iface.IBase = (*Base)(nil)
+var (
+	_ iface.IBase                                    = (*Base)(nil)
+	_ rpcx.PlayerBaseServiceServer[*iface.ClientCall] = (*Base)(nil)
+)
 
 // Base owns basic character identity, faction, and persisted spatial location on *model.CharBase.
-// Lock-free inside PlayerActor; data is auto-bound via BasePlayerModule.
+// Lock-free inside PlayerActor; data is auto-bound via BasePlayerModule and RPCs auto-bound via BindAuto.
 type Base struct {
 	iface.BasePlayerModule[model.CharBase]
+}
+
+func (m *Base) GetUserInfo(_ context.Context, _ *iface.ClientCall, _ *ret.GetUserInfo_Request) (*ret.GetUserInfo_Reply, error) {
+	return &ret.GetUserInfo_Reply{
+		Base: &ret.GetUserInfo_Base{
+			Uid:  uint64(m.GetEntity().CharID()),
+			Name: m.GetName(),
+		},
+	}, nil
 }
 
 func (m *Base) SetName(name string) {

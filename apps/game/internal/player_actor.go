@@ -19,7 +19,9 @@ import (
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
 )
 
 const (
@@ -35,6 +37,7 @@ var _ iface.IPlayer = (*Player)(nil)
 // Tick 末尾节流增量落盘（SaveDirty），高价值资产立即落盘，下线/PreStop 触发全量兜底（SaveAll）。
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
+	clientRPC           *rpcx.Dispatcher[*iface.ClientCall]
 	cancelTick          context.CancelFunc
 	onFlush             func(mode iface.SaveMode) error
 	onIdleStop          func()
@@ -56,6 +59,7 @@ func NewPlayer() *Player {
 	jitter := time.Duration(rand.Int64N(int64(defaultPlayerSaveJitter) + 1))
 	now := time.Now()
 	p := &Player{
+		clientRPC:    rpcx.NewDispatcher[*iface.ClientCall](),
 		saveInterval: defaultPlayerSaveBase + jitter,
 		idleTimeout:  defaultPlayerIdleTTL,
 		lastActiveAt: now,
@@ -78,12 +82,14 @@ func NewPlayer() *Player {
 	return p
 }
 
-// RegisterModule 注册玩家模块并在启动/构造期立即校验 BasePlayerModule[M] 的子模型绑定（Fail-Fast）。
+// RegisterModule 注册玩家模块并在启动/构造期立即校验 BasePlayerModule[M] 的子模型绑定（Fail-Fast），
+// 同时通过零反射 rpcx.BindAuto 自动发现并绑定模块实现的 *ServiceServer 接口（零手动逐条注册）。
 func (p *Player) RegisterModule[T giface.IModule[iface.IPlayer]](module T) {
 	if binder, ok := any(module).(iface.IDataModuleBinder); ok {
 		binder.ValidateDataBinding()
 	}
 	p.BaseEntity.RegisterModule[T](module)
+	rpcx.BindAuto(p.clientRPC, module)
 }
 
 func (p *Player) now() time.Time {
@@ -214,7 +220,18 @@ func (p *Player) Save(ctx context.Context, mode iface.SaveMode) error {
 	return p.cache.Save(ctx, mode)
 }
 
-func (p *Player) Started() {
+func (p *Player) ClientDispatcher() *rpcx.Dispatcher[*iface.ClientCall] {
+	return p.clientRPC
+}
+
+// DispatchClientRPC dispatches an authenticated external client ReqPack through the player's
+// auto-bound rpcx.Dispatcher (ensuring module OnInit/OnStarted lifecycle hooks have run).
+func (p *Player) DispatchClientRPC(ctx context.Context, call *iface.ClientCall, req *ret.ReqPack) *ret.ReplyPack {
+	p.InitModules()
+	return p.clientRPC.Dispatch(ctx, call, req)
+}
+
+func (p *Player) Started() error {
 	p.InitModules()
 	p.lastActiveAt = p.now()
 	cancelTick, err := p.ScheduleRepeated(time.Second, time.Second, &pbi.Tick{})
@@ -223,6 +240,7 @@ func (p *Player) Started() {
 	} else {
 		p.cancelTick = cancelTick
 	}
+	return nil
 }
 
 func (p *Player) PreStop() {

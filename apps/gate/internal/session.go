@@ -10,45 +10,20 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/rpcmeta"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-// The websocket reader waits for each reply, preserving request order even
+// The connection reader waits for each reply, preserving request order even
 // when Grain permits reentry during a remote Ask.
 type session struct {
 	grain.BaseActor
-	player     grain.ActorRef
-	avatar     grain.ActorRef
+	player     *grain.ActorRef
+	avatar     *grain.ActorRef
 	auth       *VerifiedSession
 	directMove bool
-}
-
-func isAccountRPC(id int32) bool {
-	switch ret.Rpc_Id(id) {
-	case ret.Rpc_ListCharacters, ret.Rpc_CreateCharacter, ret.Rpc_SelectCharacter, ret.Rpc_LeaveWorld:
-		return true
-	default:
-		return false
-	}
-}
-
-func targetServiceKind(id int32) (kind, actorName string, ok bool) {
-	switch ret.Rpc_Id(id) {
-	case ret.Rpc_ClaimPlot, ret.Rpc_VisitEstate, ret.Rpc_GrantEstateAccess,
-		ret.Rpc_PlaceStructure, ret.Rpc_MoveStructure, ret.Rpc_DemolishStructure, ret.Rpc_ApplyBlueprint:
-		return common.EstateKind, "global", true
-	case ret.Rpc_AddFriend, ret.Rpc_RemoveFriend, ret.Rpc_SendChat,
-		ret.Rpc_CreateParty, ret.Rpc_JoinParty, ret.Rpc_LeaveParty,
-		ret.Rpc_CreateGuild, ret.Rpc_JoinGuild, ret.Rpc_ManageGuild:
-		return common.SocialKind, "global", true
-	case ret.Rpc_EnqueueMatch, ret.Rpc_CancelMatch, ret.Rpc_SettleMatch:
-		return common.MatchKind, "global", true
-	case ret.Rpc_ListAuction, ret.Rpc_CancelAuction, ret.Rpc_BuyoutAuction, ret.Rpc_DirectTrade:
-		return common.TradeKind, "global", true
-	default:
-		return "", "", false
-	}
+	isDisabled func(int32) bool
 }
 
 func (p *session) Receive(ctx grain.Context) {
@@ -61,6 +36,12 @@ func (p *session) Receive(ctx grain.Context) {
 		if len(req.Data) > 0 {
 			reply.Code = 400
 		}
+		ctx.Reply(reply)
+		return
+	}
+	if p.isDisabled != nil && p.isDisabled(req.RpcId) {
+		reply.Code = 503
+		reply.Msg = "feature temporarily disabled"
 		ctx.Reply(reply)
 		return
 	}
@@ -77,80 +58,114 @@ func (p *session) Receive(ctx grain.Context) {
 	ctx.Reply(p.forwardGuest(req))
 }
 
+// handleFormal routes verified client RPCs strictly via the rpcgen-generated rpcmeta table.
 func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
-	if isAccountRPC(req.RpcId) {
-		accRef, err := p.System().ClusterRef(common.AccountKind, strconv.FormatInt(int64(p.auth.AccountID), 10))
-		if err != nil {
-			metrics.Failures.Inc()
-			reply.Code = 503
-			return reply
-		}
-		deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		out, err := p.AskContext[*pbi.AccountRPCReply](deadline, accRef, &pbi.AccountRPC{
-			AccountId:        int64(p.auth.AccountID),
-			SessionId:        string(p.auth.SessionID),
-			ConnGen:          p.auth.ConnGen,
-			ServerId:         p.auth.ServerID,
-			BoundCharacterId: int64(p.auth.CharacterID()),
-			Req:              req,
-		})
-		if err != nil || out == nil || out.Reply == nil {
-			metrics.Failures.Inc()
-			reply.Code = 503
-			return reply
-		}
-		if out.BoundCharacterId > 0 {
-			p.auth.SetCharacterID(identity.CharacterID(out.BoundCharacterId))
-			charName := "c:" + strconv.FormatInt(out.BoundCharacterId, 10)
-			if ref, err := p.System().ClusterRef(common.PlayerKind, charName); err == nil {
-				p.player = ref
-			}
-			if ref, err := p.System().ClusterRef(common.AvatarKind, charName); err == nil {
-				p.avatar = ref
-			}
-		} else if out.LeftWorld {
-			p.auth.SetCharacterID(0)
-			p.player = nil
-			p.avatar = nil
-		}
-		return out.Reply
+	spec, ok := rpcmeta.Lookup(req.RpcId)
+	if !ok || spec.IsPush {
+		reply.Code = 404
+		return reply
+	}
+	if spec.Target == ret.RouteTarget_ROUTE_ACCOUNT {
+		return p.forwardAccount(req)
 	}
 	charID := p.auth.CharacterID()
-	if charID <= 0 {
+	if spec.Auth == ret.AuthScope_AUTH_CHARACTER && charID <= 0 {
 		reply.Code = 403
 		reply.Msg = "character not selected"
 		return reply
 	}
-	if kind, name, ok := targetServiceKind(req.RpcId); ok {
-		ref, err := p.System().ClusterRef(kind, name)
-		if err != nil {
-			metrics.Failures.Inc()
-			reply.Code = 503
-			return reply
+
+	switch spec.Target {
+	case ret.RouteTarget_ROUTE_ESTATE, ret.RouteTarget_ROUTE_SOCIAL, ret.RouteTarget_ROUTE_TRADE, ret.RouteTarget_ROUTE_MATCH:
+		return p.forwardService(spec, charID, req)
+	case ret.RouteTarget_ROUTE_AVATAR:
+		charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
+		if p.directMove && req.RpcId == int32(ret.Rpc_Move) {
+			return p.forwardDirectMove(charActorName, req)
 		}
-		deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		out, err := p.AskContext[*ret.ReplyPack](deadline, ref, &pbi.ServiceRPC{
-			AccountId:   int64(p.auth.AccountID),
-			CharacterId: int64(charID),
-			SessionId:   string(p.auth.SessionID),
-			ConnGen:     p.auth.ConnGen,
-			GateId:      strconv.FormatUint(p.System().NodeID(), 10),
-			Req:         req,
-		})
-		if err != nil || out == nil {
-			metrics.Failures.Inc()
-			reply.Code = 503
-			return reply
-		}
-		return out
+		return p.forwardPlayer(spec, charID, req)
+	case ret.RouteTarget_ROUTE_PLAYER:
+		return p.forwardPlayer(spec, charID, req)
+	default:
+		reply.Code = 404
+		return reply
 	}
+}
+
+func (p *session) forwardAccount(req *ret.ReqPack) *ret.ReplyPack {
+	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
+	accRef, err := p.System().ClusterRef(common.AccountKind, strconv.FormatInt(int64(p.auth.AccountID), 10))
+	if err != nil {
+		metrics.Failures.Inc()
+		reply.Code = 503
+		return reply
+	}
+	deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := p.AskContext[*pbi.AccountRPCReply](deadline, accRef, &pbi.AccountRPC{
+		AccountId:        int64(p.auth.AccountID),
+		SessionId:        string(p.auth.SessionID),
+		ConnGen:          p.auth.ConnGen,
+		ServerId:         p.auth.ServerID,
+		BoundCharacterId: int64(p.auth.CharacterID()),
+		Req:              req,
+	})
+	if err != nil || out == nil || out.Reply == nil {
+		metrics.Failures.Inc()
+		reply.Code = 503
+		return reply
+	}
+	if out.BoundCharacterId > 0 {
+		p.auth.SetCharacterID(identity.CharacterID(out.BoundCharacterId))
+		charName := "c:" + strconv.FormatInt(out.BoundCharacterId, 10)
+		if ref, err := p.System().ClusterRef(common.PlayerKind, charName); err == nil {
+			p.player = ref
+		}
+		if ref, err := p.System().ClusterRef(common.AvatarKind, charName); err == nil {
+			p.avatar = ref
+		}
+	} else if out.LeftWorld {
+		p.auth.SetCharacterID(0)
+		p.player = nil
+		p.avatar = nil
+	}
+	return out.Reply
+}
+
+func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack) *ret.ReplyPack {
+	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
+	actorName := spec.ActorName
+	if actorName == "" {
+		actorName = "global"
+	}
+	ref, err := p.System().ClusterRef(spec.TargetKind, actorName)
+	if err != nil {
+		metrics.Failures.Inc()
+		reply.Code = 503
+		return reply
+	}
+	deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := p.AskContext[*ret.ReplyPack](deadline, ref, &pbi.ServiceRPC{
+		AccountId:   int64(p.auth.AccountID),
+		CharacterId: int64(charID),
+		SessionId:   string(p.auth.SessionID),
+		ConnGen:     p.auth.ConnGen,
+		GateId:      strconv.FormatUint(p.System().NodeID(), 10),
+		Req:         req,
+	})
+	if err != nil || out == nil {
+		metrics.Failures.Inc()
+		reply.Code = 503
+		return reply
+	}
+	return out
+}
+
+func (p *session) forwardPlayer(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack) *ret.ReplyPack {
+	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 	charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
-	if p.directMove && req.RpcId == int32(ret.Rpc_Move) {
-		return p.forwardDirectMove(charActorName, req)
-	}
 	if p.player == nil {
 		ref, err := p.System().ClusterRef(common.PlayerKind, charActorName)
 		if err != nil {
@@ -170,7 +185,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 	deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	attempts := 1
-	if retryable(req) {
+	if isRetryable(spec, req) {
 		attempts = 3
 	}
 	for i := 0; i < attempts; i++ {
@@ -287,10 +302,11 @@ func (p *session) forwardDirectMove(charActorName string, req *ret.ReqPack) *ret
 
 func (p *session) forwardGuest(req *ret.ReqPack) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
+	spec, _ := rpcmeta.Lookup(req.RpcId)
 	deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	attempts := 1
-	if retryable(req) {
+	if isRetryable(spec, req) {
 		attempts = 3
 	}
 	for i := 0; i < attempts; i++ {
@@ -325,14 +341,12 @@ func (p *session) forwardGuest(req *ret.ReqPack) *ret.ReplyPack {
 	}
 	return reply
 }
-func (*session) Started() {}
-func (*session) PreStop() {}
 
-func retryable(r *ret.ReqPack) bool {
-	switch ret.Rpc_Id(r.RpcId) {
-	case ret.Rpc_GetUserInfo, ret.Rpc_GetRank:
+func isRetryable(spec rpcmeta.RouteSpec, r *ret.ReqPack) bool {
+	if spec.Retryable {
 		return true
-	case ret.Rpc_Move:
+	}
+	if r.RpcId == int32(ret.Rpc_Move) {
 		var d ret.Move_Request
 		return proto.Unmarshal(r.Data, &d) == nil && d.Dx == 0 && d.Dy == 0
 	}

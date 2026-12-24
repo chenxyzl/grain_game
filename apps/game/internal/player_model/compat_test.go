@@ -68,10 +68,10 @@ func TestCharacterFullNestedBSONRoundTripAndDirtyDelta(t *testing.T) {
 	bag := new(CharBag)
 	bag.EnsureContainers()
 	sword := new(CharItem)
-	sword.SetUid("sword_1")
+	sword.SetUid(1000000000001)
 	sword.SetTemplateId(101)
 	sword.SetCount(1)
-	bag.GetItems().Set("sword_1", sword)
+	bag.GetItems().Set(1000000000001, sword)
 	c.SetBag(bag)
 
 	quests := new(CharQuests)
@@ -104,7 +104,7 @@ func TestCharacterFullNestedBSONRoundTripAndDirtyDelta(t *testing.T) {
 	if loaded.GetWallet().GetGold() != 500 || loaded.GetWallet().GetGems() != 25 || loaded.GetMounts().GetActiveMount() != 1 || !loaded.GetStarterInit() {
 		t.Fatalf("scalar round-trip mismatch: %+v", loaded.String())
 	}
-	if got := loaded.GetBag().GetItems().Get("sword_1"); got == nil || got.GetTemplateId() != 101 {
+	if got := loaded.GetBag().GetItems().Get(1000000000001); got == nil || got.GetTemplateId() != 101 {
 		t.Fatalf("bag round-trip mismatch: %+v", got)
 	}
 	if !loaded.GetMounts().GetOwned().Get(1) {

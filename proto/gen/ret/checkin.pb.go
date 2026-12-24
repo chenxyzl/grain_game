@@ -325,7 +325,7 @@ var File_ret_checkin_proto protoreflect.FileDescriptor
 
 const file_ret_checkin_proto_rawDesc = "" +
 	"\n" +
-	"\x11ret/checkin.proto\x12\x03ret\"T\n" +
+	"\x11ret/checkin.proto\x12\x03ret\x1a\x11ret/options.proto\"T\n" +
 	"\aCheckIn\x1a\t\n" +
 	"\aRequest\x1a>\n" +
 	"\x05Reply\x12\x12\n" +
@@ -338,7 +338,11 @@ const file_ret_checkin_proto_rawDesc = "" +
 	"\x04days\x18\x02 \x01(\x04R\x04days\x12\x1a\n" +
 	"\bposition\x18\x03 \x01(\x05R\bposition\x1a5\n" +
 	"\x05Reply\x12,\n" +
-	"\aentries\x18\x01 \x03(\v2\x12.ret.GetRank.EntryR\aentriesB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
+	"\aentries\x18\x01 \x03(\v2\x12.ret.GetRank.EntryR\aentries2\xa2\x01\n" +
+	"\x0eCheckInService\x12@\n" +
+	"\aCheckIn\x12\x14.ret.CheckIn.Request\x1a\x12.ret.CheckIn.Reply\"\v\x8a\xb5\x18\a\b\xbcP\x10\x02\x18\x02\x12B\n" +
+	"\aGetRank\x12\x14.ret.GetRank.Request\x1a\x12.ret.GetRank.Reply\"\r\x8a\xb5\x18\t\b\xbdP\x10\x02\x18\x02 \x01\x1a\n" +
+	"\x92\xb5\x18\x06\b\xbcP\x10\x9fQB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
 	file_ret_checkin_proto_rawDescOnce sync.Once
@@ -364,8 +368,12 @@ var file_ret_checkin_proto_goTypes = []any{
 }
 var file_ret_checkin_proto_depIdxs = []int32{
 	5, // 0: ret.GetRank.Reply.entries:type_name -> ret.GetRank.Entry
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
+	2, // 1: ret.CheckInService.CheckIn:input_type -> ret.CheckIn.Request
+	4, // 2: ret.CheckInService.GetRank:input_type -> ret.GetRank.Request
+	3, // 3: ret.CheckInService.CheckIn:output_type -> ret.CheckIn.Reply
+	6, // 4: ret.CheckInService.GetRank:output_type -> ret.GetRank.Reply
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -376,6 +384,7 @@ func file_ret_checkin_proto_init() {
 	if File_ret_checkin_proto != nil {
 		return
 	}
+	file_ret_options_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
@@ -384,7 +393,7 @@ func file_ret_checkin_proto_init() {
 			NumEnums:      0,
 			NumMessages:   7,
 			NumExtensions: 0,
-			NumServices:   0,
+			NumServices:   1,
 		},
 		GoTypes:           file_ret_checkin_proto_goTypes,
 		DependencyIndexes: file_ret_checkin_proto_depIdxs,

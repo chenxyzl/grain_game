@@ -1,71 +1,61 @@
 package match
 
 import (
-	"google.golang.org/protobuf/proto"
+	"context"
+
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
-func HandleServiceRPC(svc *MatchService, env *pbi.ServiceRPC) *ret.ReplyPack {
-	if env == nil || env.Req == nil {
-		return &ret.ReplyPack{Code: 400, Msg: "invalid request"}
+type matchRPC struct{ svc *MatchService }
+
+var _ rpcx.MatchServiceServer[rpcx.ServiceCall] = matchRPC{}
+
+// NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the MatchActor.
+func NewRPCDispatcher(svc *MatchService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
+	rpcx.BindMatchService(d, matchRPC{svc: svc})
+	return d
+}
+
+// DispatchServiceRPC dispatches a verified Gate ServiceRPC envelope through d.
+func DispatchServiceRPC(d *rpcx.Dispatcher[rpcx.ServiceCall], env *pbi.ServiceRPC) *ret.ReplyPack {
+	return rpcx.DispatchServiceRPC(context.Background(), d, env, nil)
+}
+
+func (m matchRPC) EnqueueMatch(_ context.Context, call rpcx.ServiceCall, req *ret.EnqueueMatch_Request) (*ret.EnqueueMatch_Reply, error) {
+	if req.Mode == "" || req.MapId == "" {
+		return nil, rpcx.BadRequest("mode and map_id required")
 	}
-	reply := &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId}
-	actor := identity.CharacterID(env.CharacterId)
-	if actor <= 0 {
-		reply.Code = 403
-		reply.Msg = "character not selected"
-		return reply
-	}
-	var out proto.Message
-	var err error
-	switch ret.Rpc_Id(env.Req.RpcId) {
-	case ret.Rpc_EnqueueMatch:
-		var req ret.EnqueueMatch_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.Mode == "" || req.MapId == "" {
-			reply.Code = 400
-			return reply
-		}
-		var rec *MatchRecord
-		rec, err = svc.Enqueue(actor, Mode(req.Mode), req.MapId)
-		if err == nil {
-			rep := &ret.EnqueueMatch_Reply{}
-			if rec != nil {
-				rep.MatchId = rec.MatchID
-				rep.SceneId = rec.SceneID
-				rep.Matched = true
-			}
-			out = rep
-		}
-	case ret.Rpc_CancelMatch:
-		err = svc.CancelQueue(actor)
-		out = &ret.CancelMatch_Reply{}
-	case ret.Rpc_SettleMatch:
-		var req ret.SettleMatch_Request
-		if proto.Unmarshal(env.Req.Data, &req) != nil || req.MatchId == "" {
-			reply.Code = 400
-			return reply
-		}
-		var rec *MatchRecord
-		rec, err = svc.SettleMatch(req.MatchId, identity.CharacterID(req.WinnerId))
-		if err == nil {
-			out = &ret.SettleMatch_Reply{Status: string(rec.Status)}
-		}
-	default:
-		reply.Code = 404
-		return reply
-	}
+	rec, err := m.svc.Enqueue(call.CharacterID, Mode(req.Mode), req.MapId)
 	if err != nil {
-		reply.Code = 409
-		reply.Msg = err.Error()
-		return reply
+		return nil, err
 	}
-	raw, mErr := proto.Marshal(out)
-	if mErr != nil {
-		reply.Code = 500
-		return reply
+	rep := &ret.EnqueueMatch_Reply{}
+	if rec != nil {
+		rep.MatchId = rec.MatchID
+		rep.SceneId = rec.SceneID
+		rep.Matched = true
 	}
-	reply.Data = raw
-	return reply
+	return rep, nil
+}
+
+func (m matchRPC) CancelMatch(_ context.Context, call rpcx.ServiceCall, _ *ret.CancelMatch_Request) (*ret.CancelMatch_Reply, error) {
+	if err := m.svc.CancelQueue(call.CharacterID); err != nil {
+		return nil, err
+	}
+	return &ret.CancelMatch_Reply{}, nil
+}
+
+func (m matchRPC) SettleMatch(_ context.Context, _ rpcx.ServiceCall, req *ret.SettleMatch_Request) (*ret.SettleMatch_Reply, error) {
+	if req.MatchId == "" {
+		return nil, rpcx.BadRequest("match_id required")
+	}
+	rec, err := m.svc.SettleMatch(req.MatchId, identity.CharacterID(req.WinnerId))
+	if err != nil {
+		return nil, err
+	}
+	return &ret.SettleMatch_Reply{Status: string(rec.Status)}, nil
 }

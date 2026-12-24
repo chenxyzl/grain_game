@@ -1,0 +1,46 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message QuestView {
+  string quest_id = 1;
+  string title = 2;
+  bool accepted = 3;
+  int32 kills = 4;
+  int32 required_kills = 5;
+  bool completed = 6;
+  bool claimed = 7;
+}
+
+message ListQuests {
+  message Request {}
+  message Reply { repeated QuestView quests = 1; }
+}
+
+message AcceptQuest {
+  message Request { string quest_id = 1; }
+  message Reply { QuestView quest = 1; }
+}
+
+message ClaimQuestReward {
+  message Request { string quest_id = 1; }
+  message Reply {
+    string quest_id = 1;
+    int64 reward_gold = 2;
+  }
+}
+
+service QuestService {
+  option (ret.service) = { id_min: 10800, id_max: 10899 };
+  rpc ListQuests(ListQuests.Request) returns (ListQuests.Reply) {
+    option (ret.rpc) = { id: 10800, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc AcceptQuest(AcceptQuest.Request) returns (AcceptQuest.Reply) {
+    option (ret.rpc) = { id: 10801, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc ClaimQuestReward(ClaimQuestReward.Request) returns (ClaimQuestReward.Reply) {
+    option (ret.rpc) = { id: 10802, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+}

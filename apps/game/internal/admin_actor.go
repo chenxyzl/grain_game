@@ -485,10 +485,10 @@ func (s *Services) NewAdminActor() grain.Actor {
 	return &gameAdminActor{services: s}
 }
 
-func (a *gameAdminActor) Started() {
+func (a *gameAdminActor) Started() error {
 	a.online = NewOnlineSessionManager(OnlineOptions{})
+	return nil
 }
-func (*gameAdminActor) PreStop() {}
 
 func (a *gameAdminActor) Receive(ctx grain.Context) {
 	if upd, ok := ctx.Message().(*pbi.OnlinePresenceUpdate); ok {
