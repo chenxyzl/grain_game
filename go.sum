@@ -6,8 +6,8 @@ github.com/chenxyzl/aconn v1.0.1-0.20261224050702-3d3d6d940c1c h1:Rx/nnQkSXYvR+V
 github.com/chenxyzl/aconn v1.0.1-0.20261224050702-3d3d6d940c1c/go.mod h1:pSy3qv9EVRfhlgk3PZBynF6Di7Gdohp6f1W6Nt5Y6KM=
 github.com/chenxyzl/arank v1.0.1 h1:5fjbMn32m0jx6I510ZW22uHzIZQhDio+1zZVuefBQ94=
 github.com/chenxyzl/arank v1.0.1/go.mod h1:SlbpfUIFRk5UIyizDdtrMyBpV08LHIb/EEOrIM88HRU=
-github.com/chenxyzl/grain v1.3.1 h1:/ebgr2y+f57euafTsSf1tH4/6BMF6F0g4Pw9rBzTuMY=
-github.com/chenxyzl/grain v1.3.1/go.mod h1:+HxwJdBM2WXCwqvp1Cdg7MujCnIeg9+VZRWk1epeduA=
+github.com/chenxyzl/grain v1.3.2 h1:G5FnjRzX3EHR4R+TUyvUtEL5zNoFA1+5bYzbZ9GeIPk=
+github.com/chenxyzl/grain v1.3.2/go.mod h1:+HxwJdBM2WXCwqvp1Cdg7MujCnIeg9+VZRWk1epeduA=
 github.com/chenxyzl/gsgen/gsgen_tools v0.0.0-20261222123440-5cbf5f6c0e92 h1:6aaoKvd1fgodqff+k3WKf8p+FUwUcLdKlecmGXUvMvk=
 github.com/chenxyzl/gsgen/gsgen_tools v0.0.0-20261222123440-5cbf5f6c0e92/go.mod h1:z18Bux56EfeyZP+t+kKeXWTp/829u0kFPHX53TEoIEM=
 github.com/chenxyzl/gsgen/gsmodel v0.0.0-20261222123440-5cbf5f6c0e92 h1:ffRf5ETnyp+1kJWZQg6rGyTEQ3uSfyjX/3n1h5crWdI=

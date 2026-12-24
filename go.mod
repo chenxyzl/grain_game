@@ -7,7 +7,7 @@ replace github.com/spf13/viper => github.com/chenxyzl/viper v1.0.5
 require (
 	github.com/chenxyzl/aconn v1.0.1-0.20261224050702-3d3d6d940c1c
 	github.com/chenxyzl/arank v1.0.1
-	github.com/chenxyzl/grain v1.3.1
+	github.com/chenxyzl/grain v1.3.2
 	github.com/chenxyzl/gsgen/gsmodel v0.0.0-20261222123440-5cbf5f6c0e92
 	github.com/gobwas/ws v1.4.0
 	github.com/gomodule/redigo v1.9.3

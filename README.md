@@ -1,6 +1,6 @@
 # grain_game
 
-基于 Go 1.27、Grain v1.3.1 与 Godot 4 的多人无缝开放世界 MMORPG 完整示例：
+基于 Go 1.27、Grain v1.3.2 与 Godot 4 的多人无缝开放世界 MMORPG 完整示例：
 - **Auth**：HTTPS 账号注册/登录、限流、封禁与维护模式，一次性入服票据按协议绑定，支持 `etcd`（默认随机选 Gate）与 `static`（SLB/固定域名）双模式发现；`/v1/servers` 零地址暴露。
 - **Gate**：单进程统一帧层同时承载 **WebSocket/WSS（Web）**、**TCP+TLS（PC）** 与 **KCP/UDP+AES-256（移动端）**，支持首帧票据认证、跨协议即时顶号、DirectPush 实时推送（新邮件/聊天/系统公告）与分协议连接数定时日志。
 - **Game / World / Housing / Social / Match / Trade**：正式版邮件系统（MongoDB、附件原子领取、玩家转账退款、全服广播）、角色生命周期与软注销、背包/装备/战斗/任务/坐骑/赛季榜、双 World 东西区跨界迁移与静态碰撞、开放世界家园、跨 Gate 聊天/好友/组队/公会、副本匹配与交易拍卖行。
