@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/eventlog"
@@ -14,10 +13,10 @@ import (
 
 var _ iface.IBag = (*Bag)(nil)
 
-// Bag manages a character's bag slots directly on *player_model.Character.
+// Bag manages a character's bag slots directly on its auto-bound *player_model.CharBag.
 // Owned exclusively by one PlayerActor and therefore lock-free.
 type Bag struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[model.CharBag]
 	Capacity  int
 	Templates map[uint64]iface.ItemTemplate
 	equip     iface.IEquip
@@ -46,30 +45,13 @@ func (m *Bag) OnLoad(isNew bool) {
 	_ = m.AddItem(iface.BagItem{UID: fmt.Sprintf("starter_boots_%d", id), TemplateID: 301, Count: 1})
 }
 
-func (m *Bag) bagMap(create bool) *gsmodel.DMap[string, *model.CharItem] {
-	c := m.GetEntity().Character()
-	if c == nil {
-		return nil
-	}
-	bm := c.GetBag()
-	if bm == nil && create {
-		bm = gsmodel.NewDMap[string, *model.CharItem]()
-		c.SetBag(bm)
-	}
-	return bm
-}
-
 func (m *Bag) Template(templateID uint64) (iface.ItemTemplate, bool) {
 	tpl, ok := m.Templates[templateID]
 	return tpl, ok
 }
 
 func (m *Bag) BagCount() int {
-	bm := m.bagMap(false)
-	if bm == nil {
-		return 0
-	}
-	return bm.Len()
+	return m.Data().GetItems().Len()
 }
 
 func (m *Bag) HasFreeSlots(need int) bool {
@@ -77,12 +59,8 @@ func (m *Bag) HasFreeSlots(need int) bool {
 }
 
 func (m *Bag) templateCount(templateID uint64) int32 {
-	bm := m.bagMap(false)
-	if bm == nil {
-		return 0
-	}
 	var total int32
-	bm.Range(func(_ string, it *model.CharItem) bool {
+	m.Data().GetItems().Range(func(_ string, it *model.CharItem) bool {
 		if it != nil && it.GetTemplateId() == templateID {
 			total += it.GetCount()
 		}
@@ -92,14 +70,11 @@ func (m *Bag) templateCount(templateID uint64) int32 {
 }
 
 func (m *Bag) emitItemLog(event, itemUID string, templateID uint64, delta, before, after int32) {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return
-	}
+	ent := m.GetEntity()
 	eventlog.Default().Item(eventlog.ItemEvent{
-		ServerID:   ch.GetServerId(),
-		AccountID:  ch.GetOwner(),
-		CharID:     ch.GetId(),
+		ServerID:   ent.ServerID(),
+		AccountID:  int64(ent.AccountID()),
+		CharID:     int64(ent.CharID()),
 		Event:      event,
 		ItemUID:    itemUID,
 		TemplateID: templateID,
@@ -118,15 +93,15 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 		return errors.New("unknown item template")
 	}
 	key := iface.EncodeBsonKey(item.UID)
-	bm := m.bagMap(false)
-	if bm != nil && bm.Get(key) != nil {
+	bm := m.Data().GetItems()
+	if bm.Get(key) != nil {
 		return errors.New("duplicate item UID")
 	}
 	if m.equip != nil && m.equip.HasUID(item.UID) {
 		return errors.New("duplicate item UID")
 	}
 	before := m.templateCount(item.TemplateID)
-	if tpl.MaxStack > 1 && bm != nil {
+	if tpl.MaxStack > 1 {
 		var stacked bool
 		bm.Range(func(_ string, existing *model.CharItem) bool {
 			if existing != nil && existing.GetTemplateId() == item.TemplateID && existing.GetCount()+item.Count <= tpl.MaxStack {
@@ -141,10 +116,9 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 			return nil
 		}
 	}
-	if m.BagCount() >= m.Capacity {
+	if bm.Len() >= m.Capacity {
 		return iface.ErrBagFull
 	}
-	bm = m.bagMap(true)
 	ci := new(model.CharItem)
 	ci.SetUid(item.UID)
 	ci.SetTemplateId(item.TemplateID)
@@ -155,23 +129,21 @@ func (m *Bag) AddItem(item iface.BagItem) error {
 }
 
 func (m *Bag) RemoveItem(itemUID string, templateID uint64, count int32) (int32, error) {
-	bm := m.bagMap(false)
+	bm := m.Data().GetItems()
 	if itemUID != "" {
 		key := iface.EncodeBsonKey(itemUID)
-		if bm != nil {
-			if it := bm.Get(key); it != nil {
-				tplID := it.GetTemplateId()
-				before := m.templateCount(tplID)
-				if count <= 0 || count >= it.GetCount() {
-					removed := it.GetCount()
-					bm.Remove(key)
-					m.emitItemLog("item_remove", itemUID, tplID, -removed, before, before-removed)
-					return removed, nil
-				}
-				it.SetCount(it.GetCount() - count)
-				m.emitItemLog("item_remove", itemUID, tplID, -count, before, before-count)
-				return count, nil
+		if it := bm.Get(key); it != nil {
+			tplID := it.GetTemplateId()
+			before := m.templateCount(tplID)
+			if count <= 0 || count >= it.GetCount() {
+				removed := it.GetCount()
+				bm.Remove(key)
+				m.emitItemLog("item_remove", itemUID, tplID, -removed, before, before-removed)
+				return removed, nil
 			}
+			it.SetCount(it.GetCount() - count)
+			m.emitItemLog("item_remove", itemUID, tplID, -count, before, before-count)
+			return count, nil
 		}
 		if m.equip != nil {
 			removed, err := m.equip.RemoveEquipped(itemUID, 0, count)
@@ -187,29 +159,27 @@ func (m *Bag) RemoveItem(itemUID string, templateID uint64, count int32) (int32,
 	}
 	before := m.templateCount(templateID)
 	var removed int32
-	if bm != nil {
-		var keys []string
-		bm.Range(func(k string, _ *model.CharItem) bool {
-			keys = append(keys, k)
-			return true
-		})
-		sort.Strings(keys)
-		for _, k := range keys {
-			if removed >= count {
-				break
-			}
-			it := bm.Get(k)
-			if it == nil || it.GetTemplateId() != templateID {
-				continue
-			}
-			need := count - removed
-			if it.GetCount() <= need {
-				removed += it.GetCount()
-				bm.Remove(k)
-			} else {
-				it.SetCount(it.GetCount() - need)
-				removed += need
-			}
+	var keys []string
+	bm.Range(func(k string, _ *model.CharItem) bool {
+		keys = append(keys, k)
+		return true
+	})
+	sort.Strings(keys)
+	for _, k := range keys {
+		if removed >= count {
+			break
+		}
+		it := bm.Get(k)
+		if it == nil || it.GetTemplateId() != templateID {
+			continue
+		}
+		need := count - removed
+		if it.GetCount() <= need {
+			removed += it.GetCount()
+			bm.Remove(k)
+		} else {
+			it.SetCount(it.GetCount() - need)
+			removed += need
 		}
 	}
 	if removed < count && m.equip != nil {
@@ -226,8 +196,8 @@ func (m *Bag) RemoveItem(itemUID string, templateID uint64, count int32) (int32,
 }
 
 func (m *Bag) ListBag() []iface.BagItem {
-	bm := m.bagMap(false)
-	if bm == nil {
+	bm := m.Data().GetItems()
+	if bm.Len() == 0 {
 		return nil
 	}
 	out := make([]iface.BagItem, 0, bm.Len())
@@ -246,11 +216,7 @@ func (m *Bag) ListBag() []iface.BagItem {
 }
 
 func (m *Bag) GetItem(uid string) (iface.BagItem, bool) {
-	bm := m.bagMap(false)
-	if bm == nil {
-		return iface.BagItem{}, false
-	}
-	it := bm.Get(iface.EncodeBsonKey(uid))
+	it := m.Data().GetItems().Get(iface.EncodeBsonKey(uid))
 	if it == nil {
 		return iface.BagItem{}, false
 	}
@@ -258,10 +224,7 @@ func (m *Bag) GetItem(uid string) (iface.BagItem, bool) {
 }
 
 func (m *Bag) TakeItem(uid string) (iface.BagItem, bool) {
-	bm := m.bagMap(false)
-	if bm == nil {
-		return iface.BagItem{}, false
-	}
+	bm := m.Data().GetItems()
 	key := iface.EncodeBsonKey(uid)
 	it := bm.Get(key)
 	if it == nil {
@@ -273,10 +236,10 @@ func (m *Bag) TakeItem(uid string) (iface.BagItem, bool) {
 }
 
 func (m *Bag) PutBackItem(item iface.BagItem) error {
-	if m.BagCount() >= m.Capacity {
+	bm := m.Data().GetItems()
+	if bm.Len() >= m.Capacity {
 		return iface.ErrBagFull
 	}
-	bm := m.bagMap(true)
 	ci := new(model.CharItem)
 	ci.SetUid(item.UID)
 	ci.SetTemplateId(item.TemplateID)

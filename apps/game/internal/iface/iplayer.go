@@ -2,8 +2,8 @@ package iface
 
 import (
 	"context"
+	"time"
 
-	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
 )
@@ -19,9 +19,13 @@ const (
 )
 
 // IPlayer exposes the minimal authoritative entity contract to all IPlayerModule implementations.
+// Persistence ownership is isolated per module via BasePlayerModule[M]; IPlayer intentionally does
+// NOT expose the raw root *model.Character so modules cannot bypass interfaces to mutate sibling data.
 type IPlayer interface {
 	giface.IEntity
 	CharID() identity.CharacterID
-	Character() *model.Character
+	AccountID() identity.AccountID
+	ServerID() string
+	MarkDeleted(now time.Time) bool
 	Save(ctx context.Context, mode SaveMode) error
 }

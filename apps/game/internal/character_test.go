@@ -22,13 +22,13 @@ func TestCharacterBSON(t *testing.T) {
 	c.SetId(1<<62 + 1)
 	c.SetOwner(1<<62 + 2)
 	c.SetSchema(characterSchema)
-	c.SetName("测试")
+	c.EnsureBase().SetName("测试")
 	b, err := bson.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got model.Character
-	if err = bson.Unmarshal(b, &got); err != nil || got.GetId() != c.GetId() || got.GetOwner() != c.GetOwner() || got.GetName() != c.GetName() || got.GetSchema() != c.GetSchema() {
+	if err = bson.Unmarshal(b, &got); err != nil || got.GetId() != c.GetId() || got.GetOwner() != c.GetOwner() || got.GetBase() == nil || got.GetBase().GetName() != c.GetBase().GetName() || got.GetSchema() != c.GetSchema() {
 		t.Fatalf("got %+v, %v", &got, err)
 	}
 }
@@ -67,11 +67,11 @@ func TestCharacterIsolation(t *testing.T) {
 	}
 	for _, c := range []*model.Character{a, b} {
 		got, err := s.ownedCharacter(ctx, owner, identity.CharacterID(c.GetId()))
-		if err != nil || got.IsDirty() || c.IsDirty() || got.GetId() != c.GetId() || got.GetOwner() != c.GetOwner() || got.GetName() != c.GetName() || got.GetSchema() != c.GetSchema() {
+		if err != nil || got.IsDirty() || c.IsDirty() || got.GetId() != c.GetId() || got.GetOwner() != c.GetOwner() || got.GetBase() == nil || got.GetBase().GetName() != c.GetBase().GetName() || got.GetSchema() != c.GetSchema() {
 			t.Fatalf("read: %+v %v", got, err)
 		}
 	}
-	a.SetName("改名")
+	a.EnsureBase().SetName("改名")
 	if err := mongo_helper.SaveDirty(ctx, s.characters, bson.M{"_id": a.GetId(), "accountId": 13}, a); !errors.Is(err, mongo.ErrNoDocuments) || !a.IsDirty() {
 		t.Fatalf("failed save lost dirty state: %v", err)
 	}

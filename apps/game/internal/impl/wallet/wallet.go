@@ -1,17 +1,17 @@
 package wallet
 
 import (
-	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
+	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/eventlog"
 )
 
 var _ iface.IWallet = (*Wallet)(nil)
 
-// Wallet manages multi-currency balances and idempotent tx deduplication directly on *player_model.Character.
+// Wallet manages multi-currency balances and idempotent tx deduplication on its auto-bound *player_model.CharWallet.
 // Lock-free inside PlayerActor.
 type Wallet struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[model.CharWallet]
 }
 
 func (m *Wallet) OnLoad(isNew bool) {
@@ -21,55 +21,33 @@ func (m *Wallet) OnLoad(isNew bool) {
 }
 
 func (m *Wallet) Balance(c iface.CurrencyType) int64 {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return 0
-	}
+	d := m.Data()
 	switch c {
 	case iface.CurrencyGold:
-		return ch.GetGold()
+		return d.GetGold()
 	case iface.CurrencyGems:
-		return ch.GetGems()
+		return d.GetGems()
 	default:
 		return 0
 	}
 }
 
 func (m *Wallet) setBalance(c iface.CurrencyType, v int64) {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return
-	}
+	d := m.Data()
 	switch c {
 	case iface.CurrencyGold:
-		ch.SetGold(v)
+		d.SetGold(v)
 	case iface.CurrencyGems:
-		ch.SetGems(v)
+		d.SetGems(v)
 	}
-}
-
-func (m *Wallet) seenTxMap(create bool) *gsmodel.DMap[string, bool] {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return nil
-	}
-	tx := ch.GetSeenWalletTx()
-	if tx == nil && create {
-		tx = gsmodel.NewDMap[string, bool]()
-		ch.SetSeenWalletTx(tx)
-	}
-	return tx
 }
 
 func (m *Wallet) emitCurrencyLog(txID string, c iface.CurrencyType, delta, before, after int64) {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return
-	}
+	ent := m.GetEntity()
 	eventlog.Default().Currency(eventlog.CurrencyEvent{
-		ServerID:  ch.GetServerId(),
-		AccountID: ch.GetOwner(),
-		CharID:    ch.GetId(),
+		ServerID:  ent.ServerID(),
+		AccountID: int64(ent.AccountID()),
+		CharID:    int64(ent.CharID()),
 		TxID:      txID,
 		Currency:  string(c),
 		Delta:     delta,
@@ -84,10 +62,11 @@ func (m *Wallet) Credit(txID string, c iface.CurrencyType, amount int64) (int64,
 	}
 	if txID != "" {
 		key := iface.EncodeBsonKey(txID)
-		if tx := m.seenTxMap(false); tx != nil && tx.Get(key) {
+		tx := m.Data().GetSeenTx()
+		if tx.Get(key) {
 			return m.Balance(c), nil
 		}
-		m.seenTxMap(true).Set(key, true)
+		tx.Set(key, true)
 	}
 	before := m.Balance(c)
 	next := before + amount
@@ -102,7 +81,7 @@ func (m *Wallet) Debit(txID string, c iface.CurrencyType, amount int64) (int64, 
 	}
 	if txID != "" {
 		key := iface.EncodeBsonKey(txID)
-		if tx := m.seenTxMap(false); tx != nil && tx.Get(key) {
+		if m.Data().GetSeenTx().Get(key) {
 			return m.Balance(c), nil
 		}
 	}
@@ -111,7 +90,7 @@ func (m *Wallet) Debit(txID string, c iface.CurrencyType, amount int64) (int64, 
 		return cur, iface.ErrInsufficientFunds
 	}
 	if txID != "" {
-		m.seenTxMap(true).Set(iface.EncodeBsonKey(txID), true)
+		m.Data().GetSeenTx().Set(iface.EncodeBsonKey(txID), true)
 	}
 	next := cur - amount
 	m.setBalance(c, next)

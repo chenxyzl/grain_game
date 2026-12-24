@@ -32,7 +32,11 @@
    - **禁止测试分支反向侵入业务**：不得为了方便单测而在生产代码里增加测试专用旁路分支、降级全局状态、假锁或无意义的导出钩子；测试必须通过既有业务接口与真实 Actor 边界完成验证。
 6. **Actor 分级模块化与 `IPlayerModule` 约束**（详见 `docs/server-design.md`）：
    - **`PlayerActor` 必须采用 `giface.BaseEntity + iface/impl` 插件化模块化设计**：后续新增任何单角色玩法系统（如技能、时装、商城、活动、好友缓存等），必须先在 `apps/game/internal/iface/` 定义模块接口（继承 `IPlayerModule`），再在 `apps/game/internal/impl/<module>/` 提供无锁实现并在 `NewPlayer()` 注册；禁止再向 `apps/game/internal/` 根包平铺新的角色状态 struct 或引入角色运行态中间拷贝层。
-   - **直接操作 `gsgen` 模型**：每个 `IPlayerModule` 通过 `m.GetEntity().Character()` 直接读写归属自己的 `*model.Character` 字段自动标脏，跨模块协作一律通过 `giface.GetMust[iface.IXxx](m.GetEntity())` 调接口，禁止实现包之间互相 import。
+   - **强类型子模型自动绑定与空模型支持**：`Character` 顶层仅保留索引/乐观锁元数据，各持久化模块的数据拆分为独占 `gsgen` 子模型（`CharBase`/`CharBag`/`CharEquip`/`CharWallet`/`CharQuests`/`CharMounts`/`CharAchievements` 等）。所有角色模块统一嵌入 `iface.BasePlayerModule[M]`：有持久化数据的模块传入归属子模型（如 `BasePlayerModule[model.CharBag]`），无持久化数据的纯内存模块传入空模型 `iface.NoModel`（或 `struct{}`）。由启动期反射扫描表 + `Player.RegisterModule` 强校验（Fail-Fast）并在 `BindCharacter` 时自动绑定子模型与初始化容器（`EnsureContainers`）；模块运行期通过 `m.Data()` 零反射直接读写归属子模型（`IPlayer` 不暴露根 `*model.Character`，对空模型调用 `Data()` 立即 panic）。
+   - **数据独占修改红线（Code Review 强制约束）**：**只有模块自己可以修改自己归属的子模型数据**，禁止一切形式的跨模块/跨层直接篡改：
+     1. **禁止泄漏可变子模型指针**：`apps/game/internal/iface/` 中的任何业务接口（`IBag`、`IWallet` 等）**严禁**暴露 `Data()` 或将 `*player_model.CharXxx`、`*gsmodel.DMap` 等可变模型指针作为返回值或参数传递，对外仅返回不可变值对象或标量；
+     2. **禁止越权直写子模型**：除 `CharacterStore` 存储层创角/持久化落盘外，任何调用方（包括 `apps/game/internal` 根包的 `player_impl.go`、`gameplay_dispatch.go`、`admin_actor.go` 以及其他同级模块）都**严禁**绕过归属模块直接调用 `ch.GetXxx().SetYyy(...)` 或类型断言具体实现调用 `mod.Data()`；跨模块协作一律经 `giface.GetMust[iface.IXxx](m.GetEntity())` 调用业务接口，严禁实现包之间互相 import；
+     3. **只读离线查询例外**：`AccountActor` 选角列表、`AdminHandler` 批量离线查询等无活跃 `PlayerActor` 的只读快照场景仅允许读取 `*model.Character` 子模型的 getter，严禁调用任何 setter。
    - **遵守生命周期契约，禁止冗余 `ensureInit()`**：`BaseEntity` 保证所有模块在进入业务方法前已依次完成 `OnInit()` -> `OnStarted()`，绑定角色文档后完成 `OnLoad(isNew bool)`；容器与只读配置初始化集中在 `OnInit()` / `OnLoad()`，严禁在每个业务方法里重复写 `ensureInit()` 防御代码。
    - **其他 Actor 保持适度简洁**：World 高频模拟（`Region`/`Avatar`/`NPC`）和 `Housing/Estate` 用强类型 struct 组合即可；Gate/Account/Admin/Match/Trade/Social 等职责单一的轻量 Actor 不得为了形式统一强拆 `iface/impl`。
 

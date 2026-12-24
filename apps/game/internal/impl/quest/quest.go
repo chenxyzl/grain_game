@@ -3,7 +3,6 @@ package quest
 import (
 	"sort"
 
-	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
@@ -11,10 +10,10 @@ import (
 
 var _ iface.IQuest = (*Quest)(nil)
 
-// Quest manages quest acceptance, kill deduplication, loot drops, and reward claims directly on *player_model.Character.
-// Collaborates with IBag and IWallet via interfaces. Lock-free inside PlayerActor.
+// Quest manages quest acceptance, kill deduplication, loot drops, and reward claims
+// directly on its auto-bound *player_model.CharQuests. Lock-free inside PlayerActor.
 type Quest struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[model.CharQuests]
 	QuestDefs map[string]iface.QuestDef
 	bag       iface.IBag
 	wallet    iface.IWallet
@@ -35,49 +34,21 @@ func (m *Quest) Defs() map[string]iface.QuestDef {
 	return m.QuestDefs
 }
 
-func (m *Quest) questMap(create bool) *gsmodel.DMap[string, *model.CharQuest] {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return nil
-	}
-	qm := ch.GetQuests()
-	if qm == nil && create {
-		qm = gsmodel.NewDMap[string, *model.CharQuest]()
-		ch.SetQuests(qm)
-	}
-	return qm
-}
-
-func (m *Quest) seenKillsMap(create bool) *gsmodel.DMap[string, bool] {
-	ch := m.GetEntity().Character()
-	if ch == nil {
-		return nil
-	}
-	sk := ch.GetSeenKills()
-	if sk == nil && create {
-		sk = gsmodel.NewDMap[string, bool]()
-		ch.SetSeenKills(sk)
-	}
-	return sk
-}
-
 func (m *Quest) List() []iface.QuestProgress {
 	keys := make([]string, 0, len(m.QuestDefs))
 	for id := range m.QuestDefs {
 		keys = append(keys, id)
 	}
 	sort.Strings(keys)
-	qm := m.questMap(false)
+	qm := m.Data().GetQuests()
 	out := make([]iface.QuestProgress, 0, len(keys))
 	for _, id := range keys {
 		qp := iface.QuestProgress{QuestID: id}
-		if qm != nil {
-			if p := qm.Get(iface.EncodeBsonKey(id)); p != nil {
-				qp.Accepted = p.GetAccepted()
-				qp.Kills = p.GetKills()
-				qp.Completed = p.GetCompleted()
-				qp.Claimed = p.GetClaimed()
-			}
+		if p := qm.Get(iface.EncodeBsonKey(id)); p != nil {
+			qp.Accepted = p.GetAccepted()
+			qp.Kills = p.GetKills()
+			qp.Completed = p.GetCompleted()
+			qp.Claimed = p.GetClaimed()
 		}
 		out = append(out, qp)
 	}
@@ -89,7 +60,7 @@ func (m *Quest) Accept(questID string) (*iface.QuestProgress, error) {
 		return nil, iface.ErrQuestNotFound
 	}
 	key := iface.EncodeBsonKey(questID)
-	qm := m.questMap(true)
+	qm := m.Data().GetQuests()
 	if cur := qm.Get(key); cur != nil {
 		return &iface.QuestProgress{
 			QuestID:   cur.GetQuestId(),
@@ -111,21 +82,18 @@ func (m *Quest) RecordKill(killEventID string, npcTemplate uint32, dropTemplate 
 		return false, nil
 	}
 	killKey := iface.EncodeBsonKey(killEventID)
-	if sk := m.seenKillsMap(false); sk != nil && sk.Get(killKey) {
+	sk := m.Data().GetSeenKills()
+	if sk.Get(killKey) {
 		return false, nil
 	}
-	m.seenKillsMap(true).Set(killKey, true)
+	sk.Set(killKey, true)
 
 	if dropTemplate > 0 && m.bag != nil {
 		if err := m.bag.AddItem(iface.BagItem{UID: "drop:" + killEventID, TemplateID: dropTemplate, Count: 1}); err == nil {
 			dropped = true
 		}
 	}
-	qm := m.questMap(false)
-	if qm == nil {
-		return dropped, nil
-	}
-	qm.Range(func(_ string, p *model.CharQuest) bool {
+	m.Data().GetQuests().Range(func(_ string, p *model.CharQuest) bool {
 		if p == nil || !p.GetAccepted() || p.GetCompleted() {
 			return true
 		}
@@ -151,11 +119,7 @@ func (m *Quest) ClaimReward(questID string) (int64, error) {
 	if !ok {
 		return 0, iface.ErrQuestNotFound
 	}
-	qm := m.questMap(false)
-	if qm == nil {
-		return 0, iface.ErrQuestNotAccepted
-	}
-	p := qm.Get(iface.EncodeBsonKey(questID))
+	p := m.Data().GetQuests().Get(iface.EncodeBsonKey(questID))
 	if p == nil || !p.GetAccepted() {
 		return 0, iface.ErrQuestNotAccepted
 	}

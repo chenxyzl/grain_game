@@ -16,7 +16,7 @@ var _ iface.IAttr = (*Attr)(nil)
 // Attr maintains versioned derived character attributes (base + equipment + mount + faction)
 // and handles versioned World Avatar synchronization with retry. Lock-free inside PlayerActor.
 type Attr struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[iface.NoModel]
 	uid      uint64
 	revision uint64
 	profile  iface.AttrProfile

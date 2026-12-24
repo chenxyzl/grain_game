@@ -68,13 +68,20 @@ func NewAccountServiceWithOnline(store CharacterStore, spawner WorldSpawner, onl
 }
 
 func toSummary(c *model.Character) *ret.CharacterSummary {
-	faction := c.GetFaction()
+	var (
+		name    string
+		faction uint32
+	)
+	if b := c.GetBase(); b != nil {
+		name = b.GetName()
+		faction = b.GetFaction()
+	}
 	if faction == 0 {
 		faction = 1
 	}
 	return &ret.CharacterSummary{
 		CharacterId:   c.GetId(),
-		Name:          c.GetName(),
+		Name:          name,
 		SchemaVersion: int32(c.GetSchema()),
 		Faction:       faction,
 	}
@@ -208,8 +215,15 @@ func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountR
 		if evictChar != 0 && evictChar != charID {
 			_ = a.spawner.LeaveWorld(ctx, evictChar, rpc.ConnGen)
 		}
-		_, _, safeX, safeY, _ := SafeSpawnPoint(c.GetMapId(), c.GetSceneId(), c.GetPosX(), c.GetPosY(), DefaultBoundCm)
-		charFaction := c.GetFaction()
+		var (
+			mapID, sceneID string
+			posX, posY     int32
+			charFaction    uint32
+		)
+		if b := c.GetBase(); b != nil {
+			mapID, sceneID, posX, posY, charFaction = b.GetMapId(), b.GetSceneId(), b.GetPosX(), b.GetPosY(), b.GetFaction()
+		}
+		_, _, safeX, safeY, _ := SafeSpawnPoint(mapID, sceneID, posX, posY, DefaultBoundCm)
 		if charFaction == 0 {
 			charFaction = 1
 		}

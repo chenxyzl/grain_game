@@ -1,0 +1,62 @@
+package player_model
+
+import "github.com/chenxyzl/gsgen/gsmodel"
+
+// ContainerInitializer is implemented by Character sub-models that own gsmodel
+// containers (DMap / DList). The PlayerActor data binder invokes EnsureContainers
+// automatically during BindCharacter so modules never need nil checks or lazy maps.
+type ContainerInitializer interface {
+	EnsureContainers()
+}
+
+func (m *CharBag) EnsureContainers() {
+	if m.GetItems() == nil {
+		m.SetItems(gsmodel.NewDMap[string, *CharItem]())
+	}
+}
+
+func (m *CharEquip) EnsureContainers() {
+	if m.GetSlots() == nil {
+		m.SetSlots(gsmodel.NewDMap[string, *CharItem]())
+	}
+}
+
+func (m *CharWallet) EnsureContainers() {
+	if m.GetSeenTx() == nil {
+		m.SetSeenTx(gsmodel.NewDMap[string, bool]())
+	}
+}
+
+func (m *CharQuests) EnsureContainers() {
+	if m.GetQuests() == nil {
+		m.SetQuests(gsmodel.NewDMap[string, *CharQuest]())
+	}
+	if m.GetSeenKills() == nil {
+		m.SetSeenKills(gsmodel.NewDMap[string, bool]())
+	}
+}
+
+func (m *CharMounts) EnsureContainers() {
+	if m.GetOwned() == nil {
+		m.SetOwned(gsmodel.NewDMap[uint32, bool]())
+	}
+}
+
+func (m *CharAchievements) EnsureContainers() {
+	if m.GetUnlocked() == nil {
+		m.SetUnlocked(gsmodel.NewDMap[string, int64]())
+	}
+}
+
+// EnsureBase returns the character's CharBase sub-model, creating and attaching it if absent.
+func (s *Character) EnsureBase() *CharBase {
+	if s == nil {
+		return nil
+	}
+	b := s.GetBase()
+	if b == nil {
+		b = new(CharBase)
+		s.SetBase(b)
+	}
+	return b
+}

@@ -12,7 +12,7 @@ var _ iface.IMails = (*Mails)(nil)
 // Persistent mail storage lives in MongoDB via MailService (supporting offline & global mail);
 // this module owns per-sender player-mail rate-limit tracking inside the owning PlayerActor.
 type Mails struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[iface.NoModel]
 	sendHits []time.Time
 }
 

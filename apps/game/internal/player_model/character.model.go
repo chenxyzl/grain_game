@@ -18,31 +18,76 @@ type CharQuest struct {
 	claimed            bool   `bson:"claimed"`
 }
 
-type Character struct {
+// CharBase holds basic identity, faction, and persisted spatial location owned by the Base module.
+type CharBase struct {
 	gsmodel.DirtyModel `bson:"-"`
-	id                 int64                             `bson:"_id"`
-	owner              int64                             `bson:"accountId"`
-	schema             int                               `bson:"schemaVersion"`
-	name               string                            `bson:"name"`
-	serverId           string                            `bson:"serverId,omitempty"`
-	requestId          string                            `bson:"requestId,omitempty"`
-	mapId              string                            `bson:"mapId,omitempty"`
-	sceneId            string                            `bson:"sceneId,omitempty"`
-	posX               int32                             `bson:"posX"`
-	posY               int32                             `bson:"posY"`
-	saveVersion        int64                             `bson:"saveVersion"`
-	deleted            bool                              `bson:"deleted,omitempty"`
-	deletedAt          int64                             `bson:"deletedAt,omitempty"`
-	gold               int64                             `bson:"gold,omitempty"`
-	faction            uint32                            `bson:"faction,omitempty"`
-	gems               int64                             `bson:"gems,omitempty"`
-	activeMount        uint32                            `bson:"activeMount,omitempty"`
-	starterInit        bool                              `bson:"starterInit,omitempty"`
-	bag                *gsmodel.DMap[string, *CharItem]  `bson:"bag,omitempty"`
-	equipped           *gsmodel.DMap[string, *CharItem]  `bson:"equipped,omitempty"`
+	name               string `bson:"name"`
+	faction            uint32 `bson:"faction,omitempty"`
+	mapId              string `bson:"mapId,omitempty"`
+	sceneId            string `bson:"sceneId,omitempty"`
+	posX               int32  `bson:"posX"`
+	posY               int32  `bson:"posY"`
+}
+
+// CharBag holds bag item slots owned by the Bag module.
+type CharBag struct {
+	gsmodel.DirtyModel `bson:"-"`
+	items              *gsmodel.DMap[string, *CharItem] `bson:"items,omitempty"`
+}
+
+// CharEquip holds equipped item slots owned by the Equip module.
+type CharEquip struct {
+	gsmodel.DirtyModel `bson:"-"`
+	slots              *gsmodel.DMap[string, *CharItem] `bson:"slots,omitempty"`
+}
+
+// CharWallet holds multi-currency balances and idempotency ledger owned by the Wallet module.
+type CharWallet struct {
+	gsmodel.DirtyModel `bson:"-"`
+	gold               int64                       `bson:"gold,omitempty"`
+	gems               int64                       `bson:"gems,omitempty"`
+	seenTx             *gsmodel.DMap[string, bool] `bson:"seenTx,omitempty"`
+}
+
+// CharQuests holds quest progress and kill deduplication owned by the Quest module.
+type CharQuests struct {
+	gsmodel.DirtyModel `bson:"-"`
 	quests             *gsmodel.DMap[string, *CharQuest] `bson:"quests,omitempty"`
 	seenKills          *gsmodel.DMap[string, bool]       `bson:"seenKills,omitempty"`
-	ownedMounts        *gsmodel.DMap[uint32, bool]       `bson:"ownedMounts,omitempty"`
-	achievements       *gsmodel.DMap[string, int64]      `bson:"achievements,omitempty"`
-	seenWalletTx       *gsmodel.DMap[string, bool]       `bson:"seenWalletTx,omitempty"`
+}
+
+// CharMounts holds unlocked mounts and active mount state owned by the Mount module.
+type CharMounts struct {
+	gsmodel.DirtyModel `bson:"-"`
+	activeMount        uint32                      `bson:"activeMount,omitempty"`
+	owned              *gsmodel.DMap[uint32, bool] `bson:"owned,omitempty"`
+}
+
+// CharAchievements holds unlocked achievement timestamps owned by the Achievement module.
+type CharAchievements struct {
+	gsmodel.DirtyModel `bson:"-"`
+	unlocked           *gsmodel.DMap[string, int64] `bson:"unlocked,omitempty"`
+}
+
+// Character is the single-document MongoDB root aggregate for a formal character.
+// Top-level fields keep indexed metadata and optimistic locking; module business state
+// lives in dedicated nested sub-models bound automatically to each BasePlayerModule[M].
+type Character struct {
+	gsmodel.DirtyModel `bson:"-"`
+	id                 int64             `bson:"_id"`
+	owner              int64             `bson:"accountId"`
+	schema             int               `bson:"schemaVersion"`
+	serverId           string            `bson:"serverId,omitempty"`
+	requestId          string            `bson:"requestId,omitempty"`
+	saveVersion        int64             `bson:"saveVersion"`
+	deleted            bool              `bson:"deleted,omitempty"`
+	deletedAt          int64             `bson:"deletedAt,omitempty"`
+	starterInit        bool              `bson:"starterInit,omitempty"`
+	base               *CharBase         `bson:"base,omitempty"`
+	bag                *CharBag          `bson:"bag,omitempty"`
+	equip              *CharEquip        `bson:"equip,omitempty"`
+	wallet             *CharWallet       `bson:"wallet,omitempty"`
+	quests             *CharQuests       `bson:"quests,omitempty"`
+	mounts             *CharMounts       `bson:"mounts,omitempty"`
+	achievements       *CharAchievements `bson:"achievements,omitempty"`
 }

@@ -97,16 +97,16 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 	// Create Dawn (#6001) and Ember (#6002) characters
 	store := NewMemoryCharacterStore()
 	c1, err := store.CreateWithFaction(ctx, 10, "s1", "DawnKnight", "req-f1", 1)
-	if err != nil || c1.GetFaction() != 1 {
+	if err != nil || c1.GetBase().GetFaction() != 1 {
 		t.Fatalf("dawn char create failed: c=%+v err=%v", c1, err)
 	}
 	c2, err := store.CreateWithFaction(ctx, 11, "s1", "EmberRogue", "req-f2", 2)
-	if err != nil || c2.GetFaction() != 2 {
+	if err != nil || c2.GetBase().GetFaction() != 2 {
 		t.Fatalf("ember char create failed: c=%+v err=%v", c2, err)
 	}
 
-	p1 := newBoundTestPlayer(6001, c1.GetName(), c1.GetFaction(), false)
-	p2 := newBoundTestPlayer(6002, c2.GetName(), c2.GetFaction(), false)
+	p1 := newBoundTestPlayer(6001, c1.GetBase().GetName(), c1.GetBase().GetFaction(), false)
+	p2 := newBoundTestPlayer(6002, c2.GetBase().GetName(), c2.GetBase().GetFaction(), false)
 	hub.RegisterPlayerCombat(p1, true)
 	hub.RegisterPlayerCombat(p2, true)
 	players := map[int64]*Player{6001: p1, 6002: p2}

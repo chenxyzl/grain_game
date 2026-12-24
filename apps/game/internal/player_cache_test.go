@@ -82,7 +82,7 @@ func TestCharacterCacheSaveDirtyErrorPreservationAndCleanSkip(t *testing.T) {
 		t.Fatalf("save retry failed: err=%v dirty=%v", err, cache.IsDirty())
 	}
 	persisted, err := base.FindOwned(ctx, 55, charID, "s1")
-	if err != nil || persisted.GetPosX() != -400 || persisted.GetPosY() != 300 || persisted.GetSaveVersion() != 3 {
+	if err != nil || persisted.GetBase().GetPosX() != -400 || persisted.GetBase().GetPosY() != 300 || persisted.GetSaveVersion() != 3 {
 		t.Fatalf("unexpected persisted state: %+v %v", persisted, err)
 	}
 }
@@ -160,10 +160,10 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 		t.Fatalf("save after gold credit failed: %v", err)
 	}
 	setOps, _ := spy.lastDelta["$set"].(bson.M)
-	if setOps["gold"] != int64(850) {
-		t.Fatalf("expected incremental gold=850 in $set, got %#v", spy.lastDelta)
+	if setOps["wallet.gold"] != int64(850) {
+		t.Fatalf("expected incremental wallet.gold=850 in $set, got %#v", spy.lastDelta)
 	}
-	for _, unexpected := range []string{"posX", "posY", "bag", "equipped", "quests", "name"} {
+	for _, unexpected := range []string{"base", "base.posX", "base.posY", "bag", "equip", "quests", "base.name"} {
 		if _, exists := setOps[unexpected]; exists {
 			t.Fatalf("incremental gold save unexpectedly rewrote %q: %#v", unexpected, setOps)
 		}
@@ -189,8 +189,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if wallet2.Balance(iface.CurrencyGold) != 850 {
 		t.Fatalf("expected restored gold=850, got %d", wallet2.Balance(iface.CurrencyGold))
 	}
-	if ch2.GetPosX() != -800 || ch2.GetPosY() != 450 {
-		t.Fatalf("expected restored pos (-800,450), got (%d,%d)", ch2.GetPosX(), ch2.GetPosY())
+	if ch2.GetBase().GetPosX() != -800 || ch2.GetBase().GetPosY() != 450 {
+		t.Fatalf("expected restored pos (-800,450), got (%d,%d)", ch2.GetBase().GetPosX(), ch2.GetBase().GetPosY())
 	}
 	if mount2.ActiveMount() != 1 || snap2.MountId != 1 || snap2.WeaponModel != 2 {
 		t.Fatalf("expected restored mount=1 and weaponModel=2, got mount=%d snap=%+v", mount2.ActiveMount(), snap2)
@@ -212,13 +212,13 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 		t.Fatalf("expected errSaveVersionConflict for stale writer, got %v", err)
 	}
 	finalDoc, _ := base.FindByID(ctx, charID)
-	if finalDoc.GetPosX() != 1200 || finalDoc.GetPosY() != -300 {
-		t.Fatalf("stale writer overwrote newer position: (%d,%d)", finalDoc.GetPosX(), finalDoc.GetPosY())
+	if finalDoc.GetBase().GetPosX() != 1200 || finalDoc.GetBase().GetPosY() != -300 {
+		t.Fatalf("stale writer overwrote newer position: (%d,%d)", finalDoc.GetBase().GetPosX(), finalDoc.GetBase().GetPosY())
 	}
 }
 
 type orderProbeModule struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[iface.NoModel]
 	events *[]string
 }
 
@@ -314,12 +314,12 @@ func TestCharacterCacheSaveAllEvenWhenCleanAndOptimisticLock(t *testing.T) {
 	}
 
 	// Stale cache2 (version=1) trying to Save(SaveAll) MUST be rejected by optimistic lock!
-	cache2.Character().SetPosX(999)
+	cache2.Character().EnsureBase().SetPosX(999)
 	if err := cache2.Save(ctx, SaveAll); !errors.Is(err, errSaveVersionConflict) {
 		t.Fatalf("expected errSaveVersionConflict on stale SaveAll, got %v", err)
 	}
 	persisted2, _ := base.FindByID(ctx, charID)
-	if persisted2.GetPosX() != 0 || persisted2.GetPosY() != 0 || persisted2.GetSaveVersion() != 2 {
+	if persisted2.GetBase().GetPosX() != 0 || persisted2.GetBase().GetPosY() != 0 || persisted2.GetSaveVersion() != 2 {
 		t.Fatalf("stale SaveAll corrupted persisted character: %+v", persisted2)
 	}
 }

@@ -11,6 +11,8 @@ type IBase interface {
 	GetServerId() string
 	GetMapId() string
 	GetSceneId() string
+	GetPosX() int32
+	GetPosY() int32
 	UpdateLocation(mapID, sceneID string, x, y int32)
 	MarkDeleted(now time.Time) bool
 }

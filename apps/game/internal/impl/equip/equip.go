@@ -3,7 +3,6 @@ package equip
 import (
 	"sort"
 
-	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/giface"
@@ -11,10 +10,10 @@ import (
 
 var _ iface.IEquip = (*Equip)(nil)
 
-// Equip manages character equipment slots directly on *player_model.Character
+// Equip manages character equipment slots directly on its auto-bound *player_model.CharEquip
 // and collaborates with IBag exclusively through its interface. Lock-free inside PlayerActor.
 type Equip struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[model.CharEquip]
 	bag iface.IBag
 }
 
@@ -22,26 +21,9 @@ func (m *Equip) OnStarted() {
 	m.bag = giface.GetMust[iface.IBag](m.GetEntity())
 }
 
-func (m *Equip) equipMap(create bool) *gsmodel.DMap[string, *model.CharItem] {
-	c := m.GetEntity().Character()
-	if c == nil {
-		return nil
-	}
-	em := c.GetEquipped()
-	if em == nil && create {
-		em = gsmodel.NewDMap[string, *model.CharItem]()
-		c.SetEquipped(em)
-	}
-	return em
-}
-
 func (m *Equip) HasUID(uid string) bool {
-	em := m.equipMap(false)
-	if em == nil {
-		return false
-	}
 	found := false
-	em.Range(func(_ string, eq *model.CharItem) bool {
+	m.Data().GetSlots().Range(func(_ string, eq *model.CharItem) bool {
 		if eq != nil && eq.GetUid() == uid {
 			found = true
 			return false
@@ -52,18 +34,17 @@ func (m *Equip) HasUID(uid string) bool {
 }
 
 func (m *Equip) Equip(itemUID string) (iface.EquipSlot, error) {
-	if em := m.equipMap(false); em != nil {
-		var alreadySlot iface.EquipSlot
-		em.Range(func(slot string, eq *model.CharItem) bool {
-			if eq != nil && eq.GetUid() == itemUID {
-				alreadySlot = iface.EquipSlot(slot)
-				return false
-			}
-			return true
-		})
-		if alreadySlot != iface.SlotNone {
-			return alreadySlot, iface.ErrAlreadyEquipped
+	em := m.Data().GetSlots()
+	var alreadySlot iface.EquipSlot
+	em.Range(func(slot string, eq *model.CharItem) bool {
+		if eq != nil && eq.GetUid() == itemUID {
+			alreadySlot = iface.EquipSlot(slot)
+			return false
 		}
+		return true
+	})
+	if alreadySlot != iface.SlotNone {
+		return alreadySlot, iface.ErrAlreadyEquipped
 	}
 	item, ok := m.bag.GetItem(itemUID)
 	if !ok {
@@ -77,7 +58,6 @@ func (m *Equip) Equip(itemUID string) (iface.EquipSlot, error) {
 	if !ok {
 		return iface.SlotNone, iface.ErrItemNotFound
 	}
-	em := m.equipMap(true)
 	slotKey := string(tpl.Slot)
 	prev := em.Get(slotKey)
 	ci := new(model.CharItem)
@@ -96,10 +76,7 @@ func (m *Equip) Equip(itemUID string) (iface.EquipSlot, error) {
 }
 
 func (m *Equip) Unequip(slot iface.EquipSlot) error {
-	em := m.equipMap(false)
-	if em == nil {
-		return iface.ErrSlotEmpty
-	}
+	em := m.Data().GetSlots()
 	slotKey := string(slot)
 	eq := em.Get(slotKey)
 	if eq == nil {
@@ -120,10 +97,7 @@ func (m *Equip) Unequip(slot iface.EquipSlot) error {
 }
 
 func (m *Equip) RemoveEquipped(itemUID string, templateID uint64, count int32) (int32, error) {
-	em := m.equipMap(false)
-	if em == nil {
-		return 0, iface.ErrItemNotFound
-	}
+	em := m.Data().GetSlots()
 	if itemUID != "" {
 		var matchedSlot string
 		var removed int32
@@ -165,11 +139,8 @@ func (m *Equip) RemoveEquipped(itemUID string, templateID uint64, count int32) (
 }
 
 func (m *Equip) ListEquipped() map[iface.EquipSlot]iface.BagItem {
-	em := m.equipMap(false)
-	out := make(map[iface.EquipSlot]iface.BagItem)
-	if em == nil {
-		return out
-	}
+	em := m.Data().GetSlots()
+	out := make(map[iface.EquipSlot]iface.BagItem, em.Len())
 	em.Range(func(slot string, eq *model.CharItem) bool {
 		if eq != nil {
 			out[iface.EquipSlot(slot)] = iface.BagItem{
@@ -185,11 +156,7 @@ func (m *Equip) ListEquipped() map[iface.EquipSlot]iface.BagItem {
 
 func (m *Equip) ComputeProfile(base iface.AttrProfile) iface.AttrProfile {
 	out := base
-	em := m.equipMap(false)
-	if em == nil {
-		return out
-	}
-	em.Range(func(_ string, eq *model.CharItem) bool {
+	m.Data().GetSlots().Range(func(_ string, eq *model.CharItem) bool {
 		if eq == nil {
 			return true
 		}
@@ -210,9 +177,5 @@ func (m *Equip) ComputeProfile(base iface.AttrProfile) iface.AttrProfile {
 }
 
 func (m *Equip) TotalEquipped() int {
-	em := m.equipMap(false)
-	if em == nil {
-		return 0
-	}
-	return em.Len()
+	return m.Data().GetSlots().Len()
 }

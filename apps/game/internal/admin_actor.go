@@ -170,19 +170,24 @@ func (h *AdminHandler) handleListCharacters(ctx context.Context, raw []byte) *pb
 	}
 	out := make([]charView, 0, len(chars))
 	for _, c := range chars {
-		out = append(out, charView{
+		view := charView{
 			CharacterID: c.GetId(),
 			AccountID:   c.GetOwner(),
-			Name:        c.GetName(),
 			ServerID:    c.GetServerId(),
-			MapID:       c.GetMapId(),
-			SceneID:     c.GetSceneId(),
-			PosX:        c.GetPosX(),
-			PosY:        c.GetPosY(),
 			SaveVersion: c.GetSaveVersion(),
-			Gold:        c.GetGold(),
 			Deleted:     c.GetDeleted(),
-		})
+		}
+		if b := c.GetBase(); b != nil {
+			view.Name = b.GetName()
+			view.MapID = b.GetMapId()
+			view.SceneID = b.GetSceneId()
+			view.PosX = b.GetPosX()
+			view.PosY = b.GetPosY()
+		}
+		if w := c.GetWallet(); w != nil {
+			view.Gold = w.GetGold()
+		}
+		out = append(out, view)
 	}
 	return okReply(map[string]any{"characters": out})
 }

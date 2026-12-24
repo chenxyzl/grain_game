@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"grain_game/apps/game/internal/iface"
+	model "grain_game/apps/game/internal/player_model"
 )
 
 const (
@@ -13,29 +14,26 @@ const (
 
 var _ iface.IBase = (*Base)(nil)
 
-// Base owns basic character identity, faction, spatial persistence fields, and soft-delete flags.
-// All mutations write directly to *player_model.Character and are lock-free inside PlayerActor.
+// Base owns basic character identity, faction, and persisted spatial location on *model.CharBase.
+// Lock-free inside PlayerActor; data is auto-bound via BasePlayerModule.
 type Base struct {
-	iface.BasePlayerModule
+	iface.BasePlayerModule[model.CharBase]
 }
 
 func (m *Base) SetName(name string) {
-	c := m.GetEntity().Character()
-	if c != nil && c.GetName() != name {
-		c.SetName(name)
+	d := m.Data()
+	if d.GetName() != name {
+		d.SetName(name)
 	}
 }
 
 func (m *Base) GetName() string {
-	if c := m.GetEntity().Character(); c != nil {
-		return c.GetName()
-	}
-	return ""
+	return m.Data().GetName()
 }
 
 func (m *Base) GetFaction() uint32 {
-	if c := m.GetEntity().Character(); c != nil && c.GetFaction() != 0 {
-		return c.GetFaction()
+	if f := m.Data().GetFaction(); f != 0 {
+		return f
 	}
 	return 1
 }
@@ -44,63 +42,60 @@ func (m *Base) SetFaction(faction uint32) {
 	if faction == 0 {
 		faction = 1
 	}
-	if c := m.GetEntity().Character(); c != nil && c.GetFaction() != faction {
-		c.SetFaction(faction)
+	d := m.Data()
+	if d.GetFaction() != faction {
+		d.SetFaction(faction)
 	}
 }
 
 func (m *Base) GetServerId() string {
-	if c := m.GetEntity().Character(); c != nil {
-		return c.GetServerId()
-	}
-	return ""
+	return m.GetEntity().ServerID()
 }
 
 func (m *Base) GetMapId() string {
-	if c := m.GetEntity().Character(); c != nil && c.GetMapId() != "" {
-		return c.GetMapId()
+	if mapID := m.Data().GetMapId(); mapID != "" {
+		return mapID
 	}
 	return defaultMapID
 }
 
 func (m *Base) GetSceneId() string {
-	if c := m.GetEntity().Character(); c != nil && c.GetSceneId() != "" {
-		return c.GetSceneId()
+	if sceneID := m.Data().GetSceneId(); sceneID != "" {
+		return sceneID
 	}
 	return defaultSceneID
 }
 
+func (m *Base) GetPosX() int32 {
+	return m.Data().GetPosX()
+}
+
+func (m *Base) GetPosY() int32 {
+	return m.Data().GetPosY()
+}
+
 func (m *Base) UpdateLocation(mapID, sceneID string, x, y int32) {
-	c := m.GetEntity().Character()
-	if c == nil {
-		return
-	}
 	if mapID == "" {
 		mapID = defaultMapID
 	}
 	if sceneID == "" {
 		sceneID = defaultSceneID
 	}
-	if c.GetMapId() != mapID {
-		c.SetMapId(mapID)
+	d := m.Data()
+	if d.GetMapId() != mapID {
+		d.SetMapId(mapID)
 	}
-	if c.GetSceneId() != sceneID {
-		c.SetSceneId(sceneID)
+	if d.GetSceneId() != sceneID {
+		d.SetSceneId(sceneID)
 	}
-	if c.GetPosX() != x {
-		c.SetPosX(x)
+	if d.GetPosX() != x {
+		d.SetPosX(x)
 	}
-	if c.GetPosY() != y {
-		c.SetPosY(y)
+	if d.GetPosY() != y {
+		d.SetPosY(y)
 	}
 }
 
 func (m *Base) MarkDeleted(now time.Time) bool {
-	c := m.GetEntity().Character()
-	if c == nil || c.GetDeleted() {
-		return false
-	}
-	c.SetDeleted(true)
-	c.SetDeletedAt(now.UTC().Unix())
-	return true
+	return m.GetEntity().MarkDeleted(now)
 }

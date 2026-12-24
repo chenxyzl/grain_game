@@ -76,7 +76,7 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 		t.Fatalf("unexpected gold balance progression: %+v -> %+v", adj1, adj2)
 	}
 	persistedChar, err := store.FindByID(ctx, charID)
-	if err != nil || persistedChar.GetGold() != int64(adj2["balance"].(float64)) {
+	if err != nil || persistedChar.GetWallet() == nil || persistedChar.GetWallet().GetGold() != int64(adj2["balance"].(float64)) {
 		t.Fatalf("expected GM gold adjustment immediately persisted, store=%+v err=%v", persistedChar, err)
 	}
 

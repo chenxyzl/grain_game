@@ -34,19 +34,19 @@ const (
 var _ iface.IPlayer = (*Player)(nil)
 
 // Player 是单角色独占的业务根实体（PlayerActor），采用 BaseEntity + 9 个无锁 IPlayerModule 插件化架构：
-// 所有模块直连 gsgen *model.Character 自动标脏，Tick 末尾节流增量落盘（SaveDirty），
-// 高价值资产立即落盘，下线/PreStop 触发全量兜底（SaveAll）。
+// 所有模块统一嵌入 BasePlayerModule[M]（持久化模块自动绑定归属 gsgen 子模型，纯内存模块传 iface.NoModel），
+// Tick 末尾节流增量落盘（SaveDirty），高价值资产立即落盘，下线/PreStop 触发全量兜底（SaveAll）。
 type Player struct {
 	*giface.BaseEntity[iface.IPlayer, iface.IPlayerModule]
-	cancelTick   context.CancelFunc
-	onFlush      func(mode iface.SaveMode) error
-	onIdleStop   func()
-	saveInterval time.Duration
-	idleTimeout  time.Duration
-	lastSaveAt   time.Time
-	lastActiveAt time.Time
-	nowFn        func() time.Time
-	cache        *CharacterCache
+	cancelTick          context.CancelFunc
+	onFlush             func(mode iface.SaveMode) error
+	onIdleStop          func()
+	saveInterval        time.Duration
+	idleTimeout         time.Duration
+	lastSaveAt          time.Time
+	lastActiveAt        time.Time
+	nowFn               func() time.Time
+	cache               *CharacterCache
 	inited              bool
 	loaded              bool
 	curSceneID          string
@@ -79,6 +79,14 @@ func NewPlayer() *Player {
 		p.onTick()
 	})
 	return p
+}
+
+// RegisterModule 注册玩家模块并在启动/构造期立即校验 BasePlayerModule[M] 的子模型绑定（Fail-Fast）。
+func (p *Player) RegisterModule[T giface.IModule[iface.IPlayer]](module T) {
+	if binder, ok := any(module).(iface.IDataModuleBinder); ok {
+		binder.ValidateDataBinding()
+	}
+	p.BaseEntity.RegisterModule[T](module)
 }
 
 func (p *Player) now() time.Time {
@@ -123,15 +131,31 @@ func (p *Player) InitModules() {
 	}
 }
 
-// BindCharacter attaches the loaded CharacterCache and runs OnLoad(isNew) once across all modules.
+// BindCharacter attaches the loaded CharacterCache, auto-binds every BasePlayerModule[M]
+// to its dedicated sub-model on *model.Character, and runs OnLoad(isNew) once across all modules.
 func (p *Player) BindCharacter(cache *CharacterCache) (isNew bool) {
 	p.InitModules()
 	p.cache = cache
-	if p.loaded || cache == nil || cache.Character() == nil {
+	if cache == nil || cache.Character() == nil {
+		return false
+	}
+	ch := cache.Character()
+	// Always refresh module sub-model pointers on BindCharacter.
+	// If ch was clean before auto-creating absent sub-model shells/containers, clear the
+	// structural dirty bits while preserving gsgen parentLink so read-only loads cause zero DB writes.
+	wasDirty := ch.IsDirty()
+	for m := range p.RangeModules() {
+		if binder, ok := m.(iface.IDataModuleBinder); ok {
+			binder.BindData(ch)
+		}
+	}
+	if !wasDirty {
+		ch.CleanDirty()
+	}
+	if p.loaded {
 		return false
 	}
 	p.loaded = true
-	ch := cache.Character()
 	isNew = !ch.GetStarterInit()
 	for m := range p.RangeModules() {
 		m.OnLoad(isNew)
@@ -150,6 +174,33 @@ func (p *Player) CharID() identity.CharacterID {
 		return p.cache.charID
 	}
 	return 0
+}
+
+func (p *Player) AccountID() identity.AccountID {
+	if p.cache != nil {
+		if ch := p.cache.Character(); ch != nil {
+			return identity.AccountID(ch.GetOwner())
+		}
+		return p.cache.owner
+	}
+	return 0
+}
+
+func (p *Player) ServerID() string {
+	if ch := p.Character(); ch != nil {
+		return ch.GetServerId()
+	}
+	return ""
+}
+
+func (p *Player) MarkDeleted(now time.Time) bool {
+	ch := p.Character()
+	if ch == nil || ch.GetDeleted() {
+		return false
+	}
+	ch.SetDeleted(true)
+	ch.SetDeletedAt(now.UTC().Unix())
+	return true
 }
 
 func (p *Player) Character() *model.Character {

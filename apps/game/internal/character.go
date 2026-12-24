@@ -144,7 +144,11 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 	if requestID != "" {
 		existing, err := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"accountId": owner, "requestId": requestID})
 		if err == nil {
-			if existing.GetName() != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
+			existingName := ""
+			if b := existing.GetBase(); b != nil {
+				existingName = b.GetName()
+			}
+			if existingName != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
 				return nil, errRequestIDConflict
 			}
 			return existing, nil
@@ -173,11 +177,12 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 		c.SetId(int64(id))
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
-		c.SetName(name)
-		c.SetFaction(faction)
-		c.SetMapId(DefaultMapID)
-		c.SetSceneId(DefaultSceneID)
 		c.SetSaveVersion(1)
+		base := c.EnsureBase()
+		base.SetName(name)
+		base.SetFaction(faction)
+		base.SetMapId(DefaultMapID)
+		base.SetSceneId(DefaultSceneID)
 		if serverID != "" {
 			c.SetServerId(serverID)
 		}
@@ -189,7 +194,11 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 			if requestID != "" {
 				existing, findErr := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"accountId": owner, "requestId": requestID})
 				if findErr == nil {
-					if existing.GetName() != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
+					existingName := ""
+					if b := existing.GetBase(); b != nil {
+						existingName = b.GetName()
+					}
+					if existingName != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
 						return nil, errRequestIDConflict
 					}
 					return existing, nil
@@ -302,10 +311,11 @@ func (m *MongoCharacterStore) SaveLocation(ctx context.Context, owner identity.A
 	if curVer != expectedVersion {
 		return 0, errSaveVersionConflict
 	}
-	c.SetMapId(mapID)
-	c.SetSceneId(sceneID)
-	c.SetPosX(x)
-	c.SetPosY(y)
+	base := c.EnsureBase()
+	base.SetMapId(mapID)
+	base.SetSceneId(sceneID)
+	base.SetPosX(x)
+	base.SetPosY(y)
 	return m.SaveCharacterDirty(ctx, c, expectedVersion)
 }
 
@@ -327,7 +337,7 @@ func (s *Services) createCharacter(ctx context.Context, owner identity.AccountID
 		c.SetId(int64(id))
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
-		c.SetName(name)
+		c.EnsureBase().SetName(name)
 		_, err := mongo_helper.WrapCollection[model.Character](s.characters).InsertOne(ctx, c)
 		if mongo.IsDuplicateKeyError(err) {
 			continue

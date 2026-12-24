@@ -50,21 +50,21 @@ func cloneChar(c *model.Character) *model.Character {
 		cp.SetId(c.GetId())
 		cp.SetOwner(c.GetOwner())
 		cp.SetSchema(c.GetSchema())
-		cp.SetName(c.GetName())
 		cp.SetServerId(c.GetServerId())
 		cp.SetRequestId(c.GetRequestId())
-		cp.SetMapId(c.GetMapId())
-		cp.SetSceneId(c.GetSceneId())
-		cp.SetPosX(c.GetPosX())
-		cp.SetPosY(c.GetPosY())
 		cp.SetSaveVersion(c.GetSaveVersion())
 		cp.SetDeleted(c.GetDeleted())
 		cp.SetDeletedAt(c.GetDeletedAt())
-		cp.SetGold(c.GetGold())
-		cp.SetFaction(c.GetFaction())
-		cp.SetGems(c.GetGems())
-		cp.SetActiveMount(c.GetActiveMount())
 		cp.SetStarterInit(c.GetStarterInit())
+		if b := c.GetBase(); b != nil {
+			cb := cp.EnsureBase()
+			cb.SetName(b.GetName())
+			cb.SetFaction(b.GetFaction())
+			cb.SetMapId(b.GetMapId())
+			cb.SetSceneId(b.GetSceneId())
+			cb.SetPosX(b.GetPosX())
+			cb.SetPosY(b.GetPosY())
+		}
 	}
 	cp.CleanDirty()
 	return cp
@@ -110,7 +110,11 @@ func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identi
 		k := reqKey(owner, requestID)
 		if existingID, ok := m.byReqID[k]; ok {
 			existing := m.byID[existingID]
-			if existing.GetName() != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
+			existingName := ""
+			if b := existing.GetBase(); b != nil {
+				existingName = b.GetName()
+			}
+			if existingName != name || (serverID != "" && existing.GetServerId() != "" && existing.GetServerId() != serverID) {
 				return nil, errRequestIDConflict
 			}
 			return cloneChar(existing), nil
@@ -141,13 +145,14 @@ func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identi
 		c.SetId(int64(id))
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
-		c.SetName(name)
-		c.SetFaction(faction)
-		c.SetMapId(DefaultMapID)
-		c.SetSceneId(DefaultSceneID)
 		c.SetSaveVersion(1)
 		c.SetServerId(serverID)
 		c.SetRequestId(requestID)
+		base := c.EnsureBase()
+		base.SetName(name)
+		base.SetFaction(faction)
+		base.SetMapId(DefaultMapID)
+		base.SetSceneId(DefaultSceneID)
 		c.CleanDirty()
 		m.byID[id] = c
 		if requestID != "" {
@@ -266,10 +271,11 @@ func (m *MemoryCharacterStore) SaveLocation(_ context.Context, owner identity.Ac
 		return 0, errSaveVersionConflict
 	}
 	nextVer := expectedVersion + 1
-	c.SetMapId(mapID)
-	c.SetSceneId(sceneID)
-	c.SetPosX(x)
-	c.SetPosY(y)
+	base := c.EnsureBase()
+	base.SetMapId(mapID)
+	base.SetSceneId(sceneID)
+	base.SetPosX(x)
+	base.SetPosY(y)
 	c.SetSaveVersion(nextVer)
 	c.CleanDirty()
 	return nextVer, nil

@@ -35,16 +35,17 @@
 
 1. **接口与实现分离**：
    - 在 `apps/game/internal/iface/` 声明模块接口（嵌入 `IPlayerModule`）及共享值类型/错误常量；
-   - 在 `apps/game/internal/impl/<module>/` 编写具体实现（嵌入 `iface.BasePlayerModule`），并在 `NewPlayer()` 中通过 `p.RegisterModule[iface.IXxx](&xxx.Module{})` 注册；
+   - 在 `apps/game/internal/impl/<module>/` 编写具体实现，统一嵌入 `iface.BasePlayerModule[M]`：有持久化状态的模块传归属子模型 `model.CharXxx`，纯内存/外部存储模块传空模型 `iface.NoModel`（或 `struct{}`），并在 `NewPlayer()` 中通过 `p.RegisterModule[iface.IXxx](&xxx.Module{})` 注册（注册瞬间自动校验非空 `*model.CharXxx` 在 `Character` 上存在唯一绑定，Fail-Fast）；
    - 跨模块调用必须通过 `giface.GetMust[iface.IXxx](m.GetEntity())` 进行，严禁 `impl/*` 子包之间直接 import。
 2. **单写者无锁 + 直接操作 `gsgen` 模型**：
    - 模块完全归属单个 `PlayerActor` 串行访问，内部**严禁加业务 `sync.Mutex`**；
-   - 持久化状态通过 `m.GetEntity().Character()` 直接读写 `*player_model.Character` 对应子段，修改即自动标脏，不再维护平行运行态 struct 或手工 diff 拷贝层；
+   - 持久化状态按模块拆分为 `*player_model.Character` 的独占嵌套子模型（解除单 struct 64 字段位图上限）：`BasePlayerModule[M]` 由启动期反射扫描生成的只读绑定表在 `BindCharacter` 阶段自动注入并调用 `EnsureContainers()` 初始化 `DMap`/`DList`（补齐空壳后若原文档干净则立即 `CleanDirty` 保留 `parentLink` 确保只读零写库）；模块业务热路径直接调 `m.Data()` 获取强类型 `*M`（零反射、零判空、零样板；声明 `iface.NoModel` 的模块自动跳过绑定且误调 `Data()` 立即 `panic`）；
+   - **数据独占修改红线（Code Review 必审）**：只有模块自身可以通过 `m.Data()` 修改归属子模型。`IPlayer` 不暴露根 `*model.Character`；`iface.IXxx` 业务接口严禁暴露 `Data()` 或返回 `*player_model.CharXxx`/`*gsmodel.DMap` 等可变指针；除存储层创角/落盘与无活跃 `PlayerActor` 的离线只读列表查询（仅限 getter）外，根包 `apps/game/internal` 与同级模块严禁直接调用任何子模型 setter，必须通过对应 `iface.IXxx` 业务方法修改；
    - 常规修改随 `Player.onTick()` 末尾按间隔调用 `Save(ctx, iface.SaveDirty)` 增量落盘；货币/高价值资产变动同步调用 `m.GetEntity().Save(ctx, iface.SaveDirty)` 立即落盘；`Player.PreStop()` 在所有模块 `OnPreStop()` 之后调用 `Save(ctx, iface.SaveAll)` 执行整文档 `ReplaceOne` 乐观锁兜底。
 3. **生命周期保证（严禁业务方法散落 `ensureInit`）**：
    - `OnInit()`：模块激活后第一个执行，负责初始化本模块内部内存容器与只读配置引用；**禁止在 `OnInit` 中调用其他模块方法**；
    - `OnStarted()`：所有模块 `OnInit()` 完成后按注册顺序执行，可安全缓存或查询其他模块接口；
-   - `OnLoad(isNew bool)`：当 `Player` 绑定完 `*player_model.Character` 后执行一次；`isNew == true` 时由各模块自行初始化新手资产（如新手装备、初始金币、默认坐骑），`isNew == false` 时仅按需重建非持久化派生缓存（如属性快照）；
+   - `OnLoad(isNew bool)`：当 `Player` 绑定完 `*player_model.Character` 并完成全部 `BasePlayerModule[M]` 自动数据注入后执行一次；`isNew == true` 时由各模块自行初始化新手资产（如新手装备、初始金币、默认坐骑），`isNew == false` 时仅按需重建非持久化派生缓存（如属性快照）；在 `BindCharacter` 之前调用 `m.Data()` 会立即 `panic` 暴露生命周期误用；
    - `OnTickFun(nowUnix int64)` / `OnPreStop()`：模块级心跳与停止前钩子，均在 `Player` 统一落盘之前执行；
    - **前置保证**：框架保证进入任何业务方法前已完成 `OnInit()` -> `OnStarted()`（持久化模块亦已完成 `OnLoad`），业务方法中不得再写防御性的 `ensureInit()`。
 

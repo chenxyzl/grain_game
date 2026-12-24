@@ -44,8 +44,8 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 		t.Fatal(err)
 	}
 	charID := identity.CharacterID(c.GetId())
-	if c.GetSaveVersion() != 1 || c.GetMapId() != DefaultMapID || c.GetPosX() != 0 || c.GetPosY() != 0 {
-		t.Fatalf("unexpected initial persisted state: ver=%d map=%q (%d,%d)", c.GetSaveVersion(), c.GetMapId(), c.GetPosX(), c.GetPosY())
+	if c.GetSaveVersion() != 1 || c.GetBase().GetMapId() != DefaultMapID || c.GetBase().GetPosX() != 0 || c.GetBase().GetPosY() != 0 {
+		t.Fatalf("unexpected initial persisted state: ver=%d map=%q (%d,%d)", c.GetSaveVersion(), c.GetBase().GetMapId(), c.GetBase().GetPosX(), c.GetBase().GetPosY())
 	}
 
 	// 2. Save location after crossing to west region (-1200, 450)
@@ -59,7 +59,7 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 		t.Fatalf("expected errSaveVersionConflict for stale save, got %v", err)
 	}
 	reloaded, err := store.FindOwned(ctx, acc, charID, "s1")
-	if err != nil || reloaded.GetPosX() != -1200 || reloaded.GetPosY() != 450 || reloaded.GetSaveVersion() != 2 {
+	if err != nil || reloaded.GetBase().GetPosX() != -1200 || reloaded.GetBase().GetPosY() != 450 || reloaded.GetSaveVersion() != 2 {
 		t.Fatalf("stale save corrupted state: %+v %v", reloaded, err)
 	}
 

@@ -243,7 +243,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		p.TouchActive()
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		c, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
+		_, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
 		if err != nil {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character not found or forbidden"}, nil
 		}
@@ -286,7 +286,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		goldBefore := walletMod.Balance(iface.CurrencyGold)
 		gemsBefore := walletMod.Balance(iface.CurrencyGems)
 
-		rep := s.dispatchFormal(reqCtx, p, c, env.Req, pushAttr)
+		rep := s.dispatchFormal(reqCtx, p, env.Req, pushAttr)
 		if rep != nil && rep.Code == 0 {
 			goldAfter := walletMod.Balance(iface.CurrencyGold)
 			gemsAfter := walletMod.Balance(iface.CurrencyGems)
@@ -331,8 +331,8 @@ func (s *Services) execPlayerAdminOp(
 			"serverId":    baseMod.GetServerId(),
 			"mapId":       baseMod.GetMapId(),
 			"sceneId":     baseMod.GetSceneId(),
-			"posX":        c.GetPosX(),
-			"posY":        c.GetPosY(),
+			"posX":        baseMod.GetPosX(),
+			"posY":        baseMod.GetPosY(),
 			"saveVersion": c.GetSaveVersion(),
 			"deleted":     c.GetDeleted(),
 			"deletedAt":   c.GetDeletedAt(),
@@ -501,12 +501,7 @@ func (s *Services) execPlayerAdminOp(
 	}
 }
 
-func (s *Services) dispatchFormal(ctx context.Context, p *Player, c interface {
-	GetId() int64
-	GetName() string
-	GetServerId() string
-	GetFaction() uint32
-}, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
+func (s *Services) dispatchFormal(ctx context.Context, p *Player, r *ret.ReqPack, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: r.Sn, RpcId: r.RpcId}
 	switch ret.Rpc_Id(r.RpcId) {
 	case ret.Rpc_GetUserInfo:
@@ -514,7 +509,8 @@ func (s *Services) dispatchFormal(ctx context.Context, p *Player, c interface {
 			reply.Code = 400
 			return reply
 		}
-		raw, err := proto.Marshal(&ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uint64(c.GetId()), Name: c.GetName()}})
+		baseMod := giface.GetMust[iface.IBase](p)
+		raw, err := proto.Marshal(&ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uint64(p.CharID()), Name: baseMod.GetName()}})
 		if err != nil {
 			reply.Code = 500
 			return reply
@@ -548,7 +544,7 @@ func (s *Services) dispatchFormal(ctx context.Context, p *Player, c interface {
 		return reply
 	default:
 		if s.gameplay != nil && p != nil {
-			return s.gameplay.HandleRPC(ctx, p, c.GetServerId(), r, pushAttr)
+			return s.gameplay.HandleRPC(ctx, p, p.ServerID(), r, pushAttr)
 		}
 		reply.Code = 404
 		return reply
