@@ -13,15 +13,14 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
-	"grain_game/apps/shared/netframe"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -62,7 +61,7 @@ func generateTestTLSFiles(t *testing.T) (certFile, keyFile string) {
 	return certFile, keyFile
 }
 
-func sendPacketRPC(t *testing.T, pkt netframe.PacketConn, sn uint64, rpcID ret.Rpc_Id, msg proto.Message) *ret.ReplyPack {
+func sendPacketRPC(t *testing.T, pkt *aconn.ClientConn, sn uint64, rpcID ret.Rpc_Id, msg proto.Message) *ret.ReplyPack {
 	t.Helper()
 	var payload []byte
 	if msg != nil {
@@ -80,7 +79,7 @@ func sendPacketRPC(t *testing.T, pkt netframe.PacketConn, sn uint64, rpcID ret.R
 	if err := pkt.WritePacket(raw, deadline); err != nil {
 		t.Fatalf("write %s rpc %v: %v", pkt.Transport(), rpcID, err)
 	}
-	data, err := pkt.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
+	data, err := pkt.ReadPacket(deadline, aconn.DefaultMaxPacketSize)
 	if err != nil {
 		t.Fatalf("read %s reply %v: %v", pkt.Transport(), rpcID, err)
 	}
@@ -94,7 +93,16 @@ func sendPacketRPC(t *testing.T, pkt netframe.PacketConn, sn uint64, rpcID ret.R
 func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 	verifier := newStubTicketVerifier()
 	local := &stubLocalAccount{}
-	gate := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{
+	certFile, keyFile := generateTestTLSFiles(t)
+	const kcpSecret = "gate-test-kcp-aes256-secret"
+
+	// Single GateServer starts ONE aconn.Server hosting WSS + TCP/TLS + KCP simultaneously!
+	gate := NewGateServer("/ws", "127.0.0.1", "0", GateOptions{
+		TLSCert:          certFile,
+		TLSKey:           keyFile,
+		TCPPort:          "0",
+		KCPPort:          "0",
+		KCPKey:           kcpSecret,
 		Verifier:         verifier,
 		ServerID:         "s1",
 		HandshakeTimeout: 300 * time.Millisecond,
@@ -110,38 +118,20 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		},
 	}, time.Now())
 
-	// 1. Start WSS (Web)
-	srv := httptest.NewUnstartedServer(gate.Handler())
-	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	srv.StartTLS()
-	defer srv.Close()
-	wssURL := "wss://" + srv.Listener.Addr().String() + "/ws"
-
-	// 2. Start TCP+TLS (PC)
-	certFile, keyFile := generateTestTLSFiles(t)
-	tcpLn, isTLS, err := listenTCP("127.0.0.1:0", certFile, keyFile)
-	if err != nil || !isTLS {
-		t.Fatalf("listenTCP failed: isTLS=%v err=%v", isTLS, err)
-	}
-	defer tcpLn.Close()
-	go gate.ServeTCP(tcpLn)
-	tcpAddr := tcpLn.Addr().String()
-
-	// 3. Start KCP/UDP + AES-256 (Mobile)
-	const kcpSecret = "gate-test-kcp-aes256-secret"
-	kcpLn, err := listenKCP("127.0.0.1:0", kcpSecret, 0, 0)
+	srv, err := gate.StartServer(context.Background())
 	if err != nil {
-		t.Fatalf("listenKCP failed: %v", err)
+		t.Fatalf("gate.StartServer failed: %v", err)
 	}
-	defer kcpLn.Close()
-	go gate.ServeKCP(kcpLn)
-	kcpAddr := kcpLn.Addr().String()
+	defer srv.Shutdown(context.Background())
+	wssURL := "wss://" + srv.Addr(aconn.TransportWS).String() + "/ws"
+	tcpAddr := srv.Addr(aconn.TransportTCP).String()
+	kcpAddr := srv.Addr(aconn.TransportKCP).String()
 
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
 
 	// --- TCP+TLS rejection tests ---
 	t.Run("TCP_UnauthenticatedAndTimeoutRejected", func(t *testing.T) {
-		cUnauth, err := netframe.DialTCP(context.Background(), tcpAddr, tlsCfg)
+		cUnauth, err := aconn.DialTCP(context.Background(), tcpAddr, aconn.WithDialTLS(tlsCfg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,16 +139,16 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendPacketRPC(t, cUnauth, 1, ret.Rpc_Heartbeat, nil); rep.Code != 401 {
 			t.Fatalf("expected 401 before handshake, got %d", rep.Code)
 		}
-		if _, err := cUnauth.ReadPacket(time.Now().Add(time.Second), netframe.DefaultMaxPacketBytes); err == nil {
+		if _, err := cUnauth.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
 			t.Fatal("expected TCP server to close after unauthenticated frame")
 		}
 
-		cSlow, err := netframe.DialTCP(context.Background(), tcpAddr, tlsCfg)
+		cSlow, err := aconn.DialTCP(context.Background(), tcpAddr, aconn.WithDialTLS(tlsCfg))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer cSlow.Close()
-		if _, err := cSlow.ReadPacket(time.Now().Add(1500*time.Millisecond), netframe.DefaultMaxPacketBytes); err == nil {
+		if _, err := cSlow.ReadPacket(time.Now().Add(1500*time.Millisecond), aconn.DefaultMaxPacketSize); err == nil {
 			t.Fatal("expected TCP server to close after handshake timeout")
 		}
 	})
@@ -166,7 +156,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 	// --- TCP+TLS full formal gameplay + AOI + DirectPush ---
 	t.Run("TCP_TLS_FullFormalFlow", func(t *testing.T) {
 		verifier.add("t-tcp-1", stubTicket{accountID: 3001, sessionID: "sess_tcp", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
-		c, err := netframe.DialTCP(context.Background(), tcpAddr, tlsCfg)
+		c, err := aconn.DialTCP(context.Background(), tcpAddr, aconn.WithDialTLS(tlsCfg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +174,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendPacketRPC(t, c, 4, ret.Rpc_WatchArea, &ret.WatchArea_Request{Enabled: true}); rep.Code != 0 {
 			t.Fatalf("tcp watch failed: %d", rep.Code)
 		}
-		raw, err := c.ReadPacket(time.Now().Add(2*time.Second), netframe.DefaultMaxPacketBytes)
+		raw, err := c.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 		if err != nil {
 			t.Fatalf("expected AOI push over TCP+TLS: %v", err)
 		}
@@ -198,7 +188,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if !gate.DeliverDirectPush(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailRaw}) {
 			t.Fatal("DirectPush over TCP+TLS failed")
 		}
-		raw, err = c.ReadPacket(time.Now().Add(2*time.Second), netframe.DefaultMaxPacketBytes)
+		raw, err = c.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 		if err != nil {
 			t.Fatalf("read DirectPush over TCP+TLS: %v", err)
 		}
@@ -210,7 +200,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 	// --- KCP/UDP + AES-256 full formal gameplay + AOI + DirectPush ---
 	t.Run("KCP_AES256_FullFormalFlow", func(t *testing.T) {
 		verifier.add("t-kcp-1", stubTicket{accountID: 4001, sessionID: "sess_kcp", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
-		c, err := netframe.DialKCP(kcpAddr, kcpSecret, 0, 0)
+		c, err := aconn.DialKCP(context.Background(), kcpAddr, aconn.WithDialKCPKey(kcpSecret))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +218,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendPacketRPC(t, c, 4, ret.Rpc_WatchArea, &ret.WatchArea_Request{Enabled: true}); rep.Code != 0 {
 			t.Fatalf("kcp watch failed: %d", rep.Code)
 		}
-		raw, err := c.ReadPacket(time.Now().Add(2*time.Second), netframe.DefaultMaxPacketBytes)
+		raw, err := c.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 		if err != nil {
 			t.Fatalf("expected AOI push over KCP: %v", err)
 		}
@@ -242,7 +232,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if !gate.DeliverDirectPush(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailRaw}) {
 			t.Fatal("DirectPush over KCP failed")
 		}
-		raw, err = c.ReadPacket(time.Now().Add(2*time.Second), netframe.DefaultMaxPacketBytes)
+		raw, err = c.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 		if err != nil {
 			t.Fatalf("read DirectPush over KCP: %v", err)
 		}
@@ -259,7 +249,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		verifier.add("evict-wss", stubTicket{accountID: accID, sessionID: "s_wss", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
 
 		// 1. Login on PC via TCP+TLS (ConnGen N)
-		pcConn, err := netframe.DialTCP(context.Background(), tcpAddr, tlsCfg)
+		pcConn, err := aconn.DialTCP(context.Background(), tcpAddr, aconn.WithDialTLS(tlsCfg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,7 +259,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		}
 
 		// 2. Login on Mobile via KCP/UDP (ConnGen N+1) -> PC TCP immediately closed!
-		mobConn, err := netframe.DialKCP(kcpAddr, kcpSecret, 0, 0)
+		mobConn, err := aconn.DialKCP(context.Background(), kcpAddr, aconn.WithDialKCPKey(kcpSecret))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,7 +267,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendPacketRPC(t, mobConn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "evict-kcp"}); rep.Code != 0 {
 			t.Fatalf("mobile kcp handshake failed: %d", rep.Code)
 		}
-		if _, err := pcConn.ReadPacket(time.Now().Add(time.Second), netframe.DefaultMaxPacketBytes); err == nil {
+		if _, err := pcConn.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
 			t.Fatal("expected PC TCP connection to be evicted when Mobile KCP logged in")
 		}
 
@@ -289,7 +279,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		// KCP has no TCP FIN; verify Gate unregistered Mobile KCP and rejects subsequent RPCs (timeout/no reply)
 		hbRaw, _ := proto.Marshal(&ret.ReqPack{Sn: 2, RpcId: int32(ret.Rpc_Heartbeat)})
 		_ = mobConn.WritePacket(hbRaw, time.Now().Add(200*time.Millisecond))
-		if _, err := mobConn.ReadPacket(time.Now().Add(300*time.Millisecond), netframe.DefaultMaxPacketBytes); err == nil {
+		if _, err := mobConn.ReadPacket(time.Now().Add(300*time.Millisecond), aconn.DefaultMaxPacketSize); err == nil {
 			t.Fatal("expected evicted Mobile KCP connection to stop receiving replies after Web WSS login")
 		}
 		// And Web WSS remains healthy
@@ -305,7 +295,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 			accountID: 9100, sessionID: "s_tcponly", serverID: "s1", transport: "tcp",
 			expiresAt: time.Now().Add(time.Minute),
 		})
-		badKCP, err := netframe.DialKCP(kcpAddr, kcpSecret, 0, 0)
+		badKCP, err := aconn.DialKCP(context.Background(), kcpAddr, aconn.WithDialKCPKey(kcpSecret))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +313,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendRPC(t, cWS, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "stat-ws"}); rep.Code != 0 {
 			t.Fatalf("stat ws handshake: %d", rep.Code)
 		}
-		cTCP, err := netframe.DialTCP(context.Background(), tcpAddr, tlsCfg)
+		cTCP, err := aconn.DialTCP(context.Background(), tcpAddr, aconn.WithDialTLS(tlsCfg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +321,7 @@ func TestGateMultiTransportTCPTLSAndKCPAndCrossTransportEviction(t *testing.T) {
 		if rep := sendPacketRPC(t, cTCP, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "stat-tcp"}); rep.Code != 0 {
 			t.Fatalf("stat tcp handshake: %d", rep.Code)
 		}
-		cKCP, err := netframe.DialKCP(kcpAddr, kcpSecret, 0, 0)
+		cKCP, err := aconn.DialKCP(context.Background(), kcpAddr, aconn.WithDialKCPKey(kcpSecret))
 		if err != nil {
 			t.Fatal(err)
 		}

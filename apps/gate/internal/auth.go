@@ -2,13 +2,13 @@ package internal
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/identity"
-	"grain_game/apps/shared/netframe"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -37,10 +37,11 @@ type SessionRevalidator interface {
 	Revalidate(ctx context.Context, s *VerifiedSession) error
 }
 
-// WSOptions configures multi-transport listeners (WSS, TCP+TLS, KCP/UDP) and formal first-frame ticket auth on Gate.
-type WSOptions struct {
+// GateOptions configures multi-transport listeners (WSS, TCP+TLS, KCP/UDP) and formal first-frame ticket auth on Gate.
+type GateOptions struct {
 	TLSCert            string
 	TLSKey             string
+	TLSConfig          *tls.Config
 	PublicHost         string
 	TCPPort            string
 	KCPPort            string
@@ -69,27 +70,13 @@ type VerifiedSession struct {
 	ExpiresAt   time.Time
 }
 
-func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, pkt netframe.PacketConn, sock *socket) (*VerifiedSession, bool) {
-	timeout := wss.handshakeTimeout
-	if timeout <= 0 {
-		timeout = defaultHandshakeTimeout
-	}
-	deadline := time.Now().Add(timeout)
-	data, err := pkt.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
-	if err != nil {
-		return nil, false
-	}
+func (g *GateServer) authenticateFirstFrame(parent context.Context, transport string, data []byte, sock *socket) (*VerifiedSession, bool) {
 	req := &ret.ReqPack{}
 	if proto.Unmarshal(data, req) != nil {
 		return nil, false
 	}
 	reject := func(code int32, msg string) {
 		_ = sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: code, Msg: msg})
-		// KCP flushes userspace ARQ packets on a 10ms timer; give the final rejection reply
-		// time to reach UDP before the caller immediately closes the session.
-		if pkt.Transport() == "kcp" {
-			time.Sleep(25 * time.Millisecond)
-		}
 	}
 	if req.RpcId != int32(ret.Rpc_AuthHandshake) {
 		reject(401, "authentication required")
@@ -100,9 +87,13 @@ func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, pkt n
 		reject(400, "ticket required")
 		return nil, false
 	}
-	ctx, cancel := context.WithDeadline(parent, deadline)
+	timeout := g.handshakeTimeout
+	if timeout <= 0 {
+		timeout = defaultHandshakeTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	consumed, err := wss.verifier.ConsumeTicket(ctx, body.Ticket, wss.serverID, pkt.Transport())
+	consumed, err := g.verifier.ConsumeTicket(ctx, body.Ticket, g.serverID, transport)
 	if err != nil {
 		code, msg := mapAuthError(err)
 		reject(code, msg)
@@ -125,7 +116,7 @@ func (wss *WebsocketServer) authenticateFirstFrame(parent context.Context, pkt n
 		AccountID: consumed.AccountID,
 		SessionID: consumed.SessionID,
 		ConnGen:   consumed.ConnGen,
-		ServerID:  wss.serverID,
+		ServerID:  g.serverID,
 		ExpiresAt: consumed.ExpiresAt,
 	}, true
 }

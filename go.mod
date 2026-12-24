@@ -1,22 +1,25 @@
 module grain_game
 
-go 1.27
+go 1.27.0
 
 replace github.com/spf13/viper => github.com/chenxyzl/viper v1.0.5
 
 require (
+	github.com/chenxyzl/aconn v1.0.1-0.20261224050702-3d3d6d940c1c
+	github.com/chenxyzl/arank v1.0.1
 	github.com/chenxyzl/grain v1.3.1
 	github.com/chenxyzl/gsgen/gsmodel v0.0.0-20261222123440-5cbf5f6c0e92
 	github.com/gobwas/ws v1.4.0
-	github.com/gomodule/redigo v1.8.5
+	github.com/gomodule/redigo v1.9.3
 	github.com/prometheus/client_golang v1.23.2
+	github.com/prometheus/client_model v0.6.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.19.0
 	github.com/xuri/excelize/v2 v2.11.0
+	go.etcd.io/etcd/client/v3 v3.7.1
 	go.mongodb.org/mongo-driver v1.17.9
 	golang.org/x/crypto v0.60.0
 	google.golang.org/protobuf v1.36.11
-	rank v1.0.0
 )
 
 require (
@@ -43,7 +46,6 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/pion/transport/v5 v5.1.6 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/prometheus/client_model v0.6.2 // indirect
 	github.com/prometheus/common v0.67.5 // indirect
 	github.com/prometheus/procfs v0.16.1 // indirect
 	github.com/puzpuzpuz/xsync/v4 v4.5.1 // indirect
@@ -66,7 +68,6 @@ require (
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
 	go.etcd.io/etcd/api/v3 v3.7.1 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.7.1 // indirect
-	go.etcd.io/etcd/client/v3 v3.7.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.3 // indirect
@@ -80,7 +81,5 @@ require (
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-replace rank => github.com/chenxyzl/rank v1.0.0
 
 tool github.com/chenxyzl/gsgen/gsgen_tools

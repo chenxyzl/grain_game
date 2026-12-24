@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/chenxyzl/arank"
 	"github.com/chenxyzl/grain"
 	"github.com/gomodule/redigo/redis"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -16,13 +17,12 @@ import (
 	"grain_game/apps/shared/mongo_helper"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
-	"rank"
 )
 
 type Services struct {
 	client     *mongo.Client
 	pool       *redis.Pool
-	board      *rank.Service
+	board      *arank.Service
 	players    *mongo.Collection // legacy guests only
 	characters *mongo.Collection
 	charStore  CharacterStore
@@ -54,8 +54,8 @@ func OpenServices() (*Services, error) {
 		characters: charCol,
 		charStore:  NewMongoCharacterStore(charCol),
 	}
-	s.pool = &redis.Pool{MaxIdle: 3, MaxActive: 10, IdleTimeout: time.Minute, Dial: func() (redis.Conn, error) {
-		return redis.Dial("tcp", addr, redis.DialUsername(ru), redis.DialPassword(rp), redis.DialConnectTimeout(time.Second), redis.DialReadTimeout(time.Second), redis.DialWriteTimeout(time.Second))
+	s.pool = &redis.Pool{MaxIdle: 3, MaxActive: 10, IdleTimeout: time.Minute, DialContext: func(ctx context.Context) (redis.Conn, error) {
+		return redis.DialContext(ctx, "tcp", addr, redis.DialUsername(ru), redis.DialPassword(rp), redis.DialConnectTimeout(time.Second), redis.DialReadTimeout(time.Second), redis.DialWriteTimeout(time.Second))
 	}}
 	if err := client.Ping(ctx, nil); err != nil {
 		s.Close()
@@ -85,7 +85,7 @@ func OpenServices() (*Services, error) {
 		},
 	})
 	s.gameplay = NewGameplayHub(mailSvc)
-	s.board, err = newBoard(s.pool, app)
+	s.board, err = newBoard(ctx, s.pool, app)
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -95,9 +95,9 @@ func OpenServices() (*Services, error) {
 
 const attendanceBoard = 1
 
-func newBoard(pool *redis.Pool, app string) (*rank.Service, error) {
-	return rank.New(rank.Options{GetConn: pool.Get, KeyPrefix: app + ":rank", Configs: func() ([]rank.Config, error) {
-		return []rank.Config{{ID: attendanceBoard, ZoneTag: "global", MaxRank: 100}}, nil
+func newBoard(ctx context.Context, pool *redis.Pool, app string) (*arank.Service, error) {
+	return arank.New(ctx, arank.Options{GetConn: pool.GetContext, KeyPrefix: app + ":rank", Configs: func() ([]arank.Config, error) {
+		return []arank.Config{{ID: attendanceBoard, ZoneTag: "global", MaxRank: 100}}, nil
 	}})
 }
 

@@ -3,17 +3,14 @@ package internal
 import (
 	"context"
 	"crypto/tls"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/gobwas/ws"
-	"github.com/gobwas/ws/wsutil"
+	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/identity"
@@ -75,74 +72,71 @@ func (s *stubTicketVerifier) ConsumeTicket(_ context.Context, ticket, serverID, 
 	}, nil
 }
 
-func startWSSGate(t *testing.T, opts WSOptions) (*httptest.Server, string) {
-	t.Helper()
-	gate := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", opts)
-	srv := httptest.NewUnstartedServer(gate.Handler())
-	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	wssURL := "wss://" + srv.Listener.Addr().String() + "/ws"
-	return srv, wssURL
+type testWSSGate struct {
+	gate    *GateServer
+	srv     *aconn.Server
+	httpCli *http.Client
+	httpURL string
+	wssURL  string
 }
 
-func dialWSS(t *testing.T, rawURL string) net.Conn {
+func startWSSGate(t *testing.T, opts GateOptions) *testWSSGate {
 	t.Helper()
-	dialer := ws.Dialer{
-		TLSConfig: &tls.Config{
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: true, // httptest self-signed cert
-		},
-		Timeout: 3 * time.Second,
+	if opts.TLSConfig == nil && opts.TLSCert == "" {
+		certFile, keyFile := generateTestTLSFiles(t)
+		opts.TLSCert = certFile
+		opts.TLSKey = keyFile
 	}
-	conn, _, _, err := dialer.Dial(context.Background(), rawURL)
+	gate := NewGateServer("/ws", "127.0.0.1", "0", opts)
+	srv, err := gate.StartServer(context.Background())
+	if err != nil {
+		t.Fatalf("StartServer failed: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+	addr := srv.Addr(aconn.TransportWS).String()
+	httpCli := &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}},
+	}
+	return &testWSSGate{
+		gate:    gate,
+		srv:     srv,
+		httpCli: httpCli,
+		httpURL: "https://" + addr,
+		wssURL:  "wss://" + addr + "/ws",
+	}
+}
+
+func dialWSS(t *testing.T, rawURL string) *aconn.ClientConn {
+	t.Helper()
+	cli, err := aconn.DialWS(context.Background(), rawURL,
+		aconn.WithDialTLS(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}),
+		aconn.WithDialTimeout(3*time.Second),
+	)
 	if err != nil {
 		t.Fatalf("dial %s: %v", rawURL, err)
 	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	t.Cleanup(func() { _ = cli.Close() })
+	return cli
 }
 
-func sendRPC(t *testing.T, conn net.Conn, sn uint64, rpcID ret.Rpc_Id, msg proto.Message) *ret.ReplyPack {
+func sendRPC(t *testing.T, conn *aconn.ClientConn, sn uint64, rpcID ret.Rpc_Id, msg proto.Message) *ret.ReplyPack {
 	t.Helper()
-	var payload []byte
-	if msg != nil {
-		var err error
-		payload, err = proto.Marshal(msg)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	raw, err := proto.Marshal(&ret.ReqPack{Sn: sn, RpcId: int32(rpcID), Data: payload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := wsutil.WriteClientBinary(conn, raw); err != nil {
-		t.Fatalf("write rpc %v: %v", rpcID, err)
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	data, _, err := wsutil.ReadServerData(conn)
-	if err != nil {
-		t.Fatalf("read reply %v: %v", rpcID, err)
-	}
-	var reply ret.ReplyPack
-	if err := proto.Unmarshal(data, &reply); err != nil {
-		t.Fatal(err)
-	}
-	return &reply
+	return sendPacketRPC(t, conn, sn, rpcID, msg)
 }
 
 func TestGateWSSFirstFrameAuthAndRejectionCases(t *testing.T) {
 	verifier := newStubTicketVerifier()
-	srv, wssURL := startWSSGate(t, WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:         verifier,
 		ServerID:         "s1",
 		HandshakeTimeout: 300 * time.Millisecond,
 		AllowGuest:       false,
 	})
+	wssURL := tg.wssURL
 
 	// 1. Reject ticket in URL query string with HTTP 400
-	resp, err := srv.Client().Get(srv.URL + "/ws?ticket=leak")
+	resp, err := tg.httpCli.Get(tg.httpURL + "/ws?ticket=leak")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,13 +146,23 @@ func TestGateWSSFirstFrameAuthAndRejectionCases(t *testing.T) {
 	}
 
 	// 2. Reject guest login when AllowGuest=false with HTTP 401 (never fall back)
-	resp, err = srv.Client().Get(srv.URL + "/ws?token=" + strings.Repeat("aa", 32))
+	resp, err = tg.httpCli.Get(tg.httpURL + "/ws?token=" + strings.Repeat("aa", 32))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for guest when disabled, got %d", resp.StatusCode)
+	}
+
+	// 2b. Verify /readyz route mounted on the same WSS listener via aconn.WithWSRoute
+	resp, err = tg.httpCli.Get(tg.httpURL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 from /readyz without world cluster, got %d", resp.StatusCode)
 	}
 
 	// 3. Valid WSS first-frame AuthHandshake succeeds, then Heartbeat succeeds, pre-select Move gets 403
@@ -246,15 +250,13 @@ func TestGateWSSFirstFrameAuthAndRejectionCases(t *testing.T) {
 	if rep := sendRPC(t, cSkip, 1, ret.Rpc_Heartbeat, nil); rep.Code != 401 {
 		t.Fatalf("expected 401 for unauthenticated heartbeat, got %d", rep.Code)
 	}
-	_ = cSkip.SetReadDeadline(time.Now().Add(time.Second))
-	if _, _, err := wsutil.ReadServerData(cSkip); err == nil {
+	if _, err := cSkip.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
 		t.Fatal("expected server to close connection after unauthenticated frame")
 	}
 
 	// 8. Handshake timeout closes unauthenticated connection
 	cSlow := dialWSS(t, wssURL)
-	_ = cSlow.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
-	if _, _, err := wsutil.ReadServerData(cSlow); err == nil {
+	if _, err := cSlow.ReadPacket(time.Now().Add(1500*time.Millisecond), aconn.DefaultMaxPacketSize); err == nil {
 		t.Fatal("expected server to close connection after handshake timeout")
 	}
 
@@ -318,12 +320,13 @@ func (s *stubLocalAccount) HandleCharacter(_ context.Context, rpc *pbi.Character
 func TestGateFormalCharacterBindMoveAndLeaveOnDisconnect(t *testing.T) {
 	verifier := newStubTicketVerifier()
 	local := &stubLocalAccount{}
-	_, wssURL := startWSSGate(t, WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:     verifier,
 		ServerID:     "s1",
 		AllowGuest:   false,
 		LocalHandler: local,
 	})
+	wssURL := tg.wssURL
 	verifier.add("t-char", stubTicket{
 		accountID: 500,
 		sessionID: "sess_500",
@@ -373,12 +376,14 @@ func TestGateFormalCharacterBindMoveAndLeaveOnDisconnect(t *testing.T) {
 func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T) {
 	verifier := newStubTicketVerifier()
 	local := &stubLocalAccount{}
-	gate := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:     verifier,
 		ServerID:     "s1",
 		AllowGuest:   false,
 		LocalHandler: local,
 	})
+	gate := tg.gate
+	wssURL := tg.wssURL
 	// Populate Gate's AOI cache with an entity so WatchArea yields a full initial snapshot.
 	gate.cache.accept(&pbi.RegionBatch{
 		X: 0, Y: 0, Started: 1, BaseVersion: 0,
@@ -388,12 +393,6 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 			Changed: []*pbi.SpatialBody{{Uid: 9001, X: 0, Y: 0}, {Uid: 8888, X: 100, Y: 0}},
 		},
 	}, time.Now())
-
-	srv := httptest.NewUnstartedServer(gate.Handler())
-	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	srv.StartTLS()
-	defer srv.Close()
-	wssURL := "wss://" + srv.Listener.Addr().String() + "/ws"
 
 	// Conn 1 authenticates with gen 1
 	verifier.add("t-gen1", stubTicket{accountID: 700, sessionID: "sess_1", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
@@ -408,8 +407,7 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 	if rep := sendRPC(t, c2, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-gen2"}); rep.Code != 0 {
 		t.Fatalf("conn2 handshake failed: %d", rep.Code)
 	}
-	_ = c1.SetReadDeadline(time.Now().Add(time.Second))
-	if _, _, err := wsutil.ReadServerData(c1); err == nil {
+	if _, err := c1.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
 		t.Fatal("expected old conn1 to be evicted/closed when conn2 logged in")
 	}
 
@@ -420,8 +418,7 @@ func TestGateEvictionClosesOldConnectionAndReconnectRestoresFullAOI(t *testing.T
 	if rep := sendRPC(t, c2, 3, ret.Rpc_WatchArea, &ret.WatchArea_Request{Enabled: true}); rep.Code != 0 {
 		t.Fatalf("conn2 watch failed: %d", rep.Code)
 	}
-	_ = c2.SetReadDeadline(time.Now().Add(2 * time.Second))
-	raw, _, err := wsutil.ReadServerData(c2)
+	raw, err := c2.ReadPacket(time.Now().Add(2*time.Second), aconn.DefaultMaxPacketSize)
 	if err != nil {
 		t.Fatalf("expected AOI snapshot push: %v", err)
 	}
@@ -449,7 +446,7 @@ func (r *stubRevoker) Revalidate(_ context.Context, _ *VerifiedSession) error {
 func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) {
 	verifier := newStubTicketVerifier()
 	revoker := &stubRevoker{}
-	_, wssURL := startWSSGate(t, WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:           verifier,
 		Revalidator:        revoker,
 		LeaseCheckInterval: 40 * time.Millisecond,
@@ -462,7 +459,7 @@ func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) 
 		serverID:  "s1",
 		expiresAt: time.Now().Add(time.Minute),
 	})
-	conn := dialWSS(t, wssURL)
+	conn := dialWSS(t, tg.wssURL)
 	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-rev"}); rep.Code != 0 {
 		t.Fatalf("handshake failed: %d", rep.Code)
 	}
@@ -472,8 +469,7 @@ func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) 
 	}
 	// Revoke session -> Gate lease monitor closes connection promptly!
 	revoker.revoked.Store(true)
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	if _, _, err := wsutil.ReadServerData(conn); err == nil {
+	if _, err := conn.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize); err == nil {
 		t.Fatal("expected Gate to close connection after session revocation")
 	}
 }
@@ -481,20 +477,16 @@ func TestGatePeriodicSessionRevocationDisconnectsActiveConnection(t *testing.T) 
 func TestGateDirectPushDeliversNewMailAndChatInstantly(t *testing.T) {
 	verifier := newStubTicketVerifier()
 	local := &stubLocalAccount{}
-	gate := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:     verifier,
 		ServerID:     "s1",
 		AllowGuest:   false,
 		LocalHandler: local,
 	})
-	srv := httptest.NewUnstartedServer(gate.Handler())
-	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	srv.StartTLS()
-	defer srv.Close()
-	wssURL := "wss://" + srv.Listener.Addr().String() + "/ws"
+	gate := tg.gate
 
 	verifier.add("t-push", stubTicket{accountID: 777, sessionID: "sess_push", serverID: "s1", expiresAt: time.Now().Add(time.Minute)})
-	conn := dialWSS(t, wssURL)
+	conn := dialWSS(t, tg.wssURL)
 	if rep := sendRPC(t, conn, 1, ret.Rpc_AuthHandshake, &ret.AuthHandshake_Request{Ticket: "t-push"}); rep.Code != 0 {
 		t.Fatalf("handshake failed: %d", rep.Code)
 	}
@@ -511,8 +503,7 @@ func TestGateDirectPushDeliversNewMailAndChatInstantly(t *testing.T) {
 	if !gate.DeliverDirectPush(&pbi.DirectPush{RecipientCharId: 9001, RpcId: int32(ret.Rpc_NewMail), Data: mailPayload}) {
 		t.Fatal("DeliverDirectPush returned false for active character 9001")
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	raw, _, err := wsutil.ReadServerData(conn)
+	raw, err := conn.ReadPacket(time.Now().Add(time.Second), aconn.DefaultMaxPacketSize)
 	if err != nil {
 		t.Fatalf("failed reading NewMail push: %v", err)
 	}

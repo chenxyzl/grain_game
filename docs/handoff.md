@@ -22,7 +22,7 @@ go test -race ./apps/...
 
 | 要改的行为 | 优先阅读 | 当前边界 |
 |---|---|---|
-| 接入与身份 | [Gate](../apps/gate/internal/ws.go)、[传输适配](../apps/gate/internal/transport.go)、[统一帧层](../apps/shared/netframe/frame.go)、[Auth 发现](../apps/auth/internal/directory.go) | 单 Gate 同时支持 WSS（Web）、TCP+TLS（PC）与 KCP/UDP+AES-256（移动端），注册至 etcd 并定时输出分协议连接数；Auth 默认 `etcd` 随机分发（支持 `static` SLB 模式），`/v1/servers` 隐藏地址、`/v1/tickets` 按需下发单一端点并绑定协议 |
+| 接入与身份 | [Gate](../apps/gate/internal/gate.go)、[连接处理](../apps/gate/internal/handler.go)（`github.com/chenxyzl/aconn`）、[Auth 发现](../apps/auth/internal/directory.go) | `GateServer`（`common.GateKind`）通过单个 `aconn.Server` 同时承载 WSS（含 `/readyz`）、TCP+TLS 与 KCP/UDP+AES-256，Gate 内部零底层 Socket/WS/HTTP 代码与零连接写锁；Robot 直接使用 `aconn.DialWS/DialTCP/DialKCP`；Auth 默认 `etcd` 随机分发（支持 `static` SLB 模式），`/v1/servers` 隐藏地址、`/v1/tickets` 按需下发单一端点并绑定协议 |
 | 玩家数据 | [Player](../apps/game/internal/player_impl.go)、[游客](../apps/game/internal/guest.go)、[角色](../apps/game/internal/character.go) | Game 连接玩家库。player 与 character 隔离，禁止凭 UID 认领。正式角色仅有内部存储接口 |
 | 模型存储 | [角色模型](../apps/game/internal/player_model)、[家园/交易/社交模型](../apps/housing/internal/housing_model)、[玩家模块接口](../apps/game/internal/iface/1.base.go)、[缓存与刷盘](../apps/game/internal/player_cache.go)、[增量写入](../apps/shared/mongo_helper/dirty.go) | 修改源模型后执行 `make model`（覆盖 `common_model`/`player_model`/`housing_model`/`trade_model`/`social_model`）。`PlayerActor` 采用 `BaseEntity + iface/impl`（9 个无锁 `IPlayerModule`）直连 `*model.Character`，`SaveMode` 统一存盘（`SaveDirty=1` 错峰节流/高价值资产/下线，`SaveAll=0` 用于 `PreStop` 整文档 `ReplaceOne` 兜底），空闲/显式下线主动 `Poison` 回收内存；全集群业务代码实现 0 锁（`SeasonRankActor`/`CombatActor`/`AccountActor` 私有会话 + `ScheduleOnce`）；`Housing`/`Trade`/`Social` 均已支持可选 MongoDB `gsgen` 增量持久化与重启自动恢复 |
 | 移动与同步 | [World 启动](../apps/world/cmd/main.go)、[场景](../apps/world/internal/scene)、[世界设计](world.md) | Gate → Player → Avatar → Region。变更批次发往 Gate。当前 Home 已拆除，历史性能数据需区分部署拓扑 |
@@ -42,5 +42,5 @@ go test -race ./apps/...
 
 - gsgen 根标签 v1.3.0 对应 5cbf5f6c0e92。go.mod 同时锁定运行库和工具，正常开发不需要同级 gsgen 仓库。不要用旧的全局生成器。升级检查与历史列表兼容见[模型验证](operations.md#gsgen-模型生成及验证)。
 - go test 未设置 GRAIN_TEST_MONGO_URI 时会跳过真实 MongoDB 隔离验证。使用允许创建和删除测试库的独立环境。联机启动偶有 MongoDB ping 超时，先核对服务和端口，避免将启动失败误判为模型回归。
-- go mod verify 在本机对升级前后的 rank v1.0.0 本地模块名替换都报告 missing ziphash。保留现有 replace。本轮 go vet ./apps/... 报告 shared/config 与 shared/table 中私有字段 JSON 标签告警。
+- 榜单依赖已切换为 `github.com/chenxyzl/arank v1.0.1` 并移除旧 `rank` `replace`。本轮 go vet ./apps/... 报告 shared/config 与 shared/table 中私有字段 JSON 标签告警。
 - 同机双 World 通过回归不代表已验证跨物理机容错、万人持续移动或正式认证。规划和已实现内容分别见[目标设计](server-design.md)与[当前架构](architecture.md)。

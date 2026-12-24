@@ -6,10 +6,10 @@ import (
 	"encoding/hex"
 	"flag"
 	"fmt"
+	"github.com/chenxyzl/aconn"
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
 	"google.golang.org/protobuf/proto"
-	"grain_game/apps/shared/netframe"
 	"grain_game/proto/gen/ret"
 	"log"
 	"os"
@@ -137,7 +137,9 @@ func main() {
 	}
 	if *watch {
 		call(ret.Rpc_WatchArea, new(ret.WatchArea_Reply), &ret.WatchArea_Request{Enabled: true})
-		verifyPatrol(&wsClientPacketConn{conn: conn})
+		cli := aconn.WrapClientConn(conn, aconn.TransportWS)
+		defer cli.Close()
+		verifyPatrol(cli)
 		return
 	}
 	if *cross {
@@ -228,10 +230,10 @@ func runFormal(opt formalOptions, cross, watch bool) {
 	fmt.Printf("transport=%s account=%d char=%d name=%s\n", fc.conn.Transport(), fc.auth.AccountId, info.Base.Uid, info.Base.Name)
 }
 
-func verifyPatrol(pkt netframe.PacketConn) {
+func verifyPatrol(pkt *aconn.ClientConn) {
 	deadline := time.Now().Add(10 * time.Second)
 	for seq := uint64(1); ; seq++ {
-		data, err := pkt.ReadPacket(deadline, netframe.DefaultMaxPacketBytes)
+		data, err := pkt.ReadPacket(deadline, aconn.DefaultMaxPacketSize)
 		r := new(ret.ReplyPack)
 		d := new(ret.AreaDelta)
 		if err != nil || proto.Unmarshal(data, r) != nil || r.Sn != 0 || r.RpcId != int32(ret.Rpc_AreaDelta) || proto.Unmarshal(r.Data, d) != nil || d.Sequence != seq || d.Initial != (seq == 1) {

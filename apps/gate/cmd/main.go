@@ -47,12 +47,12 @@ func main() {
 		if port == "" {
 			port = "8080"
 		}
-		opts := buildWSOptions(gateCfg)
+		opts := buildGateOptions(gateCfg)
 		_, err = system.Spawn(func() grain.Actor {
-			return internal.NewWebsocketServerWithOptions(config.Get().GetGate().GetWsPath(), host, port, opts)
-		}, grain.WithKindName(common.WsServerKind))
+			return internal.NewGateServer(config.Get().GetGate().GetWsPath(), host, port, opts)
+		}, grain.WithKindName(common.GateKind))
 		if err != nil {
-			system.Logger().Error("failed to spawn websocket server", "err", err)
+			system.Logger().Error("failed to spawn gate server", "err", err)
 			_ = system.Shutdown(context.Background())
 			panic(err)
 		}
@@ -66,7 +66,7 @@ func main() {
 	})
 }
 
-func buildWSOptions(gateCfg config.GateSettings) internal.WSOptions {
+func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 	serverID := gateCfg.ServerID
 	if serverID == "" {
 		serverID = config.Get().GetApp()
@@ -75,7 +75,7 @@ func buildWSOptions(gateCfg config.GateSettings) internal.WSOptions {
 	if gateCfg.DirectMove != nil {
 		directMove = *gateCfg.DirectMove
 	}
-	opts := internal.WSOptions{
+	opts := internal.GateOptions{
 		TLSCert:    gateCfg.TLSCert,
 		TLSKey:     gateCfg.TLSKey,
 		PublicHost: gateCfg.PublicHost,

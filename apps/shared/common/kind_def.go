@@ -1,8 +1,8 @@
 package common
 
 const (
-	WsServerKind = "ws_server"
-	SessionKind  = "session"
+	GateKind    = "gate"
+	SessionKind = "session"
 	AccountKind  = "account"
 	PlayerKind   = "player"
 	AvatarKind   = "avatar"

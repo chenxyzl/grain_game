@@ -530,14 +530,14 @@ func (s *Services) dispatchFormal(ctx context.Context, p *Player, c interface {
 			reply.Code = 503
 			return reply
 		}
-		rows, err := s.board.GetRankList(attendanceBoard, 1, 10)
+		rows, err := s.board.GetRankList(ctx, attendanceBoard, 1, 10)
 		if err != nil {
 			reply.Code = 503
 			return reply
 		}
 		list := &ret.GetRank_Reply{}
 		for _, row := range rows {
-			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.Uid, Days: row.Score, Position: row.Rank})
+			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.UID, Days: row.Score, Position: row.Rank})
 		}
 		raw, err := proto.Marshal(list)
 		if err != nil {
@@ -572,20 +572,24 @@ func (s *Services) dispatch(uid uint64, r *ret.ReqPack) *ret.ReplyPack {
 			return reply
 		}
 		if check {
-			_, err = s.board.UpdateScore(attendanceBoard, uid, data.GetDays(), nil)
+			rankCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_, err = s.board.UpdateScore(rankCtx, attendanceBoard, uid, data.GetDays(), nil)
+			cancel()
 			out = &ret.CheckIn_Reply{Days: data.GetDays(), RankPending: err != nil}
 		} else {
 			out = &ret.GetUserInfo_Reply{Base: &ret.GetUserInfo_Base{Uid: uid, Name: data.GetBase().GetName()}}
 		}
 	case ret.Rpc_GetRank:
-		rows, err := s.board.GetRankList(attendanceBoard, 1, 10)
+		rankCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		rows, err := s.board.GetRankList(rankCtx, attendanceBoard, 1, 10)
+		cancel()
 		if err != nil {
 			reply.Code = 503
 			return reply
 		}
 		list := &ret.GetRank_Reply{}
 		for _, row := range rows {
-			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.Uid, Days: row.Score, Position: row.Rank})
+			list.Entries = append(list.Entries, &ret.GetRank_Entry{Uid: row.UID, Days: row.Score, Position: row.Rank})
 		}
 		out = list
 	default:

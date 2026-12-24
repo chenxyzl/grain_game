@@ -103,7 +103,7 @@ func (c *stubClusterBackend) PublishOpsConfig(cfg *pbi.OpsRuntimeConfig) error {
 }
 
 func (c *stubClusterBackend) ClusterNodes(context.Context) ([]ClusterNodeInfo, error) {
-	return []ClusterNodeInfo{{NodeID: 1, Addr: "127.0.0.1:4001", Kinds: []string{"ws_server"}}}, nil
+	return []ClusterNodeInfo{{NodeID: 1, Addr: "127.0.0.1:4001", Kinds: []string{"gate"}}}, nil
 }
 
 func (c *stubClusterBackend) GateEndpoints(context.Context) ([]GateEndpointView, error) {

@@ -4,18 +4,16 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/chenxyzl/aconn"
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
-	kcp "github.com/xtaci/kcp-go/v5"
 	"google.golang.org/protobuf/proto"
-	"grain_game/apps/shared/netframe"
 	"grain_game/proto/gen/ret"
 )
 
@@ -300,16 +298,11 @@ func TestRobotFormalTCPAndKCPTransports(t *testing.T) {
 	authSrv.StartTLS()
 	defer authSrv.Close()
 
-	serveMockGate := func(pkt netframe.PacketConn) {
-		defer pkt.Close()
-		for {
-			raw, err := pkt.ReadPacket(time.Now().Add(5*time.Second), netframe.DefaultMaxPacketBytes)
-			if err != nil {
-				return
-			}
+	mockGate := aconn.NewServer(aconn.HandlerFuncs{
+		Packet: func(c aconn.Conn, raw []byte) error {
 			var req ret.ReqPack
-			if proto.Unmarshal(raw, &req) != nil {
-				return
+			if err := proto.Unmarshal(raw, &req); err != nil {
+				return err
 			}
 			rep := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 			switch ret.Rpc_Id(req.RpcId) {
@@ -327,50 +320,18 @@ func TestRobotFormalTCPAndKCPTransports(t *testing.T) {
 			case ret.Rpc_Heartbeat:
 			}
 			out, _ := proto.Marshal(rep)
-			if pkt.WritePacket(out, time.Now().Add(3*time.Second)) != nil {
-				return
-			}
-		}
-	}
-
-	// TCP listener
-	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+			return c.Send(out)
+		},
+	},
+		aconn.WithTCP("127.0.0.1:0"),
+		aconn.WithKCP("127.0.0.1:0", aconn.WithKCPKey(kcpSecret)),
+	)
+	if err := mockGate.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer tcpLn.Close()
-	tcpAddr = tcpLn.Addr().String()
-	go func() {
-		for {
-			c, err := tcpLn.Accept()
-			if err != nil {
-				return
-			}
-			go serveMockGate(netframe.NewLengthPrefixedConn(c, "tcp"))
-		}
-	}()
-
-	// KCP listener
-	block, err := netframe.NewKCPBlockCrypt(kcpSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
-	kcpLn, err := kcp.ListenWithOptions("127.0.0.1:0", block, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer kcpLn.Close()
-	kcpAddr = kcpLn.Addr().String()
-	go func() {
-		for {
-			s, err := kcpLn.AcceptKCP()
-			if err != nil {
-				return
-			}
-			netframe.ConfigureKCP(s)
-			go serveMockGate(netframe.NewLengthPrefixedConn(s, "kcp"))
-		}
-	}()
+	defer mockGate.Shutdown(context.Background())
+	tcpAddr = mockGate.Addr(aconn.TransportTCP).String()
+	kcpAddr = mockGate.Addr(aconn.TransportKCP).String()
 
 	for _, tr := range []string{"tcp", "kcp"} {
 		fc, err := connectFormal(context.Background(), formalOptions{
@@ -383,7 +344,7 @@ func TestRobotFormalTCPAndKCPTransports(t *testing.T) {
 		if err != nil {
 			t.Fatalf("connectFormal transport=%s failed: %v", tr, err)
 		}
-		if fc.conn.Transport() != tr {
+		if string(fc.conn.Transport()) != tr {
 			t.Fatalf("expected transport %s, got %s", tr, fc.conn.Transport())
 		}
 		if err := fc.call(ret.Rpc_Heartbeat, new(ret.Heartbeat_Reply)); err != nil {

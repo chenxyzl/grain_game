@@ -50,7 +50,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 	verifier := newStubTicketVerifier()
 	local := &stubLocalAccount{}
 	avatar := &stubDirectAvatar{epoch: 1}
-	_, wssURL := startWSSGate(t, WSOptions{
+	tg := startWSSGate(t, GateOptions{
 		Verifier:     verifier,
 		ServerID:     "s1",
 		AllowGuest:   false,
@@ -58,6 +58,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 		LocalHandler: local,
 		LocalAvatar:  avatar,
 	})
+	wssURL := tg.wssURL
 	verifier.add("t-direct", stubTicket{
 		accountID: 801,
 		sessionID: "sess_801",
@@ -128,7 +129,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 	// 6. Rollback mode (DirectMove: false) routes Move back through Player!
 	local2 := &stubLocalAccount{}
 	avatar2 := &stubDirectAvatar{epoch: 1}
-	_, wssURL2 := startWSSGate(t, WSOptions{
+	tg2 := startWSSGate(t, GateOptions{
 		Verifier:     verifier,
 		ServerID:     "s1",
 		AllowGuest:   false,
@@ -136,6 +137,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 		LocalHandler: local2,
 		LocalAvatar:  avatar2,
 	})
+	wssURL2 := tg2.wssURL
 	verifier.add("t-rollback", stubTicket{
 		accountID: 802,
 		sessionID: "sess_802",
@@ -161,20 +163,20 @@ func BenchmarkMoveRoutingHopComparison(b *testing.B) {
 	ctx := context.Background()
 
 	b.Run("DirectGateToAvatar", func(b *testing.B) {
-		wss := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{DirectMove: true, LocalHandler: local, LocalAvatar: avatar})
+		g := NewGateServer("/ws", "127.0.0.1", "0", GateOptions{DirectMove: true, LocalHandler: local, LocalAvatar: avatar})
 		v := &VerifiedSession{AccountID: 1, CharacterID: 9001, ConnGen: 1}
 		b.ResetTimer()
 		for b.Loop() {
-			_ = wss.dispatchLocalFormal(ctx, v, req)
+			_ = g.dispatchLocalFormal(ctx, v, req)
 		}
 	})
 	b.Run("ViaPlayerToAvatar", func(b *testing.B) {
 		// Simulate the extra Player hop (envelope + unmarshal + avatar call)
-		wss := NewWebsocketServerWithOptions("/ws", "127.0.0.1", "0", WSOptions{DirectMove: false, LocalHandler: &twoHopPlayer{avatar: avatar}})
+		g := NewGateServer("/ws", "127.0.0.1", "0", GateOptions{DirectMove: false, LocalHandler: &twoHopPlayer{avatar: avatar}})
 		v := &VerifiedSession{AccountID: 1, CharacterID: 9001, ConnGen: 1}
 		b.ResetTimer()
 		for b.Loop() {
-			_ = wss.dispatchLocalFormal(ctx, v, req)
+			_ = g.dispatchLocalFormal(ctx, v, req)
 		}
 	})
 }

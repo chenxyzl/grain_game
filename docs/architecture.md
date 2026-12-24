@@ -32,7 +32,7 @@ Gate、Game 和 World 使用相同 app、version 和 etcd 发现集群成员。�
 | 模块和入口 | 维护的状态 | 协作与释放 |
 |---|---|---|
 | [启动器](../apps/shared/runner/runner.go) | 配置文件顺序、日志、退出信号 | 配置加载成功后启动，收到 SIGTERM 或 SIGINT 时关闭 System |
-| [Gate](../apps/gate/internal/ws.go) | 本机连接、只读空间副本 | 升级连接后创建 Session，退出时关闭连接并停止会话 |
+| [Gate](../apps/gate/internal/gate.go) | 本机连接、只读空间副本 | 托管单个多协议 `aconn.Server`，通过统一 `ConnectionHandler` 创建 Session，退出时一键 `Shutdown` 释放全部协议监听与连接 |
 | [Session](../apps/gate/internal/session.go) | 玩家逻辑引用 | 每条连接依次处理请求，心跳本地返回，其他业务请求调用 Player |
 | [Player](../apps/game/internal/player_impl.go) | 玩家身份、基础速度来源 | UID 对应一个 Player，移动交给同名 Avatar，资料、签到和榜单委托 Services |
 | [Services](../apps/game/internal/services.go) | Mongo 客户端、Redis 池、榜单 | Game 启动时检查依赖，关停后释放连接 |
@@ -62,7 +62,7 @@ GetMails、NewMail 虽有协议声明，当前业务分发尚未实现。400 表
 
 ### 签到与榜单
 
-MongoDB 使用 app 同名库下的 player 集合，以 UID 为 _id，base.name 缺省 Guest。首次访问插入 gsgen 模型，签到按原 lastDay 条件增量写回，冲突时重新加载。日期使用 UTC 的 YYYY-MM-DD，lastDay 只前进。榜单使用 rank v1.0.0，键前缀为 app 加上 `:rank`，榜 ID 为 1，global 分组保留 100 名。Redis 写入失败时仍返回已保存的天数及 rank_pending。再次签到按绝对值补写，尚无后台对账或跨存储事务。
+MongoDB 使用 app 同名库下的 player 集合，以 UID 为 _id，base.name 缺省 Guest。首次访问插入 gsgen 模型，签到按原 lastDay 条件增量写回，冲突时重新加载。日期使用 UTC 的 YYYY-MM-DD，lastDay 只前进。榜单使用 `github.com/chenxyzl/arank v1.0.1`，键前缀为 app 加上 `:rank`，榜 ID 为 1，global 分组保留 100 名。Redis 写入失败时仍返回已保存的天数及 rank_pending。再次签到按绝对值补写，尚无后台对账或跨存储事务。
 
 ### 移动与空间交接
 
@@ -216,11 +216,11 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 
 为同时适配 Web（WSS）、PC 桌面端（TCP+TLS）与移动端弱网（KCP/UDP），单个 Gate 进程基于统一 `PacketConn` 抽象同时监听三类协议并复用同一套会话、首帧认证、AOI、顶号与推送逻辑：
 
-- **共享帧抽象**：[netframe](../apps/shared/netframe/frame.go) 定义 `PacketConn`（`ReadPacket`/`WritePacket`/`Transport`/`Close`）与 `LengthPrefixedConn`（4 字节大端 `uint32` 长度前缀 + 原生 Protobuf `ReqPack`/`ReplyPack`，单包上限 64 KiB，互斥锁串行化写与推送）。
-- **三协议适配**：
-  - **Web（WSS / WS）**：[wsPacketConn](../apps/gate/internal/transport.go) 适配 `gobwas/ws` 二进制帧，兼容浏览器及现有游客脚本。
-  - **PC（TCP+TLS）**：`listenTCP` + `ServeTCP` 启用 `TCP_NODELAY` 与 KeepAlive，配置 `GRAIN_GATE_TLS_CERT`/`GRAIN_GATE_TLS_KEY` 时自动包裹 TLS 1.2+，复用 4 字节大端长度帧。
-  - **移动端（KCP/UDP）**：基于 `github.com/xtaci/kcp-go/v5` 的 `listenKCP` + `ServeKCP`，启用低延迟极速参数（`NoDelay(1, 10, 2, 1)`、`WindowSize(128, 128)`、`MTU=1200`、`ACKNoDelay=true`），支持可选 Reed-Solomon FEC（`GRAIN_GATE_KCP_FEC`）与基于 SHA-256 派生密钥的 AES-256 加密（`GRAIN_GATE_KCP_KEY` / `[gate].kcpKey`，位于私有配置不进入 `config.Get()`）。
+- **独立无锁连接库 `github.com/chenxyzl/aconn`**：已移除原内部 `apps/shared/netframe` 与 Gate 全部底层网络/Socket/HTTP 监听代码（`ws.go`/`transport.go`/`wsConnAdapter`/`http.Server`/`lnMu`/`gobwas/ws` 依赖全部删除），由独立库 `github.com/chenxyzl/aconn` 统一提供同时支持 **WebSocket（WS/WSS + `WithWSRoute("/readyz")` + `WithWSUpgradeHook`）+ TCP（/TLS）+ KCP（/UDP+AES-256+FEC）** 的用户态零锁连接层（单写者有界通道 `writeLoop` + TCP/KCP `writev` 批量写出 + `context.AfterFunc` 优雅关闭 + 对称 `Dial`）。
+- **Gate 彻底去连接层化**：
+  - [gate.go](../apps/gate/internal/gate.go)（`GateServer`，集群 Kind 为 `common.GateKind`）仅负责集群 Actor 职责（AOI `areaCache`、顶号 `SessionKick`、`DirectPush`、`OpsRuntimeConfig`、etcd `gate_endpoints` 注册），在 `Started()` 中启动**单个** `aconn.Server` 同时承载 WS/WSS + TCP/TLS + KCP，`PreStop()` 一行 `Shutdown` 全量回收，移除 `lnMu`。
+  - [handler.go](../apps/gate/internal/handler.go) 提供唯一 `ConnectionHandler()`（`aconn.Handler`），经 `wsUpgradeHook` + 首帧鉴权统一处理正式 WS/TCP/KCP 与游客 WS 连接，Gate 包本身不再直接依赖 `gobwas/ws` 或 `kcp-go`。
+  - [apps/robot](../apps/robot/auth.go) 直接使用 `aconn.DialWS` / `aconn.DialTCP` / `aconn.DialKCP` 与 `*aconn.ClientConn`，移除手写 WS 客户端包装与底层监听测试样板。
 - **跨协议一致性与连接数统计**：三种传输均进入同一 `serveFormalConn` 管道，共享首帧 `AuthHandshake (10009)`、单账号 `connGen` 跨协议顶号（如移动端 KCP 登录可即时踢下 PC TCP 连接，Web WSS 登录可即时踢下 KCP 连接）、周期租约与撤销复核、`WatchArea` AOI 增量与 `DirectPush`（新邮件 `10003`、聊天 `10063`）。Gate 内部按协议维护原子连接计数，定时输出 `gate connection stats` 日志（含 `total`、`ws`、`tcp`、`kcp`）。
 - **Gate 地址发现与最小暴露面下发**：
   - Gate 启动后将其实际启用的协议对外地址（`GateEndpointRecord`，可选 `GRAIN_GATE_PUBLIC_HOST` 覆盖公网主机）写入 Grain `SetNodeExtData("gate_endpoints", ...)`，绑定节点 etcd 租约随节点退出自动失效。

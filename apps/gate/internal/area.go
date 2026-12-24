@@ -2,13 +2,12 @@ package internal
 
 import (
 	"context"
-	"grain_game/apps/shared/metrics"
-	"grain_game/apps/shared/netframe"
 	"time"
 
+	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
-
 	"grain_game/proto/gen/ret"
 )
 
@@ -46,11 +45,15 @@ func (v *areaView) diff(rows []*ret.Move_Nearby) *ret.AreaDelta {
 }
 
 type socket struct {
-	pkt netframe.PacketConn
+	conn aconn.Conn
 }
 
 func (s *socket) Close() error {
-	return s.pkt.Close()
+	return s.conn.Close()
+}
+
+func (s *socket) sendReply(sn uint64, rpcID int32, data []byte) error {
+	return s.send(&ret.ReplyPack{Sn: sn, RpcId: rpcID, Data: data})
 }
 
 func (s *socket) send(r *ret.ReplyPack) error {
@@ -58,12 +61,13 @@ func (s *socket) send(r *ret.ReplyPack) error {
 	if err != nil {
 		return err
 	}
-	err = s.pkt.WritePacket(data, time.Now().Add(3*time.Second))
+	err = s.conn.Send(data)
 	if err == nil {
 		metrics.Bytes.Add(float64(len(data)))
 	}
 	return err
 }
+
 func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 	var view areaView
 	tick := time.NewTicker(100 * time.Millisecond)
@@ -81,7 +85,7 @@ func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 		if d := view.diff(rows); d != nil {
 			data, err := proto.Marshal(d)
 			if err != nil || s.send(&ret.ReplyPack{RpcId: int32(ret.Rpc_AreaDelta), Data: data}) != nil {
-				s.Close()
+				_ = s.Close()
 				return
 			}
 			metrics.Pushes.Inc()
