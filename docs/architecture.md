@@ -107,6 +107,75 @@ sequenceDiagram
 - **对内协议**：按被调服务域拆分为 `common`/`gate`/`game`/`world`/`admin`（已清理历史 `home`/`cms` 废弃文件），直接走 Grain 强类型 Protobuf 消息与 `giface.Router`；
 - **代码生成与强类型分发**：执行 `make proto` 自动调用 `protoc` + [tools/rpcgen](../tools/rpcgen/main.go) 生成 Go pb、[rpc_id.gen.go](../proto/gen/ret/rpc_id.gen.go)、Gate/Game 共享路由表 [apps/shared/rpcmeta/routes.gen.go](../apps/shared/rpcmeta/routes.gen.go)、**gRPC 风格 `*ServiceServer[C]` 接口与零反射 `Bind*Service`/`BindAuto`**（[apps/shared/rpcx/services.gen.go](../apps/shared/rpcx/services.gen.go)）以及 Godot 常量 [client/rpc_ids.gen.gd](../client/rpc_ids.gen.gd)；Gate 查表路由并支持 `OpsRuntimeConfig.disabled_rpc_ids` 无锁热熔断；`PlayerActor` 注册模块时由 `Player.RegisterModule` 自动调用 `rpcx.BindAuto` 零手动逐条注册，`AccountService`、`MailService`、`GameplayHub` 与 `Housing`/`Social`/`Match`/`Trade` 全量实现生成的 `*ServiceServer` 接口并通过 [apps/shared/rpcx](../apps/shared/rpcx/dispatcher.go) 无锁分发（编译期强制防漏配，全仓生产代码 0 处手工 `rpcx.Handle`）。
 
+### 对外 RPC 全链路调用图与路由分发
+
+#### 1. 生成期与启动期（零反射自动绑定）
+
+```mermaid
+flowchart LR
+    IDL["proto/file/ret/*.proto (option ret.service 号段 + option ret.rpc 元数据)"] --> GEN["make proto (protoc + tools/rpcgen)"]
+    GEN --> ID["proto/gen/ret/rpc_id.gen.go (ret.Rpc_Id 常量表)"]
+    GEN --> META["apps/shared/rpcmeta/routes.gen.go (Gate/Game 共享路由与策略表)"]
+    GEN --> SVC["apps/shared/rpcx/services.gen.go (*ServiceServer[C] + Bind*Service + BindAuto)"]
+    GEN --> GD["client/rpc_ids.gen.gd (Godot 客户端 RpcIDs 常量)"]
+
+    META --> GATE["Gate SessionActor (rpcmeta.Lookup 查表路由)"]
+    META --> FLUSH["Game PlayerActor (rpcmeta.IsImmediateFlush 即时落盘判定)"]
+    SVC --> PMOD["Player.RegisterModule (rpcx.BindAuto 自动绑定 IPlayerModule)"]
+    SVC --> BIZ["Account/Mail/CheckIn/GameplayHub/Housing/Social/Match/Trade (Bind*Service)"]
+```
+
+#### 2. 运行期全链路时序（从客户端入口到业务执行与回包）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as "Client (Godot / Robot)"
+    participant H as "Gate aconn / handler.go"
+    participant S as "Gate SessionActor (session.go)"
+    participant P as "Game PlayerActor (player_impl.go)"
+    participant D as "rpcx.Dispatcher (dispatcher.go)"
+    participant M as "IPlayerModule (如 impl/equip)"
+    participant O as "Account / World Avatar / 外围服务 Actor"
+
+    C->>H: "WSS / TCP+TLS / KCP 二进制帧 (ret.ReqPack)"
+    Note over H: "首帧 AuthHandshake 后 Spawn SessionActor; WatchArea/LeaveWorld 本地处理"
+    H->>S: "grain.Ask(*ret.ReqPack)"
+    Note over S: "1) Heartbeat 秒回; 2) disabled_rpc_ids 热熔断 (503); 3) rpcmeta.Lookup 校验 AuthScope"
+
+    alt "ROUTE_PLAYER (如 EquipItem = 10601)"
+        S->>P: "ClusterRef(player, c:<charID>) Ask(*pbi.CharacterRPC)"
+        Note over P: "校验身份/ConnGen/租约, TouchActive, ensureLoaded 绑定子模型, 组装 ClientCall"
+        P->>D: "p.DispatchClientRPC(ctx, call, env.Req)"
+        Note over D: "O(1) 查找 handlers[rpcId], 栈上分配 Request 并 proto.Unmarshal (失败 400)"
+        D->>M: "调用 (*Equip).EquipItem(ctx, call, req)"
+        Note over M: "无锁修改归属 gsgen 子模型 (自动标脏), 必要时推送 AttrSnapshot 至 Avatar"
+        M-->>D: "(*ret.EquipItem_Reply, error)"
+        Note over D: "*rpcx.Error 映射状态码, 普通 err 默认 409; 成功则 proto.Marshal(Reply)"
+        D-->>P: "*ret.ReplyPack"
+        Note over P: "金币变动或 IsImmediateFlush==true 时同步执行 p.Save(SaveDirty) 增量落库"
+        P-->>S: "*ret.ReplyPack"
+    else "ROUTE_ACCOUNT / ROUTE_AVATAR / ROUTE_ESTATE|SOCIAL|TRADE|MATCH"
+        S->>O: "AccountRPC / SceneMove (直达 Avatar) / ServiceRPC"
+        Note over O: "Account 与外围服务经 Bind*Service 分发; Avatar 经 Region 模拟并异步 MoveSync"
+        O-->>S: "AccountRPCReply / Move_Reply / ReplyPack"
+    end
+
+    S-->>H: "*ret.ReplyPack"
+    H-->>C: "st.sock.send(reply) 经原长连接返回"
+```
+
+#### 3. 链路关键阶段与源码入口
+
+| 阶段 | 源码入口 | 核心职责与约束 |
+|---|---|---|
+| 协议定义与号段校验 | [proto/file/ret/options.proto](../proto/file/ret/options.proto)、[tools/rpcgen/main.go](../tools/rpcgen/main.go) | 每个 `service` 声明独占 100 步长 `option (ret.service)` 号段（`10000..11499`）；`make proto` 强校验无重叠、不越界、全仓 ID 与方法名唯一 |
+| 网关连接接入 | [apps/gate/internal/handler.go](../apps/gate/internal/handler.go) | `aconn.Server` 统一承接 WSS / TCP+TLS / KCP；首帧票据认证后创建 `SessionActor`；Gate 仅解外层 `ReqPack`，不解业务 `req.Data` |
+| 查表路由与热熔断 | [apps/gate/internal/session.go](../apps/gate/internal/session.go)、[apps/shared/rpcmeta/routes.gen.go](../apps/shared/rpcmeta/routes.gen.go) | 无锁读取 `disabledRPCs` 热熔断（返回 `503`）；查表校验 `AuthScope`；支持 `retryable` 读请求 `503` 退避重试与 `Move` 直达 World `AvatarActor` |
+| 角色入口与即时落盘 | [apps/game/internal/player_impl.go](../apps/game/internal/player_impl.go)、[apps/game/internal/player_actor.go](../apps/game/internal/player_actor.go) | 单角色串行执行；校验 `ConnGen`/租约（`401`）；`RegisterModule` 阶段由 `BindAuto` 自动绑定模块 RPC；命中金币变化或 `immediate_flush` 同步执行 `SaveDirty` |
+| 泛型无锁分发器 | [apps/shared/rpcx/dispatcher.go](../apps/shared/rpcx/dispatcher.go)、[apps/shared/rpcx/services.gen.go](../apps/shared/rpcx/services.gen.go) | 零反射反序列化请求体与序列化应答；统一错误映射（`*rpcx.Error` 精确状态码、普通 `error` 默认 `409`）；全仓生产代码 0 处手工 `rpcx.Handle` |
+| 外围独立服务入口 | [housing/rpc.go](../apps/housing/internal/rpc.go)、[social/rpc.go](../apps/social/internal/rpc.go)、[match/rpc.go](../apps/match/internal/rpc.go)、[trade/rpc.go](../apps/trade/internal/rpc.go) | 接收 Gate 投递的 `*pbi.ServiceRPC`，统一通过 `rpcx.DispatchServiceRPC` 校验 `CharacterId > 0`（否则 `403`）并路由到对应的 `*ServiceServer[rpcx.ServiceCall]` |
+
 修改协议从仓库根执行下列命令：
 
 ```sh

@@ -13,16 +13,14 @@ jobs:
         image: quay.io/coreos/etcd:v3.5.17
         ports:
           - 2379:2379
-        options: >-
-          --health-cmd "etcdctl --endpoints=http://127.0.0.1:2379 endpoint health"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 5
         env:
           ETCD_NAME: ci-etcd
           ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
           ETCD_ADVERTISE_CLIENT_URLS: http://127.0.0.1:2379
           ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+          ETCD_INITIAL_ADVERTISE_PEER_URLS: http://127.0.0.1:2380
+          ETCD_INITIAL_CLUSTER: ci-etcd=http://127.0.0.1:2380
+          ETCD_INITIAL_CLUSTER_STATE: new
       redis:
         image: redis:7-alpine
         ports:
@@ -37,14 +35,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+      - name: Wait for etcd ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:2379/health >/dev/null 2>&1; then
+              echo "etcd is healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "etcd failed to become healthy" >&2
+          exit 1
       - name: Build all apps
         run: go build ./apps/...
       - name: Vet core packages
-        run: go vet ./apps/auth/... ./apps/admin/... ./apps/gate/... ./apps/game/... ./apps/world/... ./apps/housing/... ./apps/social/... ./apps/match/... ./apps/trade/... ./apps/robot/... ./apps/shared/authclient/... ./apps/shared/common/... ./apps/shared/combat/... ./apps/shared/eventlog/... ./apps/shared/mongo_helper/... ./apps/shared/security/... ./apps/shared/world/... ./apps/shared/metrics/...
+        run: go vet ./apps/auth/... ./apps/admin/... ./apps/gate/... ./apps/game/... ./apps/world/... ./apps/housing/... ./apps/social/... ./apps/match/... ./apps/trade/... ./apps/robot/... ./apps/shared/authclient/... ./apps/shared/common/... ./apps/shared/combat/... ./apps/shared/eventlog/... ./apps/shared/giface/... ./apps/shared/identity/... ./apps/shared/idgen/... ./apps/shared/mongo_helper/... ./apps/shared/rpcmeta/... ./apps/shared/rpcx/... ./apps/shared/security/... ./apps/shared/world/... ./apps/shared/metrics/... ./tools/rpcgen/...
       - name: Validate shell scripts
         run: bash -n tools/formal-world.sh && bash -n tools/formal-baseline.sh && bash -n tools/small-world.sh && bash -n tools/baseline.sh
       - name: Run race test suite
         env:
           GRAIN_TEST_ETCD_ENDPOINTS: 127.0.0.1:2379
           GRAIN_TEST_REDIS_ADDR: 127.0.0.1:16379
-        run: go test -race -count=1 ./apps/...
+        run: go test -race -count=1 ./apps/... ./tools/rpcgen/...
