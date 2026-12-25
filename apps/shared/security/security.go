@@ -16,7 +16,6 @@ import (
 
 	"github.com/gomodule/redigo/redis"
 	"golang.org/x/crypto/argon2"
-	"grain_game/apps/shared/config"
 )
 
 // Argon2Params defines Argon2id password hashing cost parameters.
@@ -178,34 +177,4 @@ func (r *RedisRateLimiter) Close() error {
 		return nil
 	}
 	return r.pool.Close()
-}
-
-// OpenRedisPool creates a Redis pool from layered private configuration and verifies connectivity via PING.
-func OpenRedisPool() (*redis.Pool, error) {
-	addr, user, password := config.Redis()
-	if addr == "" {
-		return nil, errors.New("Redis configuration required")
-	}
-	pool := &redis.Pool{
-		MaxIdle:     3,
-		MaxActive:   16,
-		IdleTimeout: time.Minute,
-		Dial: func() (redis.Conn, error) {
-			return redis.Dial("tcp", addr,
-				redis.DialUsername(user),
-				redis.DialPassword(password),
-				redis.DialConnectTimeout(time.Second),
-				redis.DialReadTimeout(time.Second),
-				redis.DialWriteTimeout(time.Second),
-			)
-		},
-	}
-	conn := pool.Get()
-	_, err := redis.String(conn.Do("PING"))
-	_ = conn.Close()
-	if err != nil {
-		_ = pool.Close()
-		return nil, errors.New("Redis ping failed")
-	}
-	return pool, nil
 }

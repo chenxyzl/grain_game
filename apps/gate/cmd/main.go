@@ -12,32 +12,17 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/chenxyzl/grain"
 )
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
-		//system
-		system, err := grain.NewSystem(
-			config.Get().GetApp(),
-			grain.WithLogger(logger),
-			runner.MemberLease(),
-			grain.WithVersion(config.Get().GetVersion()),
-			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-		)
+		system, err := runner.StartSystem(logger)
 		if err != nil {
 			panic(err)
 		}
-		//start
-		system.Logger().Warn("system starting")
-		if err = system.Start(context.Background()); err != nil {
-			panic(err)
-		}
-		system.Logger().Warn("system started successfully")
 		defer metrics.Start(system)()
-		//
 		gateCfg := config.GateConfig()
 		host := gateCfg.Host
 		if host == "" {
@@ -56,12 +41,10 @@ func main() {
 			_ = system.Shutdown(context.Background())
 			panic(err)
 		}
-		//wait ctrl+c
 		if err = runner.WaitStop(system); err != nil {
 			system.Logger().Error("system stopped with error", "err", err)
 			panic(err)
 		}
-		//
 		system.Logger().Warn("system stopped successfully")
 	})
 }
@@ -76,25 +59,24 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 		directMove = *gateCfg.DirectMove
 	}
 	opts := internal.GateOptions{
-		TLSCert:        gateCfg.TLSCert,
-		TLSKey:         gateCfg.TLSKey,
-		PublicHost:     gateCfg.PublicHost,
-		TCPPort:        gateCfg.TCPPort,
-		KCPPort:        gateCfg.KCPPort,
-		KCPKey:         gateCfg.KCPKey,
-		ServerID:       serverID,
-		DirectMove:     directMove,
-		MaxConnections: gateCfg.MaxConnections,
+		TLSCert:            gateCfg.TLSCert,
+		TLSKey:             gateCfg.TLSKey,
+		PublicHost:         gateCfg.PublicHost,
+		TCPPort:            gateCfg.TCPPort,
+		KCPPort:            gateCfg.KCPPort,
+		KCPKey:             gateCfg.KCPKey,
+		ServerID:           serverID,
+		DirectMove:         directMove,
+		MaxConnections:     gateCfg.MaxConnections,
+		DrainTimeout:       config.ParseDurationOr(gateCfg.DrainTimeout, 0),
+		HandshakeTimeout:   config.ParseDurationOr(gateCfg.HandshakeTimeout, 0),
+		LeaseCheckInterval: config.ParseDurationOr(gateCfg.LeaseInterval, 0),
+		StatsLogInterval:   config.ParseDurationOr(gateCfg.StatsInterval, 0),
 		RateLimit: internal.RateLimitPolicy{
 			RPS:        gateCfg.RateLimitRPS,
 			Burst:      gateCfg.RateLimitBurst,
 			MaxStrikes: gateCfg.RateLimitMaxStrikes,
 		},
-	}
-	if gateCfg.DrainTimeout != "" {
-		if d, err := time.ParseDuration(gateCfg.DrainTimeout); err == nil && d > 0 {
-			opts.DrainTimeout = d
-		}
 	}
 	if gateCfg.KCPFEC != "" {
 		if dStr, pStr, ok := strings.Cut(gateCfg.KCPFEC, ","); ok {
@@ -104,21 +86,6 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 					opts.KCPParityShards = p
 				}
 			}
-		}
-	}
-	if gateCfg.HandshakeTimeout != "" {
-		if d, err := time.ParseDuration(gateCfg.HandshakeTimeout); err == nil && d > 0 {
-			opts.HandshakeTimeout = d
-		}
-	}
-	if gateCfg.LeaseInterval != "" {
-		if d, err := time.ParseDuration(gateCfg.LeaseInterval); err == nil && d > 0 {
-			opts.LeaseCheckInterval = d
-		}
-	}
-	if gateCfg.StatsInterval != "" {
-		if d, err := time.ParseDuration(gateCfg.StatsInterval); err == nil && d > 0 {
-			opts.StatsLogInterval = d
 		}
 	}
 	if gateCfg.AllowGuest != nil {

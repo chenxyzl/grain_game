@@ -455,3 +455,17 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - 新增 `web-admin-build` 独立前端构建作业（Node 22 `npm ci && npm run build`）；
   - `build-and-test` 作业补齐 `mongo:7` 服务容器并注入 `GRAIN_TEST_MONGO_URI`，与 `etcd`、`redis:7-alpine` 一同在每次 PR/push 跑通全量集成与 `-race` 测试；
   - 新增生成物漂移守卫：执行 `make model`、`make config`、`make table`，结合 `git diff --exit-code --ignore-cr-at-eol -I'^// generate time: '` 与未跟踪生成文件检测，防止改模型/配表后漏提交生成物。
+
+## 公共基础设施层收口（`apps/shared/`）
+
+为消除跨服务重复样板与职责错位，全部 9 类服务与 `robot` 统一复用以下公共原语（0 业务锁、无冗余透传壳）：
+
+- **统一 TLS 与凭据脱敏（[tls_reloader.go](../apps/shared/security/tls_reloader.go)、[redact.go](../apps/shared/security/redact.go)）**：
+  - `security.StartServerTLS` 一步完成 `CertReloader` 校验加载、后台轮转启动与幂等停止回调（Auth、Admin、Gate 共用）；
+  - `security.ClientTLSConfig` 统一构建 TLS 1.2+ 客户端配置与自定义 PEM CA 信任池（`authclient`、`robot` 共用）；
+  - `security.NewRedactedLogger` 与 `security.IsSensitiveKey` 上提至公共安全包，统一保护 Auth、Admin 等服务的日志与 Query 参数不泄漏凭据。
+- **对称数据库接入层（[mongo_helper](../apps/shared/mongo_helper/connect.go)、[redis_helper](../apps/shared/redis_helper/connect.go)）**：新增 `redis_helper.Connect`/`Dial` 与 `mongo_helper.Connect` 对称，Auth、Admin 与 Game 全部统一接入（彻底移除原挂在 `security` 下的 `OpenRedisPool` 及 Game 内手写连接池代码）。
+- **服务启停与集群引导（[runner.go](../apps/shared/runner/runner.go)、[http.go](../apps/shared/runner/http.go)）**：
+  - `runner.StartSystem` 收口 8 个集群节点的 `grain.NewSystem` + `MemberLease` + `etcd` + `Start` 公共启动逻辑；
+  - `runner.ServeHTTP`/`ServeHTTPContext` 收口 Auth 与 Admin 的安全超时、`security.StartServerTLS` 热轮转、信号监听与有界优雅停机（删除原 `auth/internal.NewTLSHTTPServer` 冗余壳）。
+- **配置与事件日志公共入口**：[config.ParseDurationOr](../apps/shared/config/database.go) 统一替代多处时长字符串解析；[eventlog.OpenFromConfig](../apps/shared/eventlog/eventlog.go) 统一替代 Game/Admin 手工组装配置；`housing`/`match`/`trade` 删除单行透传 `DispatchServiceRPC` 壳，直接调用 `rpcx.DispatchServiceRPC`。

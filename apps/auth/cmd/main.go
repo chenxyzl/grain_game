@@ -1,14 +1,8 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"log/slog"
-	"net/http"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"grain_game/apps/auth/internal"
@@ -38,7 +32,7 @@ func parseServerMap(raw string) map[string]string {
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
-		safeLog := internal.NewRedactedLogger(logger)
+		safeLog := security.NewRedactedLogger(logger)
 		cfg := config.Auth()
 		if cfg.Addr == "" {
 			cfg.Addr = "127.0.0.1:8443"
@@ -79,12 +73,7 @@ func main() {
 		}
 		defer dir.Close()
 
-		var queueTTL time.Duration
-		if cfg.QueueTTL != "" {
-			if d, err := time.ParseDuration(cfg.QueueTTL); err == nil && d > 0 {
-				queueTTL = d
-			}
-		}
+		queueTTL := config.ParseDurationOr(cfg.QueueTTL, 0)
 		var loginQueue internal.LoginQueue
 		if cfg.QueueMaxOnline > 0 {
 			loginQueue = redisQueue
@@ -99,44 +88,20 @@ func main() {
 			Logger:         safeLog,
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
-		srv := internal.NewTLSHTTPServer(cfg.Addr, handler)
-		certReloader, err := security.NewCertReloader(cfg.TLSCert, cfg.TLSKey, security.DefaultCertReloadInterval, safeLog)
-		if err != nil {
-			panic(err)
-		}
-		tlsCtx, tlsCancel := context.WithCancel(context.Background())
-		defer tlsCancel()
-		certReloader.Start(tlsCtx)
-		srv.TLSConfig = certReloader.TLSConfig()
 		defer metrics.Start(nil, metrics.WithReadinessCheck("auth_deps", svc.Health), metrics.WithLogger(safeLog))()
 
-		errCh := make(chan error, 1)
-		go func() {
-			safeLog.Warn("auth HTTPS server starting", "addr", cfg.Addr, "tlsHotReload", true)
-			if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				errCh <- err
-			}
-			close(errCh)
-		}()
-
-		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		select {
-		case <-signals.Done():
-			safeLog.Warn("auth HTTPS server shutting down")
-		case err := <-errCh:
-			if err != nil {
-				safeLog.Error("auth HTTPS server failed", "err", err)
-				panic(err)
-			}
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(ctx); err != nil {
-			safeLog.Error("auth HTTPS server shutdown error", "err", err)
+		if err := runner.ServeHTTP(runner.HTTPServerOptions{
+			Name:         "auth HTTPS server",
+			Addr:         cfg.Addr,
+			Handler:      handler,
+			TLSCert:      cfg.TLSCert,
+			TLSKey:       cfg.TLSKey,
+			RequireTLS:   true,
+			ReadTimeout:  10 * time.Second,
+			WriteTimeout: 10 * time.Second,
+			Logger:       safeLog,
+		}); err != nil {
 			panic(err)
 		}
-		safeLog.Warn("auth HTTPS server stopped successfully")
 	})
 }

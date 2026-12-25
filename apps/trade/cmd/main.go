@@ -9,7 +9,6 @@ import (
 
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/common"
-	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
@@ -55,7 +54,7 @@ func (a *auctionShardActor) PreStop() {
 
 func (a *auctionShardActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
-		ctx.Reply(trade.DispatchServiceRPC(a.rpc, env))
+		ctx.Reply(rpcx.DispatchServiceRPC(context.Background(), a.rpc, env, nil))
 	}
 }
 
@@ -102,7 +101,7 @@ func (a *tradeSessionActor) PreStop() {
 
 func (a *tradeSessionActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
-		ctx.Reply(trade.DispatchServiceRPC(a.rpc, env))
+		ctx.Reply(rpcx.DispatchServiceRPC(context.Background(), a.rpc, env, nil))
 	}
 }
 
@@ -119,19 +118,11 @@ func main() {
 			defer func() { _ = client.Disconnect(context.Background()) }()
 			store = trade.NewMongoTradeStore(db)
 		}
-		system, err := grain.NewSystem(
-			config.Get().GetApp(),
-			grain.WithLogger(logger),
-			runner.MemberLease(),
-			grain.WithVersion(config.Get().GetVersion()),
-			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
+		system, err := runner.StartSystem(logger,
 			grain.WithKind(common.AuctionShardKind, func() grain.Actor { return &auctionShardActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.TradeSessionKind, func() grain.Actor { return &tradeSessionActor{store: store} }, grain.WithIdleTimeout(2*time.Minute)),
 		)
 		if err != nil {
-			panic(err)
-		}
-		if err = system.Start(context.Background()); err != nil {
 			panic(err)
 		}
 		defer metrics.Start(system)()

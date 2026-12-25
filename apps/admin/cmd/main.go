@@ -2,17 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
-	"github.com/chenxyzl/grain"
 	"github.com/spf13/cobra"
 	"grain_game/apps/admin/internal"
 	"grain_game/apps/shared/authclient"
@@ -28,20 +23,14 @@ func main() {
 	runner.RunWithSetup(func(cmd *cobra.Command) {
 		cmd.Flags().StringVar(&resetSuperAdmin, "reset-superadmin", "", "Break-glass host CLI: reset or recreate super_admin password (reads GRAIN_ADMIN_RESET_PASSWORD) and exit")
 	}, func(logger *slog.Logger) {
+		logger = security.NewRedactedLogger(logger)
 		adminCfg := config.Admin()
 		authCfg := config.Auth()
 		if adminCfg.Addr == "" {
 			adminCfg.Addr = "127.0.0.1:8450"
 		}
 
-		evCfg := config.EventLog()
-		evLog, err := eventlog.New(eventlog.Options{
-			Dir:        evCfg.Dir,
-			MaxSizeMB:  evCfg.MaxSizeMB,
-			MaxBackups: evCfg.MaxBackups,
-			MaxAgeDays: evCfg.MaxAgeDays,
-			Mirror:     logger,
-		})
+		evLog, err := eventlog.OpenFromConfig(logger)
 		if err != nil {
 			panic(err)
 		}
@@ -98,20 +87,11 @@ func main() {
 			logger.Warn("admin.sessionSecret not configured; using ephemeral per-process secret (set admin.sessionSecret in secret.toml for session persistence across restarts)")
 		}
 
-		idleTTL := parseDurationOr(adminCfg.SessionIdleTTL, 30*time.Minute)
-		maxTTL := parseDurationOr(adminCfg.SessionMaxTTL, 8*time.Hour)
+		idleTTL := config.ParseDurationOr(adminCfg.SessionIdleTTL, 30*time.Minute)
+		maxTTL := config.ParseDurationOr(adminCfg.SessionMaxTTL, 8*time.Hour)
 
-		system, err := grain.NewSystem(
-			config.Get().GetApp(),
-			grain.WithLogger(logger),
-			runner.MemberLease(),
-			grain.WithVersion(config.Get().GetVersion()),
-			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-		)
+		system, err := runner.StartSystem(logger)
 		if err != nil {
-			panic(err)
-		}
-		if err = system.Start(context.Background()); err != nil {
 			panic(err)
 		}
 		defer func() { _ = system.Shutdown(context.Background()) }()
@@ -166,70 +146,21 @@ func main() {
 			panic(err)
 		}
 
-		srv := &http.Server{
-			Addr:              adminCfg.Addr,
-			Handler:           console.Handler(),
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       15 * time.Second,
-			WriteTimeout:      15 * time.Second,
-		}
-		if useTLS {
-			certReloader, err := security.NewCertReloader(adminCfg.TLSCert, adminCfg.TLSKey, security.DefaultCertReloadInterval, logger)
-			if err != nil {
-				panic(err)
-			}
-			tlsCtx, tlsCancel := context.WithCancel(context.Background())
-			defer tlsCancel()
-			certReloader.Start(tlsCtx)
-			srv.TLSConfig = certReloader.TLSConfig()
-		}
-
-		errCh := make(chan error, 1)
-		go func() {
-			logger.Warn("admin governance console starting",
-				"addr", adminCfg.Addr,
-				"tls", useTLS,
-				"tlsHotReload", useTLS,
+		if err := runner.ServeHTTP(runner.HTTPServerOptions{
+			Name:    "admin governance console",
+			Addr:    adminCfg.Addr,
+			Handler: console.Handler(),
+			TLSCert: adminCfg.TLSCert,
+			TLSKey:  adminCfg.TLSKey,
+			Logger:  logger,
+			StartFields: []any{
 				"requireMfa", adminCfg.RequireMFA,
 				"approvalGoldThreshold", adminCfg.ApprovalGoldThreshold,
-			)
-			var serveErr error
-			if useTLS {
-				serveErr = srv.ListenAndServeTLS("", "")
-			} else {
-				serveErr = srv.ListenAndServe()
-			}
-			if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				errCh <- serveErr
-			}
-			close(errCh)
-		}()
-
-		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		select {
-		case <-signals.Done():
-			logger.Warn("admin governance console shutting down")
-		case err := <-errCh:
-			if err != nil {
-				logger.Error("admin governance console failed", "err", err)
-				panic(err)
-			}
+			},
+		}); err != nil {
+			panic(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-		logger.Warn("admin governance console stopped")
 	})
-}
-
-func parseDurationOr(raw string, fallback time.Duration) time.Duration {
-	if s := strings.TrimSpace(raw); s != "" {
-		if d, err := time.ParseDuration(s); err == nil && d > 0 {
-			return d
-		}
-	}
-	return fallback
 }
 
 func errString(err error) string {

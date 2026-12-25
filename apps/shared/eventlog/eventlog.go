@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gopkg.in/natefinch/lumberjack.v2"
+	"grain_game/apps/shared/config"
 )
 
 // Category separates event streams into dedicated JSONL files (<dir>/<category>.log).
@@ -147,6 +148,18 @@ func SetDefault(l *Logger) {
 }
 
 var nopLogger = &Logger{}
+
+// OpenFromConfig creates a rotated JSONL event Logger from layered [eventlog] configuration.
+func OpenFromConfig(mirror *slog.Logger) (*Logger, error) {
+	cfg := config.EventLog()
+	return New(Options{
+		Dir:        cfg.Dir,
+		MaxSizeMB:  cfg.MaxSizeMB,
+		MaxBackups: cfg.MaxBackups,
+		MaxAgeDays: cfg.MaxAgeDays,
+		Mirror:     mirror,
+	})
+}
 
 // New creates a rotated JSONL event Logger writing into opts.Dir/<category>.log.
 func New(opts Options) (*Logger, error) {

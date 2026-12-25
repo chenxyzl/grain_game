@@ -13,6 +13,7 @@ import (
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/security"
 )
 
 var (
@@ -208,7 +209,7 @@ func NewEtcdGateDirectory(endpoints []string, prefix string, logger *slog.Logger
 	d := &EtcdGateDirectory{
 		client: cli,
 		prefix: prefix,
-		logger: NewRedactedLogger(logger),
+		logger: security.NewRedactedLogger(logger),
 		nodes:  make(map[string]common.GateEndpointRecord),
 		cancel: cancel,
 	}

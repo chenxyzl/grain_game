@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Keep credentials outside gsgen's String and JSON methods.
@@ -365,4 +366,14 @@ func TableDir() string {
 		return parentCandidate
 	}
 	return dir
+}
+
+// ParseDurationOr parses a positive Go duration string, returning fallback when empty or invalid.
+func ParseDurationOr(raw string, fallback time.Duration) time.Duration {
+	if s := strings.TrimSpace(raw); s != "" {
+		if d, err := time.ParseDuration(s); err == nil && d > 0 {
+			return d
+		}
+	}
+	return fallback
 }

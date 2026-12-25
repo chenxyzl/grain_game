@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
@@ -23,13 +22,7 @@ func main() {
 		if worldID == "" {
 			worldID = config.Get().GetApp()
 		}
-		//system
 		opts := []grain.Option{
-			grain.WithLogger(logger),
-			runner.MemberLease(),
-			grain.WithVersion(config.Get().GetVersion()),
-			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-
 			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
 			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
 			grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(10*time.Minute)),
@@ -43,16 +36,10 @@ func main() {
 			}
 		}
 		opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cap)...)
-		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
+		system, err := runner.StartSystem(logger, opts...)
 		if err != nil {
 			panic(err)
 		}
-		//start
-		system.Logger().Warn("system starting")
-		if err = system.Start(context.Background()); err != nil {
-			panic(err)
-		}
-		system.Logger().Warn("system started successfully")
 		if _, err := system.Spawn(func() grain.Actor {
 			return opsagent.New(opsagent.Options{
 				Role: common.OpsTargetWorld,

@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,7 +29,7 @@ func NewHTTPServer(svc *Service, adminToken string, logger *slog.Logger) *HTTPSe
 	return &HTTPServer{
 		svc:        svc,
 		adminToken: adminToken,
-		logger:     NewRedactedLogger(logger),
+		logger:     security.NewRedactedLogger(logger),
 	}
 }
 
@@ -38,21 +37,6 @@ func NewHTTPServer(svc *Service, adminToken string, logger *slog.Logger) *HTTPSe
 func (h *HTTPServer) WithInternalToken(token string) *HTTPServer {
 	h.internalToken = token
 	return h
-}
-
-// NewTLSHTTPServer builds an *http.Server enforcing TLS 1.2+ and conservative timeouts.
-func NewTLSHTTPServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		},
-	}
 }
 
 // Handler 注册 Auth 全部公开、内部（Gate 核销票据）与管理（Admin 封禁/维护开关）HTTP 路由，
@@ -85,7 +69,7 @@ func (h *HTTPServer) rejectSensitiveQuery(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {
 			for k := range r.URL.Query() {
-				if isSensitiveKey(k) {
+				if security.IsSensitiveKey(k) {
 					h.logger.Warn("auth rejected sensitive query parameter", "path", r.URL.Path)
 					writeError(w, http.StatusBadRequest, "secret_in_query", "credentials must not be sent in URL query")
 					return

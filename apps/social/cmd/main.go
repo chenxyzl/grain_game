@@ -10,7 +10,6 @@ import (
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
-	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
@@ -162,20 +161,12 @@ func main() {
 			}
 			store = mongoStore
 		}
-		system, err := grain.NewSystem(
-			config.Get().GetApp(),
-			grain.WithLogger(logger),
-			runner.MemberLease(),
-			grain.WithVersion(config.Get().GetVersion()),
-			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
+		system, err := runner.StartSystem(logger,
 			grain.WithKind(common.FriendKind, func() grain.Actor { return &friendActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.PartyKind, func() grain.Actor { return &partyActor{} }, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.GuildKind, func() grain.Actor { return &guildActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
-			panic(err)
-		}
-		if err = system.Start(context.Background()); err != nil {
 			panic(err)
 		}
 		defer metrics.Start(system)()

@@ -11,14 +11,13 @@ import (
 	"github.com/chenxyzl/grain"
 	"github.com/gomodule/redigo/redis"
 	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
-	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/redis_helper"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -107,51 +106,40 @@ func (s *Services) mailService() *MailService {
 }
 
 func OpenServices() (*Services, error) {
-	uri, user, password := config.Mongo()
-	addr, ru, rp := config.Redis()
-	if uri == "" || addr == "" {
-		return nil, errors.New("MongoDB and Redis configuration required")
-	}
-	opts := options.Client().ApplyURI(uri)
-	if user != "" {
-		opts.SetAuth(options.Credential{Username: user, Password: password, AuthSource: "admin"})
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := mongo.Connect(ctx, opts)
+	client, db, err := mongo_helper.Connect(ctx)
 	if err != nil {
-		return nil, errors.New("invalid MongoDB configuration")
+		return nil, err
 	}
-	app := config.Get().GetApp()
-	charCol := client.Database(app).Collection("character")
+	pool, err := redis_helper.Connect()
+	if err != nil {
+		_ = client.Disconnect(context.Background())
+		return nil, err
+	}
+	charCol := db.Collection("character")
 	s := &Services{
 		client:     client,
-		players:    client.Database(app).Collection("player"),
+		pool:       pool,
+		players:    db.Collection("player"),
 		characters: charCol,
 		charStore:  NewMongoCharacterStore(charCol),
-	}
-	s.pool = &redis.Pool{MaxIdle: 3, MaxActive: 10, IdleTimeout: time.Minute, DialContext: func(ctx context.Context) (redis.Conn, error) {
-		return redis.DialContext(ctx, "tcp", addr, redis.DialUsername(ru), redis.DialPassword(rp), redis.DialConnectTimeout(time.Second), redis.DialReadTimeout(time.Second), redis.DialWriteTimeout(time.Second))
-	}}
-	if err := client.Ping(ctx, nil); err != nil {
-		s.Close()
-		return nil, mongo_helper.FormatPingError(err)
 	}
 	if err := ensureCharacterIndexes(ctx, charCol); err != nil {
 		s.Close()
 		return nil, err
 	}
-	mailStore, err := NewMongoMailStore(ctx, client.Database(app))
+	mailStore, err := NewMongoMailStore(ctx, db)
 	if err != nil {
 		s.Close()
 		return nil, err
 	}
-	inboxStore, err := NewMongoOfflineInboxStore(ctx, client.Database(app))
+	inboxStore, err := NewMongoOfflineInboxStore(ctx, db)
 	if err != nil {
 		s.Close()
 		return nil, err
 	}
-	schedStore, err := NewMongoSchedulerStore(ctx, client.Database(app))
+	schedStore, err := NewMongoSchedulerStore(ctx, db)
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -163,7 +151,7 @@ func OpenServices() (*Services, error) {
 		return nil, err
 	}
 	s.offlineInbox = offlineInbox
-	transferStore, err := NewMongoTransferStore(ctx, client.Database(app))
+	transferStore, err := NewMongoTransferStore(ctx, db)
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -187,7 +175,7 @@ func OpenServices() (*Services, error) {
 		},
 	})
 	s.gameplay = NewGameplayHub(mailSvc)
-	s.board, err = newBoard(ctx, s.pool, app)
+	s.board, err = newBoard(ctx, s.pool, db.Name())
 	if err != nil {
 		s.Close()
 		return nil, err

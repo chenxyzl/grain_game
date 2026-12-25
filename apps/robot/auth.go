@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,6 +12,7 @@ import (
 	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/authclient"
+	"grain_game/apps/shared/security"
 	"grain_game/proto/gen/ret"
 )
 
@@ -45,35 +42,12 @@ type formalClient struct {
 }
 
 func randomHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-func buildTLSConfig(caCert string, insecure bool) (*tls.Config, error) {
-	cfg := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: insecure,
-	}
-	if caCert != "" {
-		pemBytes, err := os.ReadFile(caCert)
-		if err != nil {
-			return nil, err
-		}
-		pool, err := x509.SystemCertPool()
-		if err != nil || pool == nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(pemBytes) {
-			return nil, errors.New("invalid CA certificate PEM")
-		}
-		cfg.RootCAs = pool
-	}
-	return cfg, nil
+	s, _ := security.RandomHex(n)
+	return s
 }
 
 func connectFormal(ctx context.Context, opt formalOptions) (*formalClient, error) {
-	tlsCfg, err := buildTLSConfig(opt.CACert, opt.InsecureTLS)
+	tlsCfg, err := security.ClientTLSConfig(opt.CACert, opt.InsecureTLS)
 	if err != nil {
 		return nil, err
 	}

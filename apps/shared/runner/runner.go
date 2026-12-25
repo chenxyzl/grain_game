@@ -159,12 +159,30 @@ func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 }
 
 func shutdownTimeout() time.Duration {
-	if raw := os.Getenv("GRAIN_SHUTDOWN_TIMEOUT"); raw != "" {
-		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
-			return d
-		}
+	return config.ParseDurationOr(os.Getenv("GRAIN_SHUTDOWN_TIMEOUT"), defaultShutdownTimeout)
+}
+
+// StartSystem creates and starts a Grain cluster System configured from layered app/version/etcd/lease config.
+func StartSystem(logger *slog.Logger, extraOpts ...grain.Option) (*grain.System, error) {
+	cfg := config.Get()
+	baseOpts := make([]grain.Option, 0, 4+len(extraOpts))
+	baseOpts = append(baseOpts,
+		grain.WithLogger(logger),
+		MemberLease(),
+		grain.WithVersion(cfg.GetVersion()),
+		grain.WithEtcdEndpoints(cfg.GetEtcd().ToList()...),
+	)
+	baseOpts = append(baseOpts, extraOpts...)
+	system, err := grain.NewSystem(cfg.GetApp(), baseOpts...)
+	if err != nil {
+		return nil, err
 	}
-	return defaultShutdownTimeout
+	system.Logger().Warn("system starting")
+	if err := system.Start(context.Background()); err != nil {
+		return nil, err
+	}
+	system.Logger().Warn("system started successfully")
+	return system, nil
 }
 
 func WaitStop(system *grain.System) error {

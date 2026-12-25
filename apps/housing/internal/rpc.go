@@ -5,7 +5,6 @@ import (
 
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/rpcx"
-	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
@@ -18,11 +17,6 @@ func NewRPCDispatcher(svc *HousingService) *rpcx.Dispatcher[rpcx.ServiceCall] {
 	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
 	rpcx.BindHousingService(d, housingRPC{svc: svc})
 	return d
-}
-
-// DispatchServiceRPC dispatches a verified Gate ServiceRPC envelope through d.
-func DispatchServiceRPC(d *rpcx.Dispatcher[rpcx.ServiceCall], env *pbi.ServiceRPC) *ret.ReplyPack {
-	return rpcx.DispatchServiceRPC(context.Background(), d, env, nil)
 }
 
 func (h housingRPC) ClaimPlot(_ context.Context, call rpcx.ServiceCall, req *ret.ClaimPlot_Request) (*ret.ClaimPlot_Reply, error) {

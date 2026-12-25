@@ -5,19 +5,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/security"
 )
 
 var (
@@ -140,25 +139,15 @@ func WithCACertFile(path string) (Option, error) {
 	if path == "" {
 		return func(*Client) {}, nil
 	}
-	pemBytes, err := os.ReadFile(path)
+	tlsCfg, err := security.ClientTLSConfig(path, false)
 	if err != nil {
 		return nil, err
-	}
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-	if !pool.AppendCertsFromPEM(pemBytes) {
-		return nil, errors.New("invalid CA certificate PEM")
 	}
 	return func(c *Client) {
 		c.http = &http.Client{
 			Timeout: 5 * time.Second,
 			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{
-					MinVersion: tls.VersionTLS12,
-					RootCAs:    pool,
-				},
+				TLSClientConfig: tlsCfg,
 			},
 		}
 	}, nil

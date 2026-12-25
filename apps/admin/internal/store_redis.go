@@ -9,6 +9,7 @@ import (
 	"github.com/gomodule/redigo/redis"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/redis_helper"
 	"grain_game/apps/shared/security"
 )
 
@@ -133,7 +134,7 @@ func OpenStores() (*MongoAdminStore, *RedisSessionStore, *security.RedisRateLimi
 		_ = client.Disconnect(context.Background())
 		return nil, nil, nil, err
 	}
-	pool, err := security.OpenRedisPool()
+	pool, err := redis_helper.Connect()
 	if err != nil {
 		_ = store.Close()
 		return nil, nil, nil, err

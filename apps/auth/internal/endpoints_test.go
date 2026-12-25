@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/security"
 )
 
 func TestAuthScopedEndpointsAndTransportBoundTickets(t *testing.T) {
@@ -178,7 +179,7 @@ func TestAuthAdminLookupAndServerMaintenanceMode(t *testing.T) {
 func newMemoryEtcdGateDirectory(prefix string) *EtcdGateDirectory {
 	return &EtcdGateDirectory{
 		prefix: prefix,
-		logger: NewRedactedLogger(nil),
+		logger: security.NewRedactedLogger(nil),
 		nodes:  make(map[string]common.GateEndpointRecord),
 	}
 }

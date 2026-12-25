@@ -137,14 +137,12 @@ func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
 		if g.started.Load() {
 			logger = g.Logger()
 		}
-		reloader, err := security.NewCertReloader(g.tlsCert, g.tlsKey, security.DefaultCertReloadInterval, logger)
+		loadedTLS, stopTLS, err := security.StartServerTLS(g.tlsCert, g.tlsKey, security.DefaultCertReloadInterval, logger)
 		if err != nil {
 			return nil, err
 		}
-		tlsCtx, tlsCancel := context.WithCancel(context.Background())
-		reloader.Start(tlsCtx)
-		g.tlsCancel = tlsCancel
-		tlsCfg = reloader.TLSConfig()
+		g.tlsCancel = stopTLS
+		tlsCfg = loadedTLS
 	}
 
 	wsAddr := net.JoinHostPort(g.host, g.port)

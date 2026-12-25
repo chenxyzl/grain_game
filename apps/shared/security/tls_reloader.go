@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -123,4 +125,46 @@ func (r *CertReloader) TLSConfig() *tls.Config {
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: r.GetCertificate,
 	}
+}
+
+// StartServerTLS loads certFile/keyFile fail-fast, starts a background CertReloader loop,
+// and returns a hardened TLS 1.2+ *tls.Config together with an idempotent stop callback.
+func StartServerTLS(certFile, keyFile string, interval time.Duration, logger *slog.Logger) (*tls.Config, func(), error) {
+	reloader, err := NewCertReloader(certFile, keyFile, interval, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	reloader.Start(ctx)
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(cancel)
+	}
+	return reloader.TLSConfig(), stop, nil
+}
+
+// ClientTLSConfig builds a hardened TLS 1.2+ client configuration, optionally trusting
+// an additional PEM CA certificate file on top of the system trust store.
+func ClientTLSConfig(caCertFile string, insecureSkipVerify bool) (*tls.Config, error) {
+	cfg := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: insecureSkipVerify,
+	}
+	caCertFile = strings.TrimSpace(caCertFile)
+	if caCertFile == "" {
+		return cfg, nil
+	}
+	pemBytes, err := os.ReadFile(caCertFile)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, errors.New("invalid CA certificate PEM")
+	}
+	cfg.RootCAs = pool
+	return cfg, nil
 }

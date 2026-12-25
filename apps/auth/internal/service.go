@@ -85,7 +85,7 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	if o.Now == nil {
 		o.Now = func() time.Time { return time.Now().UTC() }
 	}
-	o.Logger = NewRedactedLogger(o.Logger)
+	o.Logger = security.NewRedactedLogger(o.Logger)
 	return o
 }
 

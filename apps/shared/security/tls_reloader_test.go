@@ -1,6 +1,7 @@
 package security
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,10 +10,12 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,4 +128,73 @@ func TestCertReloaderZeroDowntimeRotationAndPreservesPreviousOnCorrupt(t *testin
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("expected TLS listener to serve grain-cert-v2 after rotation, still got %q", dialPeerCN(t, ln.Addr().String()))
+}
+
+func TestStartServerTLSAndClientTLSConfig(t *testing.T) {
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "ca-server.crt")
+	keyPath := filepath.Join(dir, "ca-server.key")
+	writeSelfSignedCert(t, certPath, keyPath, "grain-shared-tls")
+
+	srvCfg, stop, err := StartServerTLS(certPath, keyPath, 50*time.Millisecond, nil)
+	if err != nil {
+		t.Fatalf("StartServerTLS failed: %v", err)
+	}
+	defer stop()
+	defer stop() // must be idempotent
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srvCfg)
+	if err != nil {
+		t.Fatalf("tls.Listen failed: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, aErr := ln.Accept()
+			if aErr != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				if tc, ok := conn.(*tls.Conn); ok {
+					_ = tc.Handshake()
+				}
+			}(c)
+		}
+	}()
+
+	cliCfg, err := ClientTLSConfig(certPath, false)
+	if err != nil {
+		t.Fatalf("ClientTLSConfig failed: %v", err)
+	}
+	conn, err := tls.Dial("tcp", ln.Addr().String(), cliCfg)
+	if err != nil {
+		t.Fatalf("tls.Dial with ClientTLSConfig failed: %v", err)
+	}
+	_ = conn.Close()
+
+	badCA := filepath.Join(dir, "bad.crt")
+	_ = os.WriteFile(badCA, []byte("invalid-pem"), 0o600)
+	if _, err := ClientTLSConfig(badCA, false); err == nil {
+		t.Fatal("expected error for invalid CA PEM")
+	}
+}
+
+func TestRedactedLoggerAndIsSensitiveKey(t *testing.T) {
+	if IsSensitiveKey("session_id") || IsSensitiveKey("sessionId") {
+		t.Fatal("session_id must remain visible")
+	}
+	if !IsSensitiveKey("password") || !IsSensitiveKey("apiKey") || !IsSensitiveKey("Authorization") {
+		t.Fatal("expected secret keys to be flagged sensitive")
+	}
+	var buf bytes.Buffer
+	l := NewRedactedLogger(slog.New(slog.NewTextHandler(&buf, nil)))
+	l.Info("audit", "password", "top-secret", "session_id", "sess_1", slog.Group("g", slog.String("token", "tok-999")))
+	out := buf.String()
+	if strings.Contains(out, "top-secret") || strings.Contains(out, "tok-999") {
+		t.Fatalf("secret leaked in redacted log: %s", out)
+	}
+	if !strings.Contains(out, "sess_1") || !strings.Contains(out, RedactedValue) {
+		t.Fatalf("expected public fields and %s marker, got: %s", RedactedValue, out)
+	}
 }

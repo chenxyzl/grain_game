@@ -466,7 +466,7 @@ func TestAuthConcurrentRegistrationUniqueness(t *testing.T) {
 func TestRedactLoggerHandler(t *testing.T) {
 	var buf lockedBuffer
 	base := slog.New(slog.NewTextHandler(&buf, nil))
-	logger := NewRedactedLogger(base)
+	logger := security.NewRedactedLogger(base)
 	logger.Info("sensitive event",
 		"password", "plain-pass",
 		"sessionToken", "raw-token-abc",
