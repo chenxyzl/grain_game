@@ -469,3 +469,19 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - `runner.StartSystem` 收口 8 个集群节点的 `grain.NewSystem` + `MemberLease` + `etcd` + `Start` 公共启动逻辑；
   - `runner.ServeHTTP`/`ServeHTTPContext` 收口 Auth 与 Admin 的安全超时、`security.StartServerTLS` 热轮转、信号监听与有界优雅停机（删除原 `auth/internal.NewTLSHTTPServer` 冗余壳）。
 - **配置与事件日志公共入口**：[config.ParseDurationOr](../apps/shared/config/database.go) 统一替代多处时长字符串解析；[eventlog.OpenFromConfig](../apps/shared/eventlog/eventlog.go) 统一替代 Game/Admin 手工组装配置；`housing`/`match`/`trade` 删除单行透传 `DispatchServiceRPC` 壳，直接调用 `rpcx.DispatchServiceRPC`。
+
+## E02 动态网格切分（Dynamic Server Meshing）、World 零停服状态热移交与无位面主城疏导
+
+为打通全集群最后一块不停服热升级拼图（`World` 节点），同时在不引入破坏沉浸感的主城位面（Layering）前提下承载主城人流，落地以下三层无锁架构（0 业务锁、无跨应用 `internal/` 引用）：
+
+- **动态网格控制面与显式槽位托管（[mesh.go](../apps/shared/world/mesh.go)、[controller.go](../apps/shared/meshctrl/controller.go)、[routing.go](../apps/shared/common/routing.go)）**：
+  - `World` 节点配置 `[world].meshSlot`（`GRAIN_WORLD_MESH_SLOT`）后，不再参与共享的静态东西区哈希，而是注册槽位独占 Kind（`<worldID>:mesh:<slotID>:mesh_region` 与 `<worldID>:mesh:<slotID>:mesh_combat`）并向 `Game` 托管的无锁单例 Actor `common.MeshControllerKind` 注册；新 `World` 节点启动加入集群时对既有节点 **0 哈希抖动、0 误 `Poison`**。
+  - `MeshTopology` 维护轴对齐矩形 `MeshCell`（`[MinX, MaxX) × [MinY, MaxY)`，最小对齐粒度 `3200cm`）→ `SlotID` 显式归属与单调 `TopologyEpoch`/`CellEpoch`，由 `MeshController` 广播至所有节点的 `opsagent.Agent` 与 `GateServer`，经 `atomic.Pointer` 无锁发布至 `world.ActiveMeshTopology(worldID)`；Gate `/readyz` 自动兼容静态东西区与 `mesh_region` 槽位模式。
+- **World 零停服状态热移交与动态 BSP 分裂/合并（[region_handover.go](../apps/world/internal/scene/region_handover.go)、[route.go](../apps/world/internal/scene/route.go)、[combat_actor.go](../apps/world/internal/scene/combat_actor.go)、[snapshot.go](../apps/shared/combat/snapshot.go)）**：
+  - **Region 热移交**：遵循 `Freeze/Export → Import → Atomic Cutover → Commit/Abort` 状态机——源 `regionActor` 在帧边界刷新队列、等待在途跨区租约释放后冻结并导出全量或按子网格边界精确切分的 `RegionSnapshot`（`bodies`、`zones`、`journal.version`、`feed.started`）；目标槽位导入（合并支持 `MergeAppend`）后，控制面推进 `TopologyEpoch` 全局广播，再 `Commit` 源节点将挂起请求回复 `errMeshRedirect` 并 `Poison`；任一失败立即 `Abort` 原位恢复挂起请求。`behavior.route` 识别 `errMeshRedirect` 后毫秒级透明重路由（最多 6 次、15ms 退避）。
+  - **CombatActor 热移交**：`combat.Engine.ExportSnapshot`/`ImportSnapshot` 无损迁移全部单位（HP/MaxHP/攻防/阵营/位置/安全区/已学技能/目标/冷却/Buff/已执行 `castID` 去重集/死亡态与 NPC 剩余复活截止时间）及 `InstanceManager` 活跃实例；目标 `combatActor` 自动按剩余倒计时重设 `ScheduleOnce` 复活定时器，Game 侧通过 `meshctrl.AskCombatWithMeshRetry` 在切流瞬间透明重试。
+  - **Admin/Ops 一键管控（[handlers_mesh.go](../apps/admin/internal/handlers_mesh.go)）**：新增 `GET /api/ops/mesh/topology`、`POST /api/ops/mesh/drain`（一键排空指定老槽位全部 Region 与 CombatActor 至新版槽位）、`POST /api/ops/mesh/split`（BSP 动态分裂）、`POST /api/ops/mesh/merge`（相邻网格合并）与 `GET /api/ops/cities/status`，全量走 RBAC + CSRF + 独立 JSONL 实名审计。
+- **无位面主城三层疏导体系（[city.go](../apps/shared/world/city.go)、[hot.go](../apps/world/internal/scene/hot.go)、[scene.go](../apps/world/internal/scene/scene.go)、[broadcast.go](../apps/world/internal/scene/broadcast.go)、[city.proto](../proto/file/ret/city.proto)、[gameplay_dispatch.go](../apps/game/internal/gameplay_dispatch.go)）**：
+  1. **主城无战斗高容量**：在多主城安全区（默认 `2x` 容量）内，配置 `[world].cityNoPlayerCollision = true` 关闭玩家间动态圆形碰撞（保留静态地形/建筑碰撞，防堵门且降求解耗时），并由 `regionActor.broadcastInterval()` 对纯主城区域自动降频至 `200ms (5Hz)`（含野外玩家自动恢复 `100ms (10Hz)`）。
+  2. **多主城自由传送**：内置三座跨区域主城（`city_dawn` 守望王都、`city_ember` 灰烬要塞、`city_harbor` 自由商港）与对应卫星城镇（`town_morningbreeze` 晨风镇、`town_forge_outpost` 熔炉哨站、`town_tide_village` 潮汐村），依托 `I08` 全大区共享经济/社交零割裂；新增 `CityService`（`11600..11699`）提供 `ListCities`（实时负载与推荐空闲主城）与 `TeleportCity`（支持爆满 `auto_fallback` 自动导流至开放中的卫星城镇或最空闲主城）。
+  3. **满载溢出动态开放卫星城镇业务**：`regionActor` 周期向 `MeshController` 上报主城人口，`CityOverflowTracker` 按滞回阈值（默认 `>= 85%` 激活 `active`，`<= 70%` 进入 `5m` `closing` 倒计时，反弹自动取消关闭，到期回 `idle`）全集群广播 `CityOverflowUpdate`；服务端通过无锁 `world.IsCityServiceAvailableAt(worldID, pos, svc)` 统一校验拍卖/邮件/仓库/传送/任务等主城专属服务权限。

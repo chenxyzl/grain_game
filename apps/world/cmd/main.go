@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/world"
 	"grain_game/apps/world/internal/scene"
+	pbi "grain_game/proto/gen/inner"
 	"log/slog"
 	"os"
 	"strconv"
@@ -22,10 +25,13 @@ func main() {
 		if worldID == "" {
 			worldID = config.Get().GetApp()
 		}
+		meshSlot := strings.TrimSpace(config.World().MeshSlot)
 		opts := []grain.Option{
 			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
 			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
-			grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(10*time.Minute)),
+		}
+		if meshSlot == "" {
+			opts = append(opts, grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(10*time.Minute)))
 		}
 		var err error
 		cap := 128
@@ -35,7 +41,11 @@ func main() {
 				panic(err)
 			}
 		}
-		opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cap)...)
+		if meshSlot != "" {
+			opts = append(opts, scene.OptionsForWorldMesh(worldID, meshSlot, cap)...)
+		} else {
+			opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cap)...)
+		}
 		system, err := runner.StartSystem(logger, opts...)
 		if err != nil {
 			panic(err)
@@ -46,6 +56,22 @@ func main() {
 			})
 		}, grain.WithKindName(common.NodeOpsAgentKind)); err != nil {
 			panic(err)
+		}
+		if meshSlot != "" {
+			if ctrlRef, cErr := system.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName); cErr == nil {
+				regCtx, regCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				if rep, askErr := grain.Ask[*pbi.MeshRegisterSlotReply](regCtx, ctrlRef, &pbi.MeshRegisterSlotReq{
+					WorldId: worldID,
+					SlotId:  meshSlot,
+					NodeId:  system.NodeID(),
+				}); askErr == nil && rep != nil && rep.Ok && rep.Topology != nil {
+					world.PublishMeshTopology(world.MeshTopologyFromProto(rep.Topology))
+					logger.Warn("registered world mesh slot", "worldId", worldID, "meshSlot", meshSlot, "topologyEpoch", rep.Topology.TopologyEpoch)
+				} else {
+					logger.Warn("world mesh slot registration pending controller", "worldId", worldID, "meshSlot", meshSlot, "err", askErr)
+				}
+				regCancel()
+			}
 		}
 		defer metrics.Start(system)()
 		//

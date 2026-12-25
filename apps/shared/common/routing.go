@@ -26,6 +26,7 @@ const (
 	tradeSessionPrefix   = "ts:"
 	auctionShardInfix    = ":shard:"
 	worldKindSep         = ":"
+	meshSlotKindInfix    = ":mesh:"
 	estateIDSep          = ":"
 	listingRouteSep      = "|"
 	listingShardPrefix   = "s"
@@ -43,6 +44,28 @@ func WorldScopedKind(worldID, baseKind string) string {
 		return baseKind
 	}
 	return w + worldKindSep + baseKind
+}
+
+// MeshSlotKind resolves the explicit slot-pinned Grain Actor Kind for Dynamic Server Meshing
+// ("<worldID>:mesh:<slotID>:<baseKind>"), ensuring newly started World nodes never perturb
+// existing slots via Rendezvous hash churn and allowing controlled live state handover.
+func MeshSlotKind(worldID, slotID, baseKind string) string {
+	w := strings.TrimSpace(worldID)
+	if w == "" {
+		w = DefaultWorldID
+	}
+	s := strings.TrimSpace(slotID)
+	return w + meshSlotKindInfix + s + worldKindSep + baseKind
+}
+
+// MeshSlotRegionKind returns the slot-pinned RegionActor Kind hosted by a specific World mesh slot.
+func MeshSlotRegionKind(worldID, slotID string) string {
+	return MeshSlotKind(worldID, slotID, MeshRegionBaseKind)
+}
+
+// MeshSlotCombatKind returns the slot-pinned CombatActor Kind hosted by a specific World mesh slot.
+func MeshSlotCombatKind(worldID, slotID string) string {
+	return MeshSlotKind(worldID, slotID, MeshCombatBaseKind)
 }
 
 // FormalCharActorName returns the canonical actor name ("c:<charID>") for character-owned actors.

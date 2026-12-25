@@ -2280,6 +2280,2295 @@ func (x *InstanceSwitchReply) GetSceneId() string {
 	return ""
 }
 
+type MeshCellProto struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CellId        string                 `protobuf:"bytes,1,opt,name=cell_id,json=cellId,proto3" json:"cell_id,omitempty"`
+	WorldId       string                 `protobuf:"bytes,2,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	SceneId       string                 `protobuf:"bytes,3,opt,name=scene_id,json=sceneId,proto3" json:"scene_id,omitempty"`
+	MinX          int32                  `protobuf:"zigzag32,4,opt,name=min_x,json=minX,proto3" json:"min_x,omitempty"`
+	MinY          int32                  `protobuf:"zigzag32,5,opt,name=min_y,json=minY,proto3" json:"min_y,omitempty"`
+	MaxX          int32                  `protobuf:"zigzag32,6,opt,name=max_x,json=maxX,proto3" json:"max_x,omitempty"`
+	MaxY          int32                  `protobuf:"zigzag32,7,opt,name=max_y,json=maxY,proto3" json:"max_y,omitempty"`
+	SlotId        string                 `protobuf:"bytes,8,opt,name=slot_id,json=slotId,proto3" json:"slot_id,omitempty"`
+	CellEpoch     uint64                 `protobuf:"varint,9,opt,name=cell_epoch,json=cellEpoch,proto3" json:"cell_epoch,omitempty"`
+	State         string                 `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"` // "active" | "draining" | "handing_over" | "splitting" | "merging"
+	ParentId      string                 `protobuf:"bytes,11,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	SplitAxis     string                 `protobuf:"bytes,12,opt,name=split_axis,json=splitAxis,proto3" json:"split_axis,omitempty"` // "" | "x" | "y"
+	SplitCoord    int32                  `protobuf:"zigzag32,13,opt,name=split_coord,json=splitCoord,proto3" json:"split_coord,omitempty"`
+	EntityCount   uint32                 `protobuf:"varint,14,opt,name=entity_count,json=entityCount,proto3" json:"entity_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshCellProto) Reset() {
+	*x = MeshCellProto{}
+	mi := &file_inner_world_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshCellProto) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshCellProto) ProtoMessage() {}
+
+func (x *MeshCellProto) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshCellProto.ProtoReflect.Descriptor instead.
+func (*MeshCellProto) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *MeshCellProto) GetCellId() string {
+	if x != nil {
+		return x.CellId
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetSceneId() string {
+	if x != nil {
+		return x.SceneId
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetMinX() int32 {
+	if x != nil {
+		return x.MinX
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetMinY() int32 {
+	if x != nil {
+		return x.MinY
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetMaxX() int32 {
+	if x != nil {
+		return x.MaxX
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetMaxY() int32 {
+	if x != nil {
+		return x.MaxY
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetSlotId() string {
+	if x != nil {
+		return x.SlotId
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetCellEpoch() uint64 {
+	if x != nil {
+		return x.CellEpoch
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetParentId() string {
+	if x != nil {
+		return x.ParentId
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetSplitAxis() string {
+	if x != nil {
+		return x.SplitAxis
+	}
+	return ""
+}
+
+func (x *MeshCellProto) GetSplitCoord() int32 {
+	if x != nil {
+		return x.SplitCoord
+	}
+	return 0
+}
+
+func (x *MeshCellProto) GetEntityCount() uint32 {
+	if x != nil {
+		return x.EntityCount
+	}
+	return 0
+}
+
+type MeshTopologySnapshot struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	TopologyEpoch uint64                 `protobuf:"varint,2,opt,name=topology_epoch,json=topologyEpoch,proto3" json:"topology_epoch,omitempty"`
+	CombatSlotId  string                 `protobuf:"bytes,3,opt,name=combat_slot_id,json=combatSlotId,proto3" json:"combat_slot_id,omitempty"`
+	CombatEpoch   uint64                 `protobuf:"varint,4,opt,name=combat_epoch,json=combatEpoch,proto3" json:"combat_epoch,omitempty"`
+	Cells         []*MeshCellProto       `protobuf:"bytes,5,rep,name=cells,proto3" json:"cells,omitempty"`
+	ActiveSlots   []string               `protobuf:"bytes,6,rep,name=active_slots,json=activeSlots,proto3" json:"active_slots,omitempty"`
+	DrainingSlots []string               `protobuf:"bytes,7,rep,name=draining_slots,json=drainingSlots,proto3" json:"draining_slots,omitempty"`
+	UpdatedAtUnix int64                  `protobuf:"varint,8,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshTopologySnapshot) Reset() {
+	*x = MeshTopologySnapshot{}
+	mi := &file_inner_world_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshTopologySnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshTopologySnapshot) ProtoMessage() {}
+
+func (x *MeshTopologySnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshTopologySnapshot.ProtoReflect.Descriptor instead.
+func (*MeshTopologySnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *MeshTopologySnapshot) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshTopologySnapshot) GetTopologyEpoch() uint64 {
+	if x != nil {
+		return x.TopologyEpoch
+	}
+	return 0
+}
+
+func (x *MeshTopologySnapshot) GetCombatSlotId() string {
+	if x != nil {
+		return x.CombatSlotId
+	}
+	return ""
+}
+
+func (x *MeshTopologySnapshot) GetCombatEpoch() uint64 {
+	if x != nil {
+		return x.CombatEpoch
+	}
+	return 0
+}
+
+func (x *MeshTopologySnapshot) GetCells() []*MeshCellProto {
+	if x != nil {
+		return x.Cells
+	}
+	return nil
+}
+
+func (x *MeshTopologySnapshot) GetActiveSlots() []string {
+	if x != nil {
+		return x.ActiveSlots
+	}
+	return nil
+}
+
+func (x *MeshTopologySnapshot) GetDrainingSlots() []string {
+	if x != nil {
+		return x.DrainingSlots
+	}
+	return nil
+}
+
+func (x *MeshTopologySnapshot) GetUpdatedAtUnix() int64 {
+	if x != nil {
+		return x.UpdatedAtUnix
+	}
+	return 0
+}
+
+// Region live handover messages (Freeze/Export -> Import -> Cutover -> Commit/Abort).
+type RegionSnapshot struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorldId        string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	SceneId        string                 `protobuf:"bytes,2,opt,name=scene_id,json=sceneId,proto3" json:"scene_id,omitempty"`
+	CellId         string                 `protobuf:"bytes,3,opt,name=cell_id,json=cellId,proto3" json:"cell_id,omitempty"`
+	MinX           int32                  `protobuf:"zigzag32,4,opt,name=min_x,json=minX,proto3" json:"min_x,omitempty"`
+	MinY           int32                  `protobuf:"zigzag32,5,opt,name=min_y,json=minY,proto3" json:"min_y,omitempty"`
+	MaxX           int32                  `protobuf:"zigzag32,6,opt,name=max_x,json=maxX,proto3" json:"max_x,omitempty"`
+	MaxY           int32                  `protobuf:"zigzag32,7,opt,name=max_y,json=maxY,proto3" json:"max_y,omitempty"`
+	CellEpoch      uint64                 `protobuf:"varint,8,opt,name=cell_epoch,json=cellEpoch,proto3" json:"cell_epoch,omitempty"`
+	FeedStarted    int64                  `protobuf:"varint,9,opt,name=feed_started,json=feedStarted,proto3" json:"feed_started,omitempty"`
+	JournalVersion uint64                 `protobuf:"varint,10,opt,name=journal_version,json=journalVersion,proto3" json:"journal_version,omitempty"`
+	Bodies         []*SpatialBody         `protobuf:"bytes,11,rep,name=bodies,proto3" json:"bodies,omitempty"`
+	Closed         []*SpatialZone         `protobuf:"bytes,12,rep,name=closed,proto3" json:"closed,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RegionSnapshot) Reset() {
+	*x = RegionSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionSnapshot) ProtoMessage() {}
+
+func (x *RegionSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionSnapshot.ProtoReflect.Descriptor instead.
+func (*RegionSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RegionSnapshot) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *RegionSnapshot) GetSceneId() string {
+	if x != nil {
+		return x.SceneId
+	}
+	return ""
+}
+
+func (x *RegionSnapshot) GetCellId() string {
+	if x != nil {
+		return x.CellId
+	}
+	return ""
+}
+
+func (x *RegionSnapshot) GetMinX() int32 {
+	if x != nil {
+		return x.MinX
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetMinY() int32 {
+	if x != nil {
+		return x.MinY
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetMaxX() int32 {
+	if x != nil {
+		return x.MaxX
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetMaxY() int32 {
+	if x != nil {
+		return x.MaxY
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetCellEpoch() uint64 {
+	if x != nil {
+		return x.CellEpoch
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetFeedStarted() int64 {
+	if x != nil {
+		return x.FeedStarted
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetJournalVersion() uint64 {
+	if x != nil {
+		return x.JournalVersion
+	}
+	return 0
+}
+
+func (x *RegionSnapshot) GetBodies() []*SpatialBody {
+	if x != nil {
+		return x.Bodies
+	}
+	return nil
+}
+
+func (x *RegionSnapshot) GetClosed() []*SpatialZone {
+	if x != nil {
+		return x.Closed
+	}
+	return nil
+}
+
+type RegionHandoverExportReq struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId   string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	TargetSlotId string                 `protobuf:"bytes,2,opt,name=target_slot_id,json=targetSlotId,proto3" json:"target_slot_id,omitempty"`
+	NextEpoch    uint64                 `protobuf:"varint,3,opt,name=next_epoch,json=nextEpoch,proto3" json:"next_epoch,omitempty"`
+	// Optional split bounds: when empty, exports entire region; when set, filters bodies/zones into sub-bounds.
+	SplitTargets  []*MeshCellProto `protobuf:"bytes,4,rep,name=split_targets,json=splitTargets,proto3" json:"split_targets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverExportReq) Reset() {
+	*x = RegionHandoverExportReq{}
+	mi := &file_inner_world_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverExportReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverExportReq) ProtoMessage() {}
+
+func (x *RegionHandoverExportReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverExportReq.ProtoReflect.Descriptor instead.
+func (*RegionHandoverExportReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RegionHandoverExportReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *RegionHandoverExportReq) GetTargetSlotId() string {
+	if x != nil {
+		return x.TargetSlotId
+	}
+	return ""
+}
+
+func (x *RegionHandoverExportReq) GetNextEpoch() uint64 {
+	if x != nil {
+		return x.NextEpoch
+	}
+	return 0
+}
+
+func (x *RegionHandoverExportReq) GetSplitTargets() []*MeshCellProto {
+	if x != nil {
+		return x.SplitTargets
+	}
+	return nil
+}
+
+type RegionHandoverExportReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Snapshots     []*RegionSnapshot      `protobuf:"bytes,3,rep,name=snapshots,proto3" json:"snapshots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverExportReply) Reset() {
+	*x = RegionHandoverExportReply{}
+	mi := &file_inner_world_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverExportReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverExportReply) ProtoMessage() {}
+
+func (x *RegionHandoverExportReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverExportReply.ProtoReflect.Descriptor instead.
+func (*RegionHandoverExportReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *RegionHandoverExportReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *RegionHandoverExportReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *RegionHandoverExportReply) GetSnapshots() []*RegionSnapshot {
+	if x != nil {
+		return x.Snapshots
+	}
+	return nil
+}
+
+type RegionHandoverImportReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	Snapshot      *RegionSnapshot        `protobuf:"bytes,2,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	MergeAppend   bool                   `protobuf:"varint,3,opt,name=merge_append,json=mergeAppend,proto3" json:"merge_append,omitempty"` // When true, merges incoming snapshot into existing bodies/zones for cell merge
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverImportReq) Reset() {
+	*x = RegionHandoverImportReq{}
+	mi := &file_inner_world_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverImportReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverImportReq) ProtoMessage() {}
+
+func (x *RegionHandoverImportReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverImportReq.ProtoReflect.Descriptor instead.
+func (*RegionHandoverImportReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *RegionHandoverImportReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *RegionHandoverImportReq) GetSnapshot() *RegionSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+func (x *RegionHandoverImportReq) GetMergeAppend() bool {
+	if x != nil {
+		return x.MergeAppend
+	}
+	return false
+}
+
+type RegionHandoverImportReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverImportReply) Reset() {
+	*x = RegionHandoverImportReply{}
+	mi := &file_inner_world_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverImportReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverImportReply) ProtoMessage() {}
+
+func (x *RegionHandoverImportReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverImportReply.ProtoReflect.Descriptor instead.
+func (*RegionHandoverImportReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *RegionHandoverImportReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *RegionHandoverImportReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+type RegionHandoverCommitReq struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId       string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	NewTopologyEpoch uint64                 `protobuf:"varint,2,opt,name=new_topology_epoch,json=newTopologyEpoch,proto3" json:"new_topology_epoch,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RegionHandoverCommitReq) Reset() {
+	*x = RegionHandoverCommitReq{}
+	mi := &file_inner_world_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverCommitReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverCommitReq) ProtoMessage() {}
+
+func (x *RegionHandoverCommitReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverCommitReq.ProtoReflect.Descriptor instead.
+func (*RegionHandoverCommitReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *RegionHandoverCommitReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *RegionHandoverCommitReq) GetNewTopologyEpoch() uint64 {
+	if x != nil {
+		return x.NewTopologyEpoch
+	}
+	return 0
+}
+
+type RegionHandoverAbortReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverAbortReq) Reset() {
+	*x = RegionHandoverAbortReq{}
+	mi := &file_inner_world_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverAbortReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverAbortReq) ProtoMessage() {}
+
+func (x *RegionHandoverAbortReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverAbortReq.ProtoReflect.Descriptor instead.
+func (*RegionHandoverAbortReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *RegionHandoverAbortReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+type RegionHandoverAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionHandoverAck) Reset() {
+	*x = RegionHandoverAck{}
+	mi := &file_inner_world_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionHandoverAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionHandoverAck) ProtoMessage() {}
+
+func (x *RegionHandoverAck) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionHandoverAck.ProtoReflect.Descriptor instead.
+func (*RegionHandoverAck) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *RegionHandoverAck) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *RegionHandoverAck) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+// CombatActor live handover messages (lossless transfer of combat units, cooldowns, buffs, NPC timers, instances).
+type CombatBuffSnapshot struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SkillId           uint32                 `protobuf:"varint,1,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	AttackBonus       int32                  `protobuf:"varint,2,opt,name=attack_bonus,json=attackBonus,proto3" json:"attack_bonus,omitempty"`
+	ExpiresAtUnixNano int64                  `protobuf:"varint,3,opt,name=expires_at_unix_nano,json=expiresAtUnixNano,proto3" json:"expires_at_unix_nano,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CombatBuffSnapshot) Reset() {
+	*x = CombatBuffSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatBuffSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatBuffSnapshot) ProtoMessage() {}
+
+func (x *CombatBuffSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatBuffSnapshot.ProtoReflect.Descriptor instead.
+func (*CombatBuffSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *CombatBuffSnapshot) GetSkillId() uint32 {
+	if x != nil {
+		return x.SkillId
+	}
+	return 0
+}
+
+func (x *CombatBuffSnapshot) GetAttackBonus() int32 {
+	if x != nil {
+		return x.AttackBonus
+	}
+	return 0
+}
+
+func (x *CombatBuffSnapshot) GetExpiresAtUnixNano() int64 {
+	if x != nil {
+		return x.ExpiresAtUnixNano
+	}
+	return 0
+}
+
+type CombatCooldownSnapshot struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SkillId         uint32                 `protobuf:"varint,1,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	ReadyAtUnixNano int64                  `protobuf:"varint,2,opt,name=ready_at_unix_nano,json=readyAtUnixNano,proto3" json:"ready_at_unix_nano,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CombatCooldownSnapshot) Reset() {
+	*x = CombatCooldownSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatCooldownSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatCooldownSnapshot) ProtoMessage() {}
+
+func (x *CombatCooldownSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatCooldownSnapshot.ProtoReflect.Descriptor instead.
+func (*CombatCooldownSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *CombatCooldownSnapshot) GetSkillId() uint32 {
+	if x != nil {
+		return x.SkillId
+	}
+	return 0
+}
+
+func (x *CombatCooldownSnapshot) GetReadyAtUnixNano() int64 {
+	if x != nil {
+		return x.ReadyAtUnixNano
+	}
+	return 0
+}
+
+type CombatUnitSnapshot struct {
+	state                protoimpl.MessageState    `protogen:"open.v1"`
+	Uid                  uint64                    `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Npc                  bool                      `protobuf:"varint,2,opt,name=npc,proto3" json:"npc,omitempty"`
+	X                    int32                     `protobuf:"zigzag32,3,opt,name=x,proto3" json:"x,omitempty"`
+	Y                    int32                     `protobuf:"zigzag32,4,opt,name=y,proto3" json:"y,omitempty"`
+	MaxHp                int32                     `protobuf:"varint,5,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	CurrentHp            int32                     `protobuf:"varint,6,opt,name=current_hp,json=currentHp,proto3" json:"current_hp,omitempty"`
+	Attack               int32                     `protobuf:"varint,7,opt,name=attack,proto3" json:"attack,omitempty"`
+	Defense              int32                     `protobuf:"varint,8,opt,name=defense,proto3" json:"defense,omitempty"`
+	Faction              uint32                    `protobuf:"varint,9,opt,name=faction,proto3" json:"faction,omitempty"`
+	InSafeZone           bool                      `protobuf:"varint,10,opt,name=in_safe_zone,json=inSafeZone,proto3" json:"in_safe_zone,omitempty"`
+	LearnedSkills        []uint32                  `protobuf:"varint,11,rep,packed,name=learned_skills,json=learnedSkills,proto3" json:"learned_skills,omitempty"`
+	HasTarget            bool                      `protobuf:"varint,12,opt,name=has_target,json=hasTarget,proto3" json:"has_target,omitempty"`
+	TargetUid            uint64                    `protobuf:"varint,13,opt,name=target_uid,json=targetUid,proto3" json:"target_uid,omitempty"`
+	TargetNpc            bool                      `protobuf:"varint,14,opt,name=target_npc,json=targetNpc,proto3" json:"target_npc,omitempty"`
+	Cooldowns            []*CombatCooldownSnapshot `protobuf:"bytes,15,rep,name=cooldowns,proto3" json:"cooldowns,omitempty"`
+	Buffs                []*CombatBuffSnapshot     `protobuf:"bytes,16,rep,name=buffs,proto3" json:"buffs,omitempty"`
+	SeenCasts            []string                  `protobuf:"bytes,17,rep,name=seen_casts,json=seenCasts,proto3" json:"seen_casts,omitempty"`
+	Dead                 bool                      `protobuf:"varint,18,opt,name=dead,proto3" json:"dead,omitempty"`
+	NpcRespawnAtUnixNano int64                     `protobuf:"varint,19,opt,name=npc_respawn_at_unix_nano,json=npcRespawnAtUnixNano,proto3" json:"npc_respawn_at_unix_nano,omitempty"` // Remaining NPC respawn deadline when dead
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *CombatUnitSnapshot) Reset() {
+	*x = CombatUnitSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatUnitSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatUnitSnapshot) ProtoMessage() {}
+
+func (x *CombatUnitSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatUnitSnapshot.ProtoReflect.Descriptor instead.
+func (*CombatUnitSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *CombatUnitSnapshot) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetNpc() bool {
+	if x != nil {
+		return x.Npc
+	}
+	return false
+}
+
+func (x *CombatUnitSnapshot) GetX() int32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetY() int32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetCurrentHp() int32 {
+	if x != nil {
+		return x.CurrentHp
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetAttack() int32 {
+	if x != nil {
+		return x.Attack
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetDefense() int32 {
+	if x != nil {
+		return x.Defense
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetFaction() uint32 {
+	if x != nil {
+		return x.Faction
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetInSafeZone() bool {
+	if x != nil {
+		return x.InSafeZone
+	}
+	return false
+}
+
+func (x *CombatUnitSnapshot) GetLearnedSkills() []uint32 {
+	if x != nil {
+		return x.LearnedSkills
+	}
+	return nil
+}
+
+func (x *CombatUnitSnapshot) GetHasTarget() bool {
+	if x != nil {
+		return x.HasTarget
+	}
+	return false
+}
+
+func (x *CombatUnitSnapshot) GetTargetUid() uint64 {
+	if x != nil {
+		return x.TargetUid
+	}
+	return 0
+}
+
+func (x *CombatUnitSnapshot) GetTargetNpc() bool {
+	if x != nil {
+		return x.TargetNpc
+	}
+	return false
+}
+
+func (x *CombatUnitSnapshot) GetCooldowns() []*CombatCooldownSnapshot {
+	if x != nil {
+		return x.Cooldowns
+	}
+	return nil
+}
+
+func (x *CombatUnitSnapshot) GetBuffs() []*CombatBuffSnapshot {
+	if x != nil {
+		return x.Buffs
+	}
+	return nil
+}
+
+func (x *CombatUnitSnapshot) GetSeenCasts() []string {
+	if x != nil {
+		return x.SeenCasts
+	}
+	return nil
+}
+
+func (x *CombatUnitSnapshot) GetDead() bool {
+	if x != nil {
+		return x.Dead
+	}
+	return false
+}
+
+func (x *CombatUnitSnapshot) GetNpcRespawnAtUnixNano() int64 {
+	if x != nil {
+		return x.NpcRespawnAtUnixNano
+	}
+	return 0
+}
+
+type CombatInstanceSnapshot struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	MapId         string                 `protobuf:"bytes,2,opt,name=map_id,json=mapId,proto3" json:"map_id,omitempty"`
+	SceneId       string                 `protobuf:"bytes,3,opt,name=scene_id,json=sceneId,proto3" json:"scene_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatInstanceSnapshot) Reset() {
+	*x = CombatInstanceSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatInstanceSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatInstanceSnapshot) ProtoMessage() {}
+
+func (x *CombatInstanceSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatInstanceSnapshot.ProtoReflect.Descriptor instead.
+func (*CombatInstanceSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *CombatInstanceSnapshot) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *CombatInstanceSnapshot) GetMapId() string {
+	if x != nil {
+		return x.MapId
+	}
+	return ""
+}
+
+func (x *CombatInstanceSnapshot) GetSceneId() string {
+	if x != nil {
+		return x.SceneId
+	}
+	return ""
+}
+
+type CombatSnapshot struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	WorldId       string                    `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	CombatEpoch   uint64                    `protobuf:"varint,2,opt,name=combat_epoch,json=combatEpoch,proto3" json:"combat_epoch,omitempty"`
+	Units         []*CombatUnitSnapshot     `protobuf:"bytes,3,rep,name=units,proto3" json:"units,omitempty"`
+	Instances     []*CombatInstanceSnapshot `protobuf:"bytes,4,rep,name=instances,proto3" json:"instances,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatSnapshot) Reset() {
+	*x = CombatSnapshot{}
+	mi := &file_inner_world_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatSnapshot) ProtoMessage() {}
+
+func (x *CombatSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatSnapshot.ProtoReflect.Descriptor instead.
+func (*CombatSnapshot) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *CombatSnapshot) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *CombatSnapshot) GetCombatEpoch() uint64 {
+	if x != nil {
+		return x.CombatEpoch
+	}
+	return 0
+}
+
+func (x *CombatSnapshot) GetUnits() []*CombatUnitSnapshot {
+	if x != nil {
+		return x.Units
+	}
+	return nil
+}
+
+func (x *CombatSnapshot) GetInstances() []*CombatInstanceSnapshot {
+	if x != nil {
+		return x.Instances
+	}
+	return nil
+}
+
+type CombatHandoverExportReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	TargetSlotId  string                 `protobuf:"bytes,2,opt,name=target_slot_id,json=targetSlotId,proto3" json:"target_slot_id,omitempty"`
+	NextEpoch     uint64                 `protobuf:"varint,3,opt,name=next_epoch,json=nextEpoch,proto3" json:"next_epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatHandoverExportReq) Reset() {
+	*x = CombatHandoverExportReq{}
+	mi := &file_inner_world_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatHandoverExportReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatHandoverExportReq) ProtoMessage() {}
+
+func (x *CombatHandoverExportReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatHandoverExportReq.ProtoReflect.Descriptor instead.
+func (*CombatHandoverExportReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *CombatHandoverExportReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *CombatHandoverExportReq) GetTargetSlotId() string {
+	if x != nil {
+		return x.TargetSlotId
+	}
+	return ""
+}
+
+func (x *CombatHandoverExportReq) GetNextEpoch() uint64 {
+	if x != nil {
+		return x.NextEpoch
+	}
+	return 0
+}
+
+type CombatHandoverExportReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Snapshot      *CombatSnapshot        `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatHandoverExportReply) Reset() {
+	*x = CombatHandoverExportReply{}
+	mi := &file_inner_world_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatHandoverExportReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatHandoverExportReply) ProtoMessage() {}
+
+func (x *CombatHandoverExportReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatHandoverExportReply.ProtoReflect.Descriptor instead.
+func (*CombatHandoverExportReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *CombatHandoverExportReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatHandoverExportReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *CombatHandoverExportReply) GetSnapshot() *CombatSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+type CombatHandoverImportReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	Snapshot      *CombatSnapshot        `protobuf:"bytes,2,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatHandoverImportReq) Reset() {
+	*x = CombatHandoverImportReq{}
+	mi := &file_inner_world_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatHandoverImportReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatHandoverImportReq) ProtoMessage() {}
+
+func (x *CombatHandoverImportReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatHandoverImportReq.ProtoReflect.Descriptor instead.
+func (*CombatHandoverImportReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *CombatHandoverImportReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *CombatHandoverImportReq) GetSnapshot() *CombatSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+type CombatHandoverCommitReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	NewEpoch      uint64                 `protobuf:"varint,2,opt,name=new_epoch,json=newEpoch,proto3" json:"new_epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatHandoverCommitReq) Reset() {
+	*x = CombatHandoverCommitReq{}
+	mi := &file_inner_world_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatHandoverCommitReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatHandoverCommitReq) ProtoMessage() {}
+
+func (x *CombatHandoverCommitReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatHandoverCommitReq.ProtoReflect.Descriptor instead.
+func (*CombatHandoverCommitReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *CombatHandoverCommitReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+func (x *CombatHandoverCommitReq) GetNewEpoch() uint64 {
+	if x != nil {
+		return x.NewEpoch
+	}
+	return 0
+}
+
+type CombatHandoverAbortReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverId    string                 `protobuf:"bytes,1,opt,name=handover_id,json=handoverId,proto3" json:"handover_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatHandoverAbortReq) Reset() {
+	*x = CombatHandoverAbortReq{}
+	mi := &file_inner_world_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatHandoverAbortReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatHandoverAbortReq) ProtoMessage() {}
+
+func (x *CombatHandoverAbortReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatHandoverAbortReq.ProtoReflect.Descriptor instead.
+func (*CombatHandoverAbortReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *CombatHandoverAbortReq) GetHandoverId() string {
+	if x != nil {
+		return x.HandoverId
+	}
+	return ""
+}
+
+// MeshController control-plane messages.
+type MeshRegisterSlotReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	SlotId        string                 `protobuf:"bytes,2,opt,name=slot_id,json=slotId,proto3" json:"slot_id,omitempty"`
+	NodeId        uint64                 `protobuf:"varint,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshRegisterSlotReq) Reset() {
+	*x = MeshRegisterSlotReq{}
+	mi := &file_inner_world_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshRegisterSlotReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshRegisterSlotReq) ProtoMessage() {}
+
+func (x *MeshRegisterSlotReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshRegisterSlotReq.ProtoReflect.Descriptor instead.
+func (*MeshRegisterSlotReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *MeshRegisterSlotReq) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshRegisterSlotReq) GetSlotId() string {
+	if x != nil {
+		return x.SlotId
+	}
+	return ""
+}
+
+func (x *MeshRegisterSlotReq) GetNodeId() uint64 {
+	if x != nil {
+		return x.NodeId
+	}
+	return 0
+}
+
+type MeshRegisterSlotReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Topology      *MeshTopologySnapshot  `protobuf:"bytes,3,opt,name=topology,proto3" json:"topology,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshRegisterSlotReply) Reset() {
+	*x = MeshRegisterSlotReply{}
+	mi := &file_inner_world_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshRegisterSlotReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshRegisterSlotReply) ProtoMessage() {}
+
+func (x *MeshRegisterSlotReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshRegisterSlotReply.ProtoReflect.Descriptor instead.
+func (*MeshRegisterSlotReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *MeshRegisterSlotReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *MeshRegisterSlotReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *MeshRegisterSlotReply) GetTopology() *MeshTopologySnapshot {
+	if x != nil {
+		return x.Topology
+	}
+	return nil
+}
+
+type MeshDrainSlotReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	FromSlotId    string                 `protobuf:"bytes,2,opt,name=from_slot_id,json=fromSlotId,proto3" json:"from_slot_id,omitempty"`
+	ToSlotId      string                 `protobuf:"bytes,3,opt,name=to_slot_id,json=toSlotId,proto3" json:"to_slot_id,omitempty"` // Optional: when empty, controller selects healthy non-draining target slot(s)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshDrainSlotReq) Reset() {
+	*x = MeshDrainSlotReq{}
+	mi := &file_inner_world_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshDrainSlotReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshDrainSlotReq) ProtoMessage() {}
+
+func (x *MeshDrainSlotReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshDrainSlotReq.ProtoReflect.Descriptor instead.
+func (*MeshDrainSlotReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *MeshDrainSlotReq) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshDrainSlotReq) GetFromSlotId() string {
+	if x != nil {
+		return x.FromSlotId
+	}
+	return ""
+}
+
+func (x *MeshDrainSlotReq) GetToSlotId() string {
+	if x != nil {
+		return x.ToSlotId
+	}
+	return ""
+}
+
+type MeshDrainSlotReply struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Ok             bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg            string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	MigratedCells  uint32                 `protobuf:"varint,3,opt,name=migrated_cells,json=migratedCells,proto3" json:"migrated_cells,omitempty"`
+	CombatMigrated bool                   `protobuf:"varint,4,opt,name=combat_migrated,json=combatMigrated,proto3" json:"combat_migrated,omitempty"`
+	Topology       *MeshTopologySnapshot  `protobuf:"bytes,5,opt,name=topology,proto3" json:"topology,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MeshDrainSlotReply) Reset() {
+	*x = MeshDrainSlotReply{}
+	mi := &file_inner_world_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshDrainSlotReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshDrainSlotReply) ProtoMessage() {}
+
+func (x *MeshDrainSlotReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshDrainSlotReply.ProtoReflect.Descriptor instead.
+func (*MeshDrainSlotReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *MeshDrainSlotReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *MeshDrainSlotReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *MeshDrainSlotReply) GetMigratedCells() uint32 {
+	if x != nil {
+		return x.MigratedCells
+	}
+	return 0
+}
+
+func (x *MeshDrainSlotReply) GetCombatMigrated() bool {
+	if x != nil {
+		return x.CombatMigrated
+	}
+	return false
+}
+
+func (x *MeshDrainSlotReply) GetTopology() *MeshTopologySnapshot {
+	if x != nil {
+		return x.Topology
+	}
+	return nil
+}
+
+type MeshSplitCellReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	CellId        string                 `protobuf:"bytes,2,opt,name=cell_id,json=cellId,proto3" json:"cell_id,omitempty"`
+	TargetSlotId  string                 `protobuf:"bytes,3,opt,name=target_slot_id,json=targetSlotId,proto3" json:"target_slot_id,omitempty"`
+	Axis          string                 `protobuf:"bytes,4,opt,name=axis,proto3" json:"axis,omitempty"`                                  // Optional: "x" or "y"; empty lets controller pick longest axis
+	SplitCoord    int32                  `protobuf:"zigzag32,5,opt,name=split_coord,json=splitCoord,proto3" json:"split_coord,omitempty"` // Optional: cell-aligned split coordinate; 0 lets controller pick midpoint
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshSplitCellReq) Reset() {
+	*x = MeshSplitCellReq{}
+	mi := &file_inner_world_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshSplitCellReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshSplitCellReq) ProtoMessage() {}
+
+func (x *MeshSplitCellReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshSplitCellReq.ProtoReflect.Descriptor instead.
+func (*MeshSplitCellReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *MeshSplitCellReq) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshSplitCellReq) GetCellId() string {
+	if x != nil {
+		return x.CellId
+	}
+	return ""
+}
+
+func (x *MeshSplitCellReq) GetTargetSlotId() string {
+	if x != nil {
+		return x.TargetSlotId
+	}
+	return ""
+}
+
+func (x *MeshSplitCellReq) GetAxis() string {
+	if x != nil {
+		return x.Axis
+	}
+	return ""
+}
+
+func (x *MeshSplitCellReq) GetSplitCoord() int32 {
+	if x != nil {
+		return x.SplitCoord
+	}
+	return 0
+}
+
+type MeshSplitCellReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Topology      *MeshTopologySnapshot  `protobuf:"bytes,3,opt,name=topology,proto3" json:"topology,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshSplitCellReply) Reset() {
+	*x = MeshSplitCellReply{}
+	mi := &file_inner_world_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshSplitCellReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshSplitCellReply) ProtoMessage() {}
+
+func (x *MeshSplitCellReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshSplitCellReply.ProtoReflect.Descriptor instead.
+func (*MeshSplitCellReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *MeshSplitCellReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *MeshSplitCellReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *MeshSplitCellReply) GetTopology() *MeshTopologySnapshot {
+	if x != nil {
+		return x.Topology
+	}
+	return nil
+}
+
+type MeshMergeCellsReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	CellAId       string                 `protobuf:"bytes,2,opt,name=cell_a_id,json=cellAId,proto3" json:"cell_a_id,omitempty"`
+	CellBId       string                 `protobuf:"bytes,3,opt,name=cell_b_id,json=cellBId,proto3" json:"cell_b_id,omitempty"`
+	TargetSlotId  string                 `protobuf:"bytes,4,opt,name=target_slot_id,json=targetSlotId,proto3" json:"target_slot_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshMergeCellsReq) Reset() {
+	*x = MeshMergeCellsReq{}
+	mi := &file_inner_world_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshMergeCellsReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshMergeCellsReq) ProtoMessage() {}
+
+func (x *MeshMergeCellsReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshMergeCellsReq.ProtoReflect.Descriptor instead.
+func (*MeshMergeCellsReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *MeshMergeCellsReq) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *MeshMergeCellsReq) GetCellAId() string {
+	if x != nil {
+		return x.CellAId
+	}
+	return ""
+}
+
+func (x *MeshMergeCellsReq) GetCellBId() string {
+	if x != nil {
+		return x.CellBId
+	}
+	return ""
+}
+
+func (x *MeshMergeCellsReq) GetTargetSlotId() string {
+	if x != nil {
+		return x.TargetSlotId
+	}
+	return ""
+}
+
+type MeshMergeCellsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Topology      *MeshTopologySnapshot  `protobuf:"bytes,3,opt,name=topology,proto3" json:"topology,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshMergeCellsReply) Reset() {
+	*x = MeshMergeCellsReply{}
+	mi := &file_inner_world_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshMergeCellsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshMergeCellsReply) ProtoMessage() {}
+
+func (x *MeshMergeCellsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshMergeCellsReply.ProtoReflect.Descriptor instead.
+func (*MeshMergeCellsReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *MeshMergeCellsReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *MeshMergeCellsReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *MeshMergeCellsReply) GetTopology() *MeshTopologySnapshot {
+	if x != nil {
+		return x.Topology
+	}
+	return nil
+}
+
+type MeshTopologyQuery struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MeshTopologyQuery) Reset() {
+	*x = MeshTopologyQuery{}
+	mi := &file_inner_world_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeshTopologyQuery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeshTopologyQuery) ProtoMessage() {}
+
+func (x *MeshTopologyQuery) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeshTopologyQuery.ProtoReflect.Descriptor instead.
+func (*MeshTopologyQuery) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *MeshTopologyQuery) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+// Layerless city population & satellite overflow synchronization.
+type CityLoadReport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	CityId        string                 `protobuf:"bytes,2,opt,name=city_id,json=cityId,proto3" json:"city_id,omitempty"`
+	Population    uint32                 `protobuf:"varint,3,opt,name=population,proto3" json:"population,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CityLoadReport) Reset() {
+	*x = CityLoadReport{}
+	mi := &file_inner_world_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CityLoadReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CityLoadReport) ProtoMessage() {}
+
+func (x *CityLoadReport) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CityLoadReport.ProtoReflect.Descriptor instead.
+func (*CityLoadReport) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *CityLoadReport) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *CityLoadReport) GetCityId() string {
+	if x != nil {
+		return x.CityId
+	}
+	return ""
+}
+
+func (x *CityLoadReport) GetPopulation() uint32 {
+	if x != nil {
+		return x.Population
+	}
+	return 0
+}
+
+type CityOverflowEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CityId        string                 `protobuf:"bytes,1,opt,name=city_id,json=cityId,proto3" json:"city_id,omitempty"`
+	Population    uint32                 `protobuf:"varint,2,opt,name=population,proto3" json:"population,omitempty"`
+	Capacity      uint32                 `protobuf:"varint,3,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	LoadLevel     string                 `protobuf:"bytes,4,opt,name=load_level,json=loadLevel,proto3" json:"load_level,omitempty"`
+	OverflowState string                 `protobuf:"bytes,5,opt,name=overflow_state,json=overflowState,proto3" json:"overflow_state,omitempty"` // "idle" | "active" | "closing"
+	CloseAtUnix   int64                  `protobuf:"varint,6,opt,name=close_at_unix,json=closeAtUnix,proto3" json:"close_at_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CityOverflowEntry) Reset() {
+	*x = CityOverflowEntry{}
+	mi := &file_inner_world_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CityOverflowEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CityOverflowEntry) ProtoMessage() {}
+
+func (x *CityOverflowEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CityOverflowEntry.ProtoReflect.Descriptor instead.
+func (*CityOverflowEntry) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *CityOverflowEntry) GetCityId() string {
+	if x != nil {
+		return x.CityId
+	}
+	return ""
+}
+
+func (x *CityOverflowEntry) GetPopulation() uint32 {
+	if x != nil {
+		return x.Population
+	}
+	return 0
+}
+
+func (x *CityOverflowEntry) GetCapacity() uint32 {
+	if x != nil {
+		return x.Capacity
+	}
+	return 0
+}
+
+func (x *CityOverflowEntry) GetLoadLevel() string {
+	if x != nil {
+		return x.LoadLevel
+	}
+	return ""
+}
+
+func (x *CityOverflowEntry) GetOverflowState() string {
+	if x != nil {
+		return x.OverflowState
+	}
+	return ""
+}
+
+func (x *CityOverflowEntry) GetCloseAtUnix() int64 {
+	if x != nil {
+		return x.CloseAtUnix
+	}
+	return 0
+}
+
+type CityOverflowUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	Version       uint64                 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Entries       []*CityOverflowEntry   `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
+	UpdatedAtUnix int64                  `protobuf:"varint,4,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CityOverflowUpdate) Reset() {
+	*x = CityOverflowUpdate{}
+	mi := &file_inner_world_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CityOverflowUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CityOverflowUpdate) ProtoMessage() {}
+
+func (x *CityOverflowUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CityOverflowUpdate.ProtoReflect.Descriptor instead.
+func (*CityOverflowUpdate) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *CityOverflowUpdate) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *CityOverflowUpdate) GetVersion() uint64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *CityOverflowUpdate) GetEntries() []*CityOverflowEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *CityOverflowUpdate) GetUpdatedAtUnix() int64 {
+	if x != nil {
+		return x.UpdatedAtUnix
+	}
+	return 0
+}
+
+type CityStatusQuery struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CityStatusQuery) Reset() {
+	*x = CityStatusQuery{}
+	mi := &file_inner_world_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CityStatusQuery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CityStatusQuery) ProtoMessage() {}
+
+func (x *CityStatusQuery) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CityStatusQuery.ProtoReflect.Descriptor instead.
+func (*CityStatusQuery) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *CityStatusQuery) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
 var File_inner_world_proto protoreflect.FileDescriptor
 
 const file_inner_world_proto_rawDesc = "" +
@@ -2468,7 +4757,208 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x19\n" +
 	"\bworld_id\x18\x03 \x01(\tR\aworldId\x12\x15\n" +
 	"\x06map_id\x18\x04 \x01(\tR\x05mapId\x12\x19\n" +
-	"\bscene_id\x18\x05 \x01(\tR\asceneIdB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\bscene_id\x18\x05 \x01(\tR\asceneId\"\x80\x03\n" +
+	"\rMeshCellProto\x12\x17\n" +
+	"\acell_id\x18\x01 \x01(\tR\x06cellId\x12\x19\n" +
+	"\bworld_id\x18\x02 \x01(\tR\aworldId\x12\x19\n" +
+	"\bscene_id\x18\x03 \x01(\tR\asceneId\x12\x13\n" +
+	"\x05min_x\x18\x04 \x01(\x11R\x04minX\x12\x13\n" +
+	"\x05min_y\x18\x05 \x01(\x11R\x04minY\x12\x13\n" +
+	"\x05max_x\x18\x06 \x01(\x11R\x04maxX\x12\x13\n" +
+	"\x05max_y\x18\a \x01(\x11R\x04maxY\x12\x17\n" +
+	"\aslot_id\x18\b \x01(\tR\x06slotId\x12\x1d\n" +
+	"\n" +
+	"cell_epoch\x18\t \x01(\x04R\tcellEpoch\x12\x14\n" +
+	"\x05state\x18\n" +
+	" \x01(\tR\x05state\x12\x1b\n" +
+	"\tparent_id\x18\v \x01(\tR\bparentId\x12\x1d\n" +
+	"\n" +
+	"split_axis\x18\f \x01(\tR\tsplitAxis\x12\x1f\n" +
+	"\vsplit_coord\x18\r \x01(\x11R\n" +
+	"splitCoord\x12!\n" +
+	"\fentity_count\x18\x0e \x01(\rR\ventityCount\"\xbf\x02\n" +
+	"\x14MeshTopologySnapshot\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12%\n" +
+	"\x0etopology_epoch\x18\x02 \x01(\x04R\rtopologyEpoch\x12$\n" +
+	"\x0ecombat_slot_id\x18\x03 \x01(\tR\fcombatSlotId\x12!\n" +
+	"\fcombat_epoch\x18\x04 \x01(\x04R\vcombatEpoch\x12*\n" +
+	"\x05cells\x18\x05 \x03(\v2\x14.inner.MeshCellProtoR\x05cells\x12!\n" +
+	"\factive_slots\x18\x06 \x03(\tR\vactiveSlots\x12%\n" +
+	"\x0edraining_slots\x18\a \x03(\tR\rdrainingSlots\x12&\n" +
+	"\x0fupdated_at_unix\x18\b \x01(\x03R\rupdatedAtUnix\"\xf6\x02\n" +
+	"\x0eRegionSnapshot\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x19\n" +
+	"\bscene_id\x18\x02 \x01(\tR\asceneId\x12\x17\n" +
+	"\acell_id\x18\x03 \x01(\tR\x06cellId\x12\x13\n" +
+	"\x05min_x\x18\x04 \x01(\x11R\x04minX\x12\x13\n" +
+	"\x05min_y\x18\x05 \x01(\x11R\x04minY\x12\x13\n" +
+	"\x05max_x\x18\x06 \x01(\x11R\x04maxX\x12\x13\n" +
+	"\x05max_y\x18\a \x01(\x11R\x04maxY\x12\x1d\n" +
+	"\n" +
+	"cell_epoch\x18\b \x01(\x04R\tcellEpoch\x12!\n" +
+	"\ffeed_started\x18\t \x01(\x03R\vfeedStarted\x12'\n" +
+	"\x0fjournal_version\x18\n" +
+	" \x01(\x04R\x0ejournalVersion\x12*\n" +
+	"\x06bodies\x18\v \x03(\v2\x12.inner.SpatialBodyR\x06bodies\x12*\n" +
+	"\x06closed\x18\f \x03(\v2\x12.inner.SpatialZoneR\x06closed\"\xba\x01\n" +
+	"\x17RegionHandoverExportReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x12$\n" +
+	"\x0etarget_slot_id\x18\x02 \x01(\tR\ftargetSlotId\x12\x1d\n" +
+	"\n" +
+	"next_epoch\x18\x03 \x01(\x04R\tnextEpoch\x129\n" +
+	"\rsplit_targets\x18\x04 \x03(\v2\x14.inner.MeshCellProtoR\fsplitTargets\"r\n" +
+	"\x19RegionHandoverExportReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x123\n" +
+	"\tsnapshots\x18\x03 \x03(\v2\x15.inner.RegionSnapshotR\tsnapshots\"\x90\x01\n" +
+	"\x17RegionHandoverImportReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x121\n" +
+	"\bsnapshot\x18\x02 \x01(\v2\x15.inner.RegionSnapshotR\bsnapshot\x12!\n" +
+	"\fmerge_append\x18\x03 \x01(\bR\vmergeAppend\"=\n" +
+	"\x19RegionHandoverImportReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\"h\n" +
+	"\x17RegionHandoverCommitReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x12,\n" +
+	"\x12new_topology_epoch\x18\x02 \x01(\x04R\x10newTopologyEpoch\"9\n" +
+	"\x16RegionHandoverAbortReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\"5\n" +
+	"\x11RegionHandoverAck\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\"\x83\x01\n" +
+	"\x12CombatBuffSnapshot\x12\x19\n" +
+	"\bskill_id\x18\x01 \x01(\rR\askillId\x12!\n" +
+	"\fattack_bonus\x18\x02 \x01(\x05R\vattackBonus\x12/\n" +
+	"\x14expires_at_unix_nano\x18\x03 \x01(\x03R\x11expiresAtUnixNano\"`\n" +
+	"\x16CombatCooldownSnapshot\x12\x19\n" +
+	"\bskill_id\x18\x01 \x01(\rR\askillId\x12+\n" +
+	"\x12ready_at_unix_nano\x18\x02 \x01(\x03R\x0freadyAtUnixNano\"\xd5\x04\n" +
+	"\x12CombatUnitSnapshot\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
+	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
+	"\x01x\x18\x03 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x04 \x01(\x11R\x01y\x12\x15\n" +
+	"\x06max_hp\x18\x05 \x01(\x05R\x05maxHp\x12\x1d\n" +
+	"\n" +
+	"current_hp\x18\x06 \x01(\x05R\tcurrentHp\x12\x16\n" +
+	"\x06attack\x18\a \x01(\x05R\x06attack\x12\x18\n" +
+	"\adefense\x18\b \x01(\x05R\adefense\x12\x18\n" +
+	"\afaction\x18\t \x01(\rR\afaction\x12 \n" +
+	"\fin_safe_zone\x18\n" +
+	" \x01(\bR\n" +
+	"inSafeZone\x12%\n" +
+	"\x0elearned_skills\x18\v \x03(\rR\rlearnedSkills\x12\x1d\n" +
+	"\n" +
+	"has_target\x18\f \x01(\bR\thasTarget\x12\x1d\n" +
+	"\n" +
+	"target_uid\x18\r \x01(\x04R\ttargetUid\x12\x1d\n" +
+	"\n" +
+	"target_npc\x18\x0e \x01(\bR\ttargetNpc\x12;\n" +
+	"\tcooldowns\x18\x0f \x03(\v2\x1d.inner.CombatCooldownSnapshotR\tcooldowns\x12/\n" +
+	"\x05buffs\x18\x10 \x03(\v2\x19.inner.CombatBuffSnapshotR\x05buffs\x12\x1d\n" +
+	"\n" +
+	"seen_casts\x18\x11 \x03(\tR\tseenCasts\x12\x12\n" +
+	"\x04dead\x18\x12 \x01(\bR\x04dead\x126\n" +
+	"\x18npc_respawn_at_unix_nano\x18\x13 \x01(\x03R\x14npcRespawnAtUnixNano\"e\n" +
+	"\x16CombatInstanceSnapshot\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x15\n" +
+	"\x06map_id\x18\x02 \x01(\tR\x05mapId\x12\x19\n" +
+	"\bscene_id\x18\x03 \x01(\tR\asceneId\"\xbc\x01\n" +
+	"\x0eCombatSnapshot\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12!\n" +
+	"\fcombat_epoch\x18\x02 \x01(\x04R\vcombatEpoch\x12/\n" +
+	"\x05units\x18\x03 \x03(\v2\x19.inner.CombatUnitSnapshotR\x05units\x12;\n" +
+	"\tinstances\x18\x04 \x03(\v2\x1d.inner.CombatInstanceSnapshotR\tinstances\"\x7f\n" +
+	"\x17CombatHandoverExportReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x12$\n" +
+	"\x0etarget_slot_id\x18\x02 \x01(\tR\ftargetSlotId\x12\x1d\n" +
+	"\n" +
+	"next_epoch\x18\x03 \x01(\x04R\tnextEpoch\"p\n" +
+	"\x19CombatHandoverExportReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x121\n" +
+	"\bsnapshot\x18\x03 \x01(\v2\x15.inner.CombatSnapshotR\bsnapshot\"m\n" +
+	"\x17CombatHandoverImportReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x121\n" +
+	"\bsnapshot\x18\x02 \x01(\v2\x15.inner.CombatSnapshotR\bsnapshot\"W\n" +
+	"\x17CombatHandoverCommitReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\x12\x1b\n" +
+	"\tnew_epoch\x18\x02 \x01(\x04R\bnewEpoch\"9\n" +
+	"\x16CombatHandoverAbortReq\x12\x1f\n" +
+	"\vhandover_id\x18\x01 \x01(\tR\n" +
+	"handoverId\"b\n" +
+	"\x13MeshRegisterSlotReq\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x17\n" +
+	"\aslot_id\x18\x02 \x01(\tR\x06slotId\x12\x17\n" +
+	"\anode_id\x18\x03 \x01(\x04R\x06nodeId\"r\n" +
+	"\x15MeshRegisterSlotReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x127\n" +
+	"\btopology\x18\x03 \x01(\v2\x1b.inner.MeshTopologySnapshotR\btopology\"m\n" +
+	"\x10MeshDrainSlotReq\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12 \n" +
+	"\ffrom_slot_id\x18\x02 \x01(\tR\n" +
+	"fromSlotId\x12\x1c\n" +
+	"\n" +
+	"to_slot_id\x18\x03 \x01(\tR\btoSlotId\"\xbf\x01\n" +
+	"\x12MeshDrainSlotReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12%\n" +
+	"\x0emigrated_cells\x18\x03 \x01(\rR\rmigratedCells\x12'\n" +
+	"\x0fcombat_migrated\x18\x04 \x01(\bR\x0ecombatMigrated\x127\n" +
+	"\btopology\x18\x05 \x01(\v2\x1b.inner.MeshTopologySnapshotR\btopology\"\xa1\x01\n" +
+	"\x10MeshSplitCellReq\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x17\n" +
+	"\acell_id\x18\x02 \x01(\tR\x06cellId\x12$\n" +
+	"\x0etarget_slot_id\x18\x03 \x01(\tR\ftargetSlotId\x12\x12\n" +
+	"\x04axis\x18\x04 \x01(\tR\x04axis\x12\x1f\n" +
+	"\vsplit_coord\x18\x05 \x01(\x11R\n" +
+	"splitCoord\"o\n" +
+	"\x12MeshSplitCellReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x127\n" +
+	"\btopology\x18\x03 \x01(\v2\x1b.inner.MeshTopologySnapshotR\btopology\"\x8c\x01\n" +
+	"\x11MeshMergeCellsReq\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x1a\n" +
+	"\tcell_a_id\x18\x02 \x01(\tR\acellAId\x12\x1a\n" +
+	"\tcell_b_id\x18\x03 \x01(\tR\acellBId\x12$\n" +
+	"\x0etarget_slot_id\x18\x04 \x01(\tR\ftargetSlotId\"p\n" +
+	"\x13MeshMergeCellsReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x127\n" +
+	"\btopology\x18\x03 \x01(\v2\x1b.inner.MeshTopologySnapshotR\btopology\".\n" +
+	"\x11MeshTopologyQuery\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\"d\n" +
+	"\x0eCityLoadReport\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x17\n" +
+	"\acity_id\x18\x02 \x01(\tR\x06cityId\x12\x1e\n" +
+	"\n" +
+	"population\x18\x03 \x01(\rR\n" +
+	"population\"\xd2\x01\n" +
+	"\x11CityOverflowEntry\x12\x17\n" +
+	"\acity_id\x18\x01 \x01(\tR\x06cityId\x12\x1e\n" +
+	"\n" +
+	"population\x18\x02 \x01(\rR\n" +
+	"population\x12\x1a\n" +
+	"\bcapacity\x18\x03 \x01(\rR\bcapacity\x12\x1d\n" +
+	"\n" +
+	"load_level\x18\x04 \x01(\tR\tloadLevel\x12%\n" +
+	"\x0eoverflow_state\x18\x05 \x01(\tR\roverflowState\x12\"\n" +
+	"\rclose_at_unix\x18\x06 \x01(\x03R\vcloseAtUnix\"\xa5\x01\n" +
+	"\x12CityOverflowUpdate\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x04R\aversion\x122\n" +
+	"\aentries\x18\x03 \x03(\v2\x18.inner.CityOverflowEntryR\aentries\x12&\n" +
+	"\x0fupdated_at_unix\x18\x04 \x01(\x03R\rupdatedAtUnix\",\n" +
+	"\x0fCityStatusQuery\x12\x19\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldIdB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_world_proto_rawDescOnce sync.Once
@@ -2483,7 +4973,7 @@ func file_inner_world_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_world_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_inner_world_proto_goTypes = []any{
 	(RegionOp_Phase)(0),                // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),                  // 1: inner.SceneMove
@@ -2517,12 +5007,45 @@ var file_inner_world_proto_goTypes = []any{
 	(*CombatNPCRespawnTick)(nil),       // 29: inner.CombatNPCRespawnTick
 	(*InstanceSwitchReq)(nil),          // 30: inner.InstanceSwitchReq
 	(*InstanceSwitchReply)(nil),        // 31: inner.InstanceSwitchReply
-	(*ret.Move_Request)(nil),           // 32: ret.Move.Request
-	(*ret.Move_Reply)(nil),             // 33: ret.Move.Reply
-	(*ret.CastSkill_Reply)(nil),        // 34: ret.CastSkill.Reply
+	(*MeshCellProto)(nil),              // 32: inner.MeshCellProto
+	(*MeshTopologySnapshot)(nil),       // 33: inner.MeshTopologySnapshot
+	(*RegionSnapshot)(nil),             // 34: inner.RegionSnapshot
+	(*RegionHandoverExportReq)(nil),    // 35: inner.RegionHandoverExportReq
+	(*RegionHandoverExportReply)(nil),  // 36: inner.RegionHandoverExportReply
+	(*RegionHandoverImportReq)(nil),    // 37: inner.RegionHandoverImportReq
+	(*RegionHandoverImportReply)(nil),  // 38: inner.RegionHandoverImportReply
+	(*RegionHandoverCommitReq)(nil),    // 39: inner.RegionHandoverCommitReq
+	(*RegionHandoverAbortReq)(nil),     // 40: inner.RegionHandoverAbortReq
+	(*RegionHandoverAck)(nil),          // 41: inner.RegionHandoverAck
+	(*CombatBuffSnapshot)(nil),         // 42: inner.CombatBuffSnapshot
+	(*CombatCooldownSnapshot)(nil),     // 43: inner.CombatCooldownSnapshot
+	(*CombatUnitSnapshot)(nil),         // 44: inner.CombatUnitSnapshot
+	(*CombatInstanceSnapshot)(nil),     // 45: inner.CombatInstanceSnapshot
+	(*CombatSnapshot)(nil),             // 46: inner.CombatSnapshot
+	(*CombatHandoverExportReq)(nil),    // 47: inner.CombatHandoverExportReq
+	(*CombatHandoverExportReply)(nil),  // 48: inner.CombatHandoverExportReply
+	(*CombatHandoverImportReq)(nil),    // 49: inner.CombatHandoverImportReq
+	(*CombatHandoverCommitReq)(nil),    // 50: inner.CombatHandoverCommitReq
+	(*CombatHandoverAbortReq)(nil),     // 51: inner.CombatHandoverAbortReq
+	(*MeshRegisterSlotReq)(nil),        // 52: inner.MeshRegisterSlotReq
+	(*MeshRegisterSlotReply)(nil),      // 53: inner.MeshRegisterSlotReply
+	(*MeshDrainSlotReq)(nil),           // 54: inner.MeshDrainSlotReq
+	(*MeshDrainSlotReply)(nil),         // 55: inner.MeshDrainSlotReply
+	(*MeshSplitCellReq)(nil),           // 56: inner.MeshSplitCellReq
+	(*MeshSplitCellReply)(nil),         // 57: inner.MeshSplitCellReply
+	(*MeshMergeCellsReq)(nil),          // 58: inner.MeshMergeCellsReq
+	(*MeshMergeCellsReply)(nil),        // 59: inner.MeshMergeCellsReply
+	(*MeshTopologyQuery)(nil),          // 60: inner.MeshTopologyQuery
+	(*CityLoadReport)(nil),             // 61: inner.CityLoadReport
+	(*CityOverflowEntry)(nil),          // 62: inner.CityOverflowEntry
+	(*CityOverflowUpdate)(nil),         // 63: inner.CityOverflowUpdate
+	(*CityStatusQuery)(nil),            // 64: inner.CityStatusQuery
+	(*ret.Move_Request)(nil),           // 65: ret.Move.Request
+	(*ret.Move_Reply)(nil),             // 66: ret.Move.Reply
+	(*ret.CastSkill_Reply)(nil),        // 67: ret.CastSkill.Reply
 }
 var file_inner_world_proto_depIdxs = []int32{
-	32, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	65, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
 	0,  // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	4,  // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
 	5,  // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -2530,18 +5053,35 @@ var file_inner_world_proto_depIdxs = []int32{
 	8,  // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	4,  // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	5,  // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
-	33, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
+	66, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
 	9,  // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
 	8,  // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	4,  // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	4,  // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
 	9,  // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	34, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	67, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	32, // 15: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
+	4,  // 16: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
+	5,  // 17: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
+	32, // 18: inner.RegionHandoverExportReq.split_targets:type_name -> inner.MeshCellProto
+	34, // 19: inner.RegionHandoverExportReply.snapshots:type_name -> inner.RegionSnapshot
+	34, // 20: inner.RegionHandoverImportReq.snapshot:type_name -> inner.RegionSnapshot
+	43, // 21: inner.CombatUnitSnapshot.cooldowns:type_name -> inner.CombatCooldownSnapshot
+	42, // 22: inner.CombatUnitSnapshot.buffs:type_name -> inner.CombatBuffSnapshot
+	44, // 23: inner.CombatSnapshot.units:type_name -> inner.CombatUnitSnapshot
+	45, // 24: inner.CombatSnapshot.instances:type_name -> inner.CombatInstanceSnapshot
+	46, // 25: inner.CombatHandoverExportReply.snapshot:type_name -> inner.CombatSnapshot
+	46, // 26: inner.CombatHandoverImportReq.snapshot:type_name -> inner.CombatSnapshot
+	33, // 27: inner.MeshRegisterSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	33, // 28: inner.MeshDrainSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	33, // 29: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
+	33, // 30: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
+	62, // 31: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_inner_world_proto_init() }
@@ -2555,7 +5095,7 @@ func file_inner_world_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_world_proto_rawDesc), len(file_inner_world_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   31,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -16,34 +16,64 @@ const West = common.WestKind
 
 type regionActor struct {
 	grain.BaseActor
-	worldID  string
-	feed     areaFeed
-	index    *Scene
-	sweep    time.Time
-	log      journal
-	ghosts   map[point]*mirror
-	waiting  []grain.Context
-	frame    uint64
-	capacity int
-	policy   policy
-	bodies   map[world.ID]*pbi.SpatialBody
-	zones    []*pbi.SpatialZone
-	queue    []waiter
-	wake     bool
-	token    string
-	until    time.Time
+	worldID           string
+	sceneID           string
+	meshCellID        string
+	meshSlotID        string
+	meshEpoch         uint64
+	boundsMinX        int32
+	boundsMinY        int32
+	boundsMaxX        int32
+	boundsMaxY        int32
+	handoverID        string
+	handingOver       bool
+	handoverCommitted bool
+	handoverPending   []grain.Context
+	lastCityPop       map[string]uint32
+	feed              areaFeed
+	index             *Scene
+	sweep             time.Time
+	log               journal
+	ghosts            map[point]*mirror
+	waiting           []grain.Context
+	frame             uint64
+	capacity          int
+	policy            policy
+	bodies            map[world.ID]*pbi.SpatialBody
+	zones             []*pbi.SpatialZone
+	queue             []waiter
+	wake              bool
+	token             string
+	until             time.Time
 }
 
 func (a *regionActor) Started() error {
 	a.feed.started = time.Now().UnixNano()
-	addr, err := world.ParseRegionAddress(a.Self().Name())
-	if err != nil {
-		return err
+	if wID, scID, cellID, ok := parseMeshRegionActorName(a.Self().Name()); ok {
+		if a.worldID == "" {
+			a.worldID = wID
+		}
+		a.sceneID = scID
+		a.meshCellID = cellID
+		if topo := world.ActiveMeshTopology(a.worldID); topo != nil {
+			if mc, exists := topo.CellByID(cellID); exists {
+				a.boundsMinX, a.boundsMinY = mc.MinX, mc.MinY
+				a.boundsMaxX, a.boundsMaxY = mc.MaxX, mc.MaxY
+				a.meshEpoch = mc.CellEpoch
+				a.feed.key = mc.CenterRegion()
+			}
+		}
+	} else {
+		addr, err := world.ParseRegionAddress(a.Self().Name())
+		if err != nil {
+			return err
+		}
+		if a.worldID == "" && addr.WorldID != "" && addr.WorldID != "world" {
+			a.worldID = addr.WorldID
+		}
+		a.sceneID = addr.SceneID
+		a.feed.key = addr.Coord
 	}
-	if a.worldID == "" && addr.WorldID != "" && addr.WorldID != "world" {
-		a.worldID = addr.WorldID
-	}
-	a.feed.key = addr.Coord
 	if sys := a.System(); sys != nil {
 		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
 	}
@@ -53,6 +83,10 @@ func (a *regionActor) PreStop() {
 	if sys := a.System(); sys != nil {
 		sys.Unsubscribe(a.Self(), &pbi.OpsRuntimeConfig{})
 	}
+	for _, pctx := range a.handoverPending {
+		pctx.ReplyError(errMeshRedirect)
+	}
+	a.handoverPending = nil
 	for _, w := range a.queue {
 		w.ctx.ReplyError(errBusy)
 	}
@@ -129,12 +163,40 @@ func (a *regionActor) Receive(ctx grain.Context) {
 		}
 		return
 	}
-	defer a.scheduleFeed()
+	if req, ok := ctx.Message().(*pbi.RegionHandoverExportReq); ok {
+		a.handleHandoverExport(ctx, req)
+		return
+	}
+	if req, ok := ctx.Message().(*pbi.RegionHandoverImportReq); ok {
+		a.handleHandoverImport(ctx, req)
+		return
+	}
+	if req, ok := ctx.Message().(*pbi.RegionHandoverCommitReq); ok {
+		a.handleHandoverCommit(ctx, req)
+		return
+	}
+	if req, ok := ctx.Message().(*pbi.RegionHandoverAbortReq); ok {
+		a.handleHandoverAbort(ctx, req)
+		return
+	}
 	r, ok := ctx.Message().(*pbi.RegionOp)
 	if !ok {
 		ctx.ReplyError(fmt.Errorf("invalid region message"))
 		return
 	}
+	if a.handoverCommitted {
+		ctx.ReplyError(errMeshRedirect)
+		return
+	}
+	if a.handingOver && r.Phase != pbi.RegionOp_RELEASE {
+		a.handoverPending = append(a.handoverPending, ctx)
+		return
+	}
+	a.handleRegionOp(ctx, r)
+}
+
+func (a *regionActor) handleRegionOp(ctx grain.Context, r *pbi.RegionOp) {
+	defer a.scheduleFeed()
 	if r.Phase == pbi.RegionOp_LOCK && (len(a.queue) > 0 || a.token != "" && a.token != r.Token && time.Now().Before(a.until)) {
 		if len(a.queue) >= 128 {
 			metrics.Rejected.Inc()

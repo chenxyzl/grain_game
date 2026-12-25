@@ -2,11 +2,11 @@
 
 本文记录面向万级至十万级同时在线（CCU）及 **World 节点零停服滚动热升级** 的行业前沿无缝大世界 MMO 演进设计，作为 `grain_game` 现有架构（Gate 多协议统一接入 + Grain Actor + 多 World 东西区空间模拟 + 租约跨界 + Game/World/Housing/Social/Match/Trade 拆分）的后续演进蓝图（对应 [实施清单](roadmap.md#p4-前沿无缝大世界演进规划) 中的 **E01–E06**）。
 
-> **优先级调整说明（2026-12-25）**：在梳理 [线上 Bug 不停服修复与滚动替换流程](operations.md#线上-bug-不停服修复与滚动替换流程) 后，确认 `Auth`/`Admin`/`Game`/外围服务均已可通过 Grain 机制实现基本无感滚动替换、`Gate` 可通过优雅摘流自动重连，**唯独 `World` 因缺少内存状态热移交协议而无法实现真正的不停服热替换**。因此将 **E02（Dynamic Server Meshing，含 World 无感热移交）提升为下一阶段最高优先级任务**，先行落地。
+> **实施进展（2026-12-25）**：**`E02`（Dynamic Server Meshing、World 无感热移交与无位面主城三层疏导）核心架构与全链路代码已落地验收**（详见 [architecture.md](architecture.md#e02-动态网格切分dynamic-server-meshingworld-零停服状态热移交与无位面主城疏导) 与 [operations.md](operations.md#3-基于-grain-的启新停老滚动替换机制与现状边界)）。下一顺位前沿演进为 **`E01`（幽灵镜像与滞回带无锁跨界）**。
 
 ---
 
-## E02 动态网格切分（Dynamic Server Meshing）、World 无感热移交与无位面主城疏导（最高优先级）
+## E02 动态网格切分（Dynamic Server Meshing）、World 无感热移交与无位面主城疏导（已落地）
 
 - **现状与瓶颈**：
   1. **无法零停服热替换 `World` 节点**：当前 `World` 的 `Region`、`Avatar`、`CombatActor` 为纯内存瞬态态；若对同一分片直接“启新停老”，Rendezvous 哈希重分布会令老节点直接丢弃内存并在新节点空表重建，导致玩家闪断、战斗/NPC 复位（详见 [不停服修复边界](operations.md#3-基于-grain-的启新停老滚动替换机制与现状边界)）。

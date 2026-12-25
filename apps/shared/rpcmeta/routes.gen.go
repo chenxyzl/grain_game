@@ -782,6 +782,28 @@ var byID = map[int32]RouteSpec{
 		ImmediateFlush: false,
 		IsPush:         true,
 	},
+	11600: {
+		ID:             11600,
+		Name:           "ListCities",
+		Service:        "CityService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      true,
+		ImmediateFlush: false,
+		IsPush:         false,
+	},
+	11601: {
+		ID:             11601,
+		Name:           "TeleportCity",
+		Service:        "CityService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      false,
+		ImmediateFlush: true,
+		IsPush:         false,
+	},
 }
 
 var allSpecs = []RouteSpec{
@@ -852,6 +874,8 @@ var allSpecs = []RouteSpec{
 	byID[11403],
 	byID[11500],
 	byID[11501],
+	byID[11600],
+	byID[11601],
 }
 
 // Lookup returns the generated RouteSpec for an external RPC ID.

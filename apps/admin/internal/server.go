@@ -61,6 +61,11 @@ type ClusterBackend interface {
 	ClusterNodes(ctx context.Context) ([]ClusterNodeInfo, error)
 	GateEndpoints(ctx context.Context) ([]GateEndpointView, error)
 	TableVersions(ctx context.Context) ([]TableNodeAckView, error)
+	MeshTopology(ctx context.Context, worldID string) (*pbi.MeshTopologySnapshot, error)
+	MeshDrainSlot(ctx context.Context, req *pbi.MeshDrainSlotReq) (*pbi.MeshDrainSlotReply, error)
+	MeshSplitCell(ctx context.Context, req *pbi.MeshSplitCellReq) (*pbi.MeshSplitCellReply, error)
+	MeshMergeCells(ctx context.Context, req *pbi.MeshMergeCellsReq) (*pbi.MeshMergeCellsReply, error)
+	CityStatus(ctx context.Context, worldID string) (*pbi.CityOverflowUpdate, error)
 }
 
 // AuthBackend abstracts Auth admin HTTPS operations.
@@ -249,6 +254,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ops/runtime-config", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsRuntimeConfig))
 	mux.HandleFunc("POST /api/ops/tables/reload", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsReloadTables))
 	mux.HandleFunc("GET /api/ops/tables/versions", s.requirePerm(PermOpsClusterRead, s.handleOpsTableVersions))
+	mux.HandleFunc("GET /api/ops/mesh/topology", s.requirePerm(PermOpsClusterRead, s.handleOpsMeshTopology))
+	mux.HandleFunc("POST /api/ops/mesh/drain", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsMeshDrainSlot))
+	mux.HandleFunc("POST /api/ops/mesh/split", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsMeshSplitCell))
+	mux.HandleFunc("POST /api/ops/mesh/merge", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsMeshMergeCells))
+	mux.HandleFunc("GET /api/ops/cities/status", s.requirePerm(PermOpsClusterRead, s.handleOpsCityStatus))
 	mux.HandleFunc("POST /api/ops/transfer/character", s.requirePerm(PermOpsMaintenance, s.handleOpsTransferCharacter))
 	mux.HandleFunc("POST /api/ops/transfer/soft-merge", s.requirePerm(PermOpsMaintenance, s.handleOpsSoftMerge))
 	mux.HandleFunc("GET /api/ops/metrics", s.requirePerm(PermOpsClusterRead, s.handleOpsMetrics))

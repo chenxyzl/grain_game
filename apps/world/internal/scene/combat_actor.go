@@ -20,11 +20,18 @@ const defaultWorldNPCRespawnDelay = 3 * time.Second
 // 彻底消除跨协程战斗锁与野 goroutine（time.AfterFunc）。
 type combatActor struct {
 	grain.BaseActor
-	worldID      string
-	eng          *combat.Engine
-	instances    *world.InstanceManager
-	respawnDelay time.Duration
-	npcCancels   map[uint64]context.CancelFunc
+	worldID             string
+	meshSlotID          string
+	combatEpoch         uint64
+	handoverID          string
+	handingOver         bool
+	handoverCommitted   bool
+	handoverPending     []grain.Context
+	eng                 *combat.Engine
+	instances           *world.InstanceManager
+	respawnDelay        time.Duration
+	npcCancels          map[uint64]context.CancelFunc
+	npcRespawnDeadlines map[uint64]time.Time
 }
 
 func NewCombatActor() grain.Actor {
@@ -36,10 +43,14 @@ func NewCombatActorWithRespawnDelay(delay time.Duration) grain.Actor {
 }
 
 func NewCombatActorForWorld(worldID string, delay time.Duration) grain.Actor {
+	return NewCombatActorForWorldSlot(worldID, "", delay)
+}
+
+func NewCombatActorForWorldSlot(worldID, slotID string, delay time.Duration) grain.Actor {
 	if delay <= 0 {
 		delay = defaultWorldNPCRespawnDelay
 	}
-	return &combatActor{worldID: worldID, respawnDelay: delay}
+	return &combatActor{worldID: worldID, meshSlotID: slotID, respawnDelay: delay}
 }
 
 func (a *combatActor) Started() error {
@@ -53,14 +64,20 @@ func (a *combatActor) Started() error {
 	}
 	_, _ = a.instances.CreateInstance(wID, "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
+	a.npcRespawnDeadlines = make(map[uint64]time.Time)
 	return nil
 }
 
 func (a *combatActor) PreStop() {
+	for _, pctx := range a.handoverPending {
+		pctx.ReplyError(errMeshRedirect)
+	}
+	a.handoverPending = nil
 	for id, cancel := range a.npcCancels {
 		cancel()
 		delete(a.npcCancels, id)
 	}
+	clear(a.npcRespawnDeadlines)
 }
 
 func (a *combatActor) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
@@ -74,6 +91,117 @@ func (a *combatActor) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
 }
 
 func (a *combatActor) Receive(ctx grain.Context) {
+	switch msg := ctx.Message().(type) {
+	case *pbi.CombatHandoverExportReq:
+		if msg == nil || msg.HandoverId == "" {
+			ctx.Reply(&pbi.CombatHandoverExportReply{Ok: false, Msg: "handover_id required"})
+			return
+		}
+		if a.handingOver && a.handoverID != msg.HandoverId {
+			ctx.Reply(&pbi.CombatHandoverExportReply{Ok: false, Msg: errHandoverConflict.Error()})
+			return
+		}
+		a.handingOver = true
+		a.handoverID = msg.HandoverId
+		instList := a.instances.ListInstances()
+		instSnaps := make([]*pbi.CombatInstanceSnapshot, 0, len(instList))
+		for _, inst := range instList {
+			instSnaps = append(instSnaps, &pbi.CombatInstanceSnapshot{
+				WorldId: inst.WorldID,
+				MapId:   inst.MapID,
+				SceneId: inst.SceneID,
+			})
+		}
+		snap := a.eng.ExportSnapshot(a.worldID, msg.NextEpoch, a.npcRespawnDeadlines, instSnaps)
+		ctx.Reply(&pbi.CombatHandoverExportReply{Ok: true, Snapshot: snap})
+		return
+
+	case *pbi.CombatHandoverImportReq:
+		if msg == nil || msg.Snapshot == nil {
+			ctx.Reply(&pbi.RegionHandoverAck{Ok: false, Msg: "combat snapshot required"})
+			return
+		}
+		for id, cancel := range a.npcCancels {
+			cancel()
+			delete(a.npcCancels, id)
+		}
+		clear(a.npcRespawnDeadlines)
+		deadlines := a.eng.ImportSnapshot(msg.Snapshot)
+		for _, inst := range msg.Snapshot.Instances {
+			if inst != nil && inst.MapId != "" && inst.SceneId != "" {
+				_, _ = a.instances.CreateInstance(inst.WorldId, inst.MapId, inst.SceneId)
+			}
+		}
+		now := time.Now().UTC()
+		for npcID, dl := range deadlines {
+			rem := dl.Sub(now)
+			if rem < 10*time.Millisecond {
+				rem = 10 * time.Millisecond
+			}
+			a.npcRespawnDeadlines[npcID] = dl
+			if cancel, sErr := a.ScheduleOnce(rem, &pbi.CombatNPCRespawnTick{NpcId: npcID}); sErr == nil {
+				a.npcCancels[npcID] = cancel
+			}
+		}
+		if msg.Snapshot.CombatEpoch > a.combatEpoch {
+			a.combatEpoch = msg.Snapshot.CombatEpoch
+		}
+		a.handingOver = false
+		a.handoverID = ""
+		a.handoverCommitted = false
+		ctx.Reply(&pbi.RegionHandoverAck{Ok: true})
+		return
+
+	case *pbi.CombatHandoverCommitReq:
+		if msg == nil || !a.handingOver || msg.HandoverId != a.handoverID {
+			ctx.Reply(&pbi.RegionHandoverAck{Ok: false, Msg: "no matching active combat handover"})
+			return
+		}
+		for id, cancel := range a.npcCancels {
+			cancel()
+			delete(a.npcCancels, id)
+		}
+		clear(a.npcRespawnDeadlines)
+		pending := a.handoverPending
+		a.handoverPending = nil
+		for _, pctx := range pending {
+			pctx.ReplyError(errMeshRedirect)
+		}
+		a.handoverCommitted = true
+		ctx.Reply(&pbi.RegionHandoverAck{Ok: true})
+		if sys := a.System(); sys != nil && a.Self() != nil {
+			sys.Poison(a.Self())
+		}
+		return
+
+	case *pbi.CombatHandoverAbortReq:
+		if msg == nil || !a.handingOver || msg.HandoverId != a.handoverID {
+			ctx.Reply(&pbi.RegionHandoverAck{Ok: true, Msg: "already clean"})
+			return
+		}
+		pending := a.handoverPending
+		a.handoverPending = nil
+		a.handingOver = false
+		a.handoverID = ""
+		ctx.Reply(&pbi.RegionHandoverAck{Ok: true})
+		for _, pctx := range pending {
+			a.handleCombatMsg(pctx)
+		}
+		return
+	}
+
+	if a.handoverCommitted {
+		ctx.ReplyError(errMeshRedirect)
+		return
+	}
+	if a.handingOver {
+		a.handoverPending = append(a.handoverPending, ctx)
+		return
+	}
+	a.handleCombatMsg(ctx)
+}
+
+func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.CombatUpsertUnit:
 		id := world.ID{Number: msg.Uid, NPC: msg.Npc}
@@ -140,6 +268,7 @@ func (a *combatActor) Receive(ctx grain.Context) {
 				}
 				if cancel, sErr := a.ScheduleOnce(a.respawnDelay, &pbi.CombatNPCRespawnTick{NpcId: res.TargetID.Number}); sErr == nil {
 					a.npcCancels[res.TargetID.Number] = cancel
+					a.npcRespawnDeadlines[res.TargetID.Number] = time.Now().UTC().Add(a.respawnDelay)
 				}
 			} else {
 				a.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
@@ -158,6 +287,7 @@ func (a *combatActor) Receive(ctx grain.Context) {
 
 	case *pbi.CombatNPCRespawnTick:
 		delete(a.npcCancels, msg.NpcId)
+		delete(a.npcRespawnDeadlines, msg.NpcId)
 		targetID := world.ID{Number: msg.NpcId, NPC: true}
 		spawnPos := world.Point{X: int32(150 * msg.NpcId), Y: 0}
 		if err := a.eng.Respawn(targetID, spawnPos); err == nil {

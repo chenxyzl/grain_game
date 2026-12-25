@@ -237,6 +237,17 @@ func (m *InstanceManager) GetInstance(worldID, sceneID string) (*SceneInstance, 
 	return inst, ok
 }
 
+// ListInstances returns all currently active scene instances owned by this manager.
+func (m *InstanceManager) ListInstances() []*SceneInstance {
+	out := make([]*SceneInstance, 0, len(m.instances))
+	for _, inst := range m.instances {
+		if inst != nil && !inst.closed {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
 func (m *InstanceManager) SwitchInstance(worldID string, id ID, fromSceneID, toSceneID string, spawn Point) error {
 	from := m.instances[instKey(worldID, fromSceneID)]
 	to := m.instances[instKey(worldID, toSceneID)]

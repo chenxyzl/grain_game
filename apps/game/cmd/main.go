@@ -8,6 +8,7 @@ import (
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/idgen"
+	"grain_game/apps/shared/meshctrl"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
@@ -45,6 +46,7 @@ func main() {
 			grain.WithKind(common.AdminKind, services.NewAdminActor),
 			grain.WithKind(common.SeasonRankKind, services.NewSeasonRankActor),
 			grain.WithKind(common.SchedulerKind, services.NewSchedulerActor),
+			grain.WithKind(common.MeshControllerKind, meshctrl.NewActor),
 		)
 		if err != nil {
 			panic(err)

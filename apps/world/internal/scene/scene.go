@@ -53,6 +53,8 @@ func (s *Scene) SetStatics(m *world.StaticMap) { s.statics = m }
 
 // Test the closest point on the entire segment, including both endpoints.
 // Exact contact is allowed, so adjacent players can move apart.
+// In non-combat capital cities with cityNoPlayerCollision enabled, player-vs-player dynamic
+// collision is disabled to boost crowd capacity and prevent doorway griefing while keeping static colliders intact.
 func (s *Scene) free(uid world.ID, a, b point) bool {
 	st := s.statics
 	if st == nil {
@@ -61,11 +63,17 @@ func (s *Scene) free(uid world.ID, a, b point) bool {
 	if st != nil && st.SegmentBlocked(a, b, Radius) {
 		return false
 	}
+	if s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(a) && s.safe(b) {
+		return true
+	}
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
 	d2 := dx*dx + dy*dy
 	free := true
 	s.grid.Visit(a, b, 2*Radius, func(id world.ID) bool {
 		if id == uid {
+			return true
+		}
+		if s.policy.cityNoPlayerCollision && !uid.NPC && !id.NPC && s.safe(b) {
 			return true
 		}
 		p := s.players[id]

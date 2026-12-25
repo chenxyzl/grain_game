@@ -698,3 +698,23 @@ func (c *stubClusterBackend) TableVersions(context.Context) ([]TableNodeAckView,
 		},
 	}}, nil
 }
+
+func (c *stubClusterBackend) MeshTopology(_ context.Context, worldID string) (*pbi.MeshTopologySnapshot, error) {
+	return &pbi.MeshTopologySnapshot{WorldId: worldID, TopologyEpoch: 1, CombatSlotId: "slot-a", ActiveSlots: []string{"slot-a"}}, nil
+}
+
+func (c *stubClusterBackend) MeshDrainSlot(_ context.Context, req *pbi.MeshDrainSlotReq) (*pbi.MeshDrainSlotReply, error) {
+	return &pbi.MeshDrainSlotReply{Ok: true, MigratedCells: 1, CombatMigrated: true, Topology: &pbi.MeshTopologySnapshot{WorldId: req.WorldId, TopologyEpoch: 2, CombatSlotId: req.ToSlotId}}, nil
+}
+
+func (c *stubClusterBackend) MeshSplitCell(_ context.Context, req *pbi.MeshSplitCellReq) (*pbi.MeshSplitCellReply, error) {
+	return &pbi.MeshSplitCellReply{Ok: true, Topology: &pbi.MeshTopologySnapshot{WorldId: req.WorldId, TopologyEpoch: 2}}, nil
+}
+
+func (c *stubClusterBackend) MeshMergeCells(_ context.Context, req *pbi.MeshMergeCellsReq) (*pbi.MeshMergeCellsReply, error) {
+	return &pbi.MeshMergeCellsReply{Ok: true, Topology: &pbi.MeshTopologySnapshot{WorldId: req.WorldId, TopologyEpoch: 3}}, nil
+}
+
+func (c *stubClusterBackend) CityStatus(_ context.Context, worldID string) (*pbi.CityOverflowUpdate, error) {
+	return &pbi.CityOverflowUpdate{WorldId: worldID, Version: 1}, nil
+}

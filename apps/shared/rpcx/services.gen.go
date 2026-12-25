@@ -35,6 +35,18 @@ func BindCheckInService[C any](d *Dispatcher[C], srv CheckInServiceServer[C]) {
 	Handle(d, ret.Rpc_GetRank, srv.GetRank)
 }
 
+// CityServiceServer is the compile-time checked RPC contract for CityService (ret/city.proto).
+type CityServiceServer[C any] interface {
+	ListCities(ctx context.Context, call C, req *ret.ListCities_Request) (*ret.ListCities_Reply, error)
+	TeleportCity(ctx context.Context, call C, req *ret.TeleportCity_Request) (*ret.TeleportCity_Reply, error)
+}
+
+// BindCityService binds every RPC method of CityService onto d with zero reflection.
+func BindCityService[C any](d *Dispatcher[C], srv CityServiceServer[C]) {
+	Handle(d, ret.Rpc_ListCities, srv.ListCities)
+	Handle(d, ret.Rpc_TeleportCity, srv.TeleportCity)
+}
+
 // CombatServiceServer is the compile-time checked RPC contract for CombatService (ret/combat.proto).
 type CombatServiceServer[C any] interface {
 	LearnSkill(ctx context.Context, call C, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error)
@@ -250,6 +262,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(CheckInServiceServer[C]); ok {
 		BindCheckInService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(CityServiceServer[C]); ok {
+		BindCityService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(CombatServiceServer[C]); ok {

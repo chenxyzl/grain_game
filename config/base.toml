@@ -100,6 +100,12 @@ format = "text"
 output = "file"
 dir = "./logs"
 
-# World 空间模拟节点配置（支持 GRAIN_WORLD_ID 覆盖；留空时默认取 app 名，同大区共享集群可挂载多个独立 worldId）
+# World 空间模拟节点配置（支持 GRAIN_WORLD_ID / GRAIN_WORLD_MESH_SLOT 覆盖；留空时默认取 app 名）
 [world]
 worldId = ""
+meshSlot = ""
+cityNoPlayerCollision = true
+cityBroadcastInterval = "200ms"
+cityOverflowHighPct = 85
+cityOverflowLowPct = 70
+cityOverflowCloseDelay = "5m"

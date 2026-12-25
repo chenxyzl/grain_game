@@ -345,7 +345,24 @@ Go 进程不支持函数级热补丁，代码类 Bug 的不停服修复依靠 **
 | **`Auth` / `Admin`** | **✅ 完全无感（零中断）** | 无状态服务（会话在 Redis、账号在 MongoDB），标准蓝绿/滚动替换即可。 |
 | **`Game`（`PlayerActor`）**、`Housing` / `Social` / `Match` / `Trade` | **✅ 基本无感（不断线、不丢档）** | 老 `PlayerActor` 自动 `Poison` + `SaveAll` 落盘，新 Node 懒加载 MongoDB 恢复；新 `PlayerActor` 初始 `sessionConnGen == 0`（[player_impl.go](../apps/game/internal/player_impl.go)），在线玩家后续 `CharacterRPC` 可直接续上不断线。迁出交接的几十～几百毫秒内，恰好发起的写请求可能收到一次短暂 `503`（重点一次即可；读请求与 `PlayerPrepare` 已带重试）。 |
 | **`Gate`** | **🟡 短暂自动无感重连** | TCP/WSS/KCP 长连接绑死在老 Gate Socket 上。先启新 Gate 注册 etcd 接新流量，再 `SIGTERM` 老 Gate 执行 `Drain()`（`/readyz` 变 `503` → 摘除 `gate_endpoints` → 广播切线重连提示 → 最多等 `10s` 待在途 RPC 完成后断连），客户端在 `30s` 重连宽限期内静默重连新 Gate 回原位，无需重登。 |
-| **`World`（`Region` / `Avatar` / `CombatActor`）** | **❌ 当前无法无感热迁移（核心短板）** | `World` 持有纯内存高频状态（50ms 帧、碰撞体、跨区租约、战斗仇恨/血量、NPC 复活定时），**当前缺少内存状态热移交协议**。若对同一分片（如东区）直接“启新停老”，新老共存瞬间哈希重分布会先丢一半区域内存，停老节点时另一半再重建一次，导致玩家两次闪断、战斗/NPC 复位。**当前临时方案**：允许 1–3s 场景抖动时按东/西区轮替重启（资产与坐标由 `Game` 保底，客户端重发 `Move`/`WatchArea` 后原地恢复），或副本采用新实例引流、老实例排空下线；**长期根治方案**：优先实施 [E02 动态网格切分与 World 状态热移交](roadmap.md#p4-前沿无缝大世界演进规划)（详见 [future-architecture.md](future-architecture.md#e02-动态网格切分dynamic-server-meshingworld-无感热移交与无位面主城疏导最高优先级)）。 |
+| **`World`（`Region` / `Avatar` / `CombatActor`）** | **✅ 支持零停服热移交（需启用 `meshSlot`）** | **Dynamic Server Meshing 模式（生产推荐）**：为每个 `World` 节点配置唯一 `[world].meshSlot`（`GRAIN_WORLD_MESH_SLOT=slot-v1/slot-v2`），每个槽位独占托管 Kind，启动新版 `slot-v2` 时对老 `slot-v1` **零哈希抖动**；随后经 Admin Ops 调用 `POST /api/ops/mesh/drain`（`fromSlotId=slot-v1`, `toSlotId=slot-v2`），由 `MeshController` 将 `slot-v1` 上的全部 `Region` 与 `CombatActor`（含实体位置/血量/Buff/冷却/NPC 复活定时器/副本实例）经 `Freeze/Export → Import → Cutover → Commit` 无损热移交至 `slot-v2`（切流瞬间 `errMeshRedirect` 毫秒级透明重路由、失败自动 `Abort` 回滚），迁空后再对 `slot-v1` 发 `SIGTERM` 下线——全程**玩家不断线、不瞬移、战斗不重置**。*(未配置 `meshSlot` 的传统东西区静态模式仍按原轮替重启，允许 1–3s 场景重建抖动。)* |
+
+**World 槽位零停服热替换标准步骤（E02）**：
+
+```bash
+# 1. 启动新版 World 节点（指定新 meshSlot，不影响正在服务的 slot-v1）
+GRAIN_WORLD_ID=s1 GRAIN_WORLD_MESH_SLOT=slot-v2 bin/world -c config/base.toml -c config/release.toml
+
+# 2. 通过 Admin Ops 确认 slot-v2 已注册进活跃槽位列表
+# GET /api/ops/mesh/topology?worldId=s1
+
+# 3. 一键热移交排空老槽位（全量 Region + CombatActor 无损迁至 slot-v2）
+# POST /api/ops/mesh/drain  {"worldId":"s1","fromSlotId":"slot-v1","toSlotId":"slot-v2","reason":"hotfix"}
+
+# 4. 确认响应 migrated_cells / combat_migrated 完成且指标平稳后，对老 World 进程发送 SIGTERM 优雅下线
+```
+
+> 热点区域动态扩容/缩容同理可经 `POST /api/ops/mesh/split` 与 `POST /api/ops/mesh/merge` 在线执行；主城负载与卫星城镇溢出态可通过 `GET /api/ops/cities/status?worldId=s1` 实时观测。
 
 ### 4. `PlayerActor` 与 `World` 侧 Actor 专项异常处理
 

@@ -66,6 +66,12 @@ const (
 	CodeMountNotOwned       int32 = 109003
 	CodeAchievementNotFound int32 = 109004
 	CodeAchievementUnlocked int32 = 109005
+
+	// City / Layerless Traffic Relief (116000..116099)
+	CodeCityNotFound           int32 = 116001
+	CodeCityFull               int32 = 116002
+	CodeSatelliteInactive      int32 = 116003
+	CodeCityServiceUnavailable int32 = 116004
 )
 
 // BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
@@ -185,4 +191,9 @@ var (
 	ErrMountNotOwned       = New(CodeMountNotOwned, "err.mount.not_owned", "mount not owned")
 	ErrAchievementNotFound = New(CodeAchievementNotFound, "err.achievement.not_found", "achievement not found")
 	ErrAchievementUnlocked = New(CodeAchievementUnlocked, "err.achievement.already_unlocked", "achievement already unlocked")
+
+	ErrCityNotFound           = New(CodeCityNotFound, "err.city.not_found", "city or satellite town not found")
+	ErrCityFull               = New(CodeCityFull, "err.city.full", "target city is currently full")
+	ErrSatelliteInactive      = New(CodeSatelliteInactive, "err.city.satellite_inactive", "satellite town overflow service is not active")
+	ErrCityServiceUnavailable = New(CodeCityServiceUnavailable, "err.city.service_unavailable", "city service is unavailable at current location")
 )

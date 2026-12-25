@@ -2,22 +2,51 @@ package scene
 
 import (
 	"fmt"
+	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/world"
 	"os"
 	"strconv"
+	"time"
 )
 
-// policy 定义世界边界、安全区（非战斗主城）容量阈值与静态碰撞地图。
+const defaultCityBroadcastInterval = 200 * time.Millisecond
+
+// policy 定义世界边界、安全区（非战斗主城）容量阈值、无碰撞高容开关与静态碰撞地图。
 // 安全区默认拥有 2 倍于野外的限入容量，且与战斗区各自独立触发滞回限流（80% 解除）。
 type policy struct {
-	half      int32
-	safe      int
-	low, high point
-	statics   *world.StaticMap
+	half                  int32
+	safe                  int
+	low, high             point
+	statics               *world.StaticMap
+	cities                *world.CityCatalog
+	cityNoPlayerCollision bool
+	cityBroadcastInterval time.Duration
 }
 
 func policyFromEnv(capacity int) policy {
-	p := policy{half: limit, safe: capacity * 2, low: point{X: -3200, Y: -3200}, high: point{X: 3200, Y: 3200}}
+	wCfg := config.World()
+	cityNoCol := false
+	if wCfg.CityNoPlayerCollision != nil {
+		cityNoCol = *wCfg.CityNoPlayerCollision
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_CITY_NO_PLAYER_COLLISION"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			cityNoCol = b
+		}
+	}
+	cityBroadcast := config.ParseDurationOr(wCfg.CityBroadcastInterval, defaultCityBroadcastInterval)
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_CITY_BROADCAST_INTERVAL"); ok {
+		cityBroadcast = config.ParseDurationOr(raw, cityBroadcast)
+	}
+	p := policy{
+		half:                  limit,
+		safe:                  capacity * 2,
+		low:                   point{X: -3200, Y: -3200},
+		high:                  point{X: 3200, Y: 3200},
+		cities:                world.DefaultCityCatalog(),
+		cityNoPlayerCollision: cityNoCol,
+		cityBroadcastInterval: cityBroadcast,
+	}
 	if v := os.Getenv("GRAIN_STATIC_COLLISION"); v == "1" {
 		p.statics = world.DefaultStaticMap()
 	}
@@ -42,7 +71,13 @@ func policyFromEnv(capacity int) policy {
 	return p
 }
 func (s *Scene) safe(at point) bool {
-	return at.X >= s.low.X && at.Y >= s.low.Y && at.X < s.high.X && at.Y < s.high.Y
+	if at.X >= s.low.X && at.Y >= s.low.Y && at.X < s.high.X && at.Y < s.high.Y {
+		return true
+	}
+	if s.policy.cities != nil && s.policy.cities.IsInAnyCity(at) {
+		return true
+	}
+	return false
 }
 func (s *Scene) capAt(at point) int {
 	if s.safe(at) {

@@ -119,9 +119,16 @@ type LogSettings struct {
 	Dir    string `json:"dir"`
 }
 
-// WorldSettings configures a World spatial simulation node's realm/world scope.
+// WorldSettings configures a World spatial simulation node's realm/world scope,
+// Dynamic Server Meshing slot identity, and layerless city traffic relief thresholds.
 type WorldSettings struct {
-	WorldID string `json:"worldId"`
+	WorldID                string `json:"worldId"`
+	MeshSlot               string `json:"meshSlot"`
+	CityNoPlayerCollision  *bool  `json:"cityNoPlayerCollision"`
+	CityBroadcastInterval  string `json:"cityBroadcastInterval"`
+	CityOverflowHighPct    int    `json:"cityOverflowHighPct"`
+	CityOverflowLowPct     int    `json:"cityOverflowLowPct"`
+	CityOverflowCloseDelay string `json:"cityOverflowCloseDelay"`
 }
 
 type databases struct {
@@ -187,7 +194,10 @@ func (d *databases) applyEnv() {
 		"GRAIN_LOG_FORMAT":             &d.Log.Format,
 		"GRAIN_LOG_OUTPUT":             &d.Log.Output,
 		"GRAIN_LOG_DIR":                &d.Log.Dir,
-		"GRAIN_WORLD_ID":               &d.World.WorldID,
+		"GRAIN_WORLD_ID":                        &d.World.WorldID,
+		"GRAIN_WORLD_MESH_SLOT":                 &d.World.MeshSlot,
+		"GRAIN_WORLD_CITY_BROADCAST_INTERVAL":   &d.World.CityBroadcastInterval,
+		"GRAIN_WORLD_CITY_OVERFLOW_CLOSE_DELAY": &d.World.CityOverflowCloseDelay,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
@@ -205,7 +215,9 @@ func (d *databases) applyEnv() {
 		"GRAIN_GATE_RATE_LIMIT_BURST":      &d.Gate.RateLimitBurst,
 		"GRAIN_GATE_RATE_LIMIT_STRIKES":    &d.Gate.RateLimitMaxStrikes,
 		"GRAIN_AUTH_QUEUE_MAX_ONLINE":      &d.Auth.QueueMaxOnline,
-		"GRAIN_AUTH_QUEUE_CAPACITY":        &d.Auth.QueueCapacity,
+		"GRAIN_AUTH_QUEUE_CAPACITY":         &d.Auth.QueueCapacity,
+		"GRAIN_WORLD_CITY_OVERFLOW_HIGH_PCT": &d.World.CityOverflowHighPct,
+		"GRAIN_WORLD_CITY_OVERFLOW_LOW_PCT":  &d.World.CityOverflowLowPct,
 	} {
 		if raw, ok := os.LookupEnv(name); ok {
 			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
@@ -231,6 +243,11 @@ func (d *databases) applyEnv() {
 	if raw, ok := os.LookupEnv("GRAIN_ADMIN_REQUIRE_MFA"); ok {
 		if b, err := strconv.ParseBool(raw); err == nil {
 			d.Admin.RequireMFA = b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_CITY_NO_PLAYER_COLLISION"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.World.CityNoPlayerCollision = &b
 		}
 	}
 	if raw, ok := os.LookupEnv("GRAIN_ADMIN_APPROVAL_GOLD_THRESHOLD"); ok {
@@ -317,7 +334,12 @@ func World() WorldSettings {
 	if s == nil {
 		return WorldSettings{}
 	}
-	return s.private.World
+	w := s.private.World
+	if w.CityNoPlayerCollision != nil {
+		v := *w.CityNoPlayerCollision
+		w.CityNoPlayerCollision = &v
+	}
+	return w
 }
 
 // ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.

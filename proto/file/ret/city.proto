@@ -1,0 +1,68 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+// Layerless multi-city directory and free teleportation with satellite town overflow relief.
+
+message CityInfo {
+  string city_id = 1;
+  string name = 2;
+  sint32 spawn_x = 3;
+  sint32 spawn_y = 4;
+  uint32 population = 5;
+  uint32 capacity = 6;
+  string load_level = 7;          // "idle" | "busy" | "crowded" | "full"
+  string overflow_state = 8;      // "idle" | "active" | "closing"
+  int64 close_at_unix = 9;        // Non-zero when satellite town overflow is counting down to close
+  repeated string satellite_ids = 10;
+}
+
+message SatelliteTownInfo {
+  string town_id = 1;
+  string name = 2;
+  string parent_city_id = 3;
+  sint32 spawn_x = 4;
+  sint32 spawn_y = 5;
+  bool active = 6;
+  bool closing = 7;
+  int64 close_at_unix = 8;
+  repeated string open_services = 9; // e.g. "auction", "mail", "storage", "teleport", "quest"
+}
+
+message ListCities {
+  message Request {}
+  message Reply {
+    string world_id = 1;
+    string recommended_city_id = 2;
+    repeated CityInfo cities = 3;
+    repeated SatelliteTownInfo satellites = 4;
+  }
+}
+
+message TeleportCity {
+  message Request {
+    string target_id = 1;    // CityID or active SatelliteTownID
+    bool auto_fallback = 2;  // When true and target city is full, redirect to satellite town or least-loaded city
+  }
+  message Reply {
+    string actual_target_id = 1;
+    string actual_target_name = 2;
+    bool redirected = 3;
+    string redirect_reason = 4;
+    sint32 x = 5;
+    sint32 y = 6;
+  }
+}
+
+service CityService {
+  option (ret.service) = { id_min: 11600, id_max: 11699 };
+
+  rpc ListCities(ListCities.Request) returns (ListCities.Reply) {
+    option (ret.rpc) = { id: 11600, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc TeleportCity(TeleportCity.Request) returns (TeleportCity.Reply) {
+    option (ret.rpc) = { id: 11601, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+}

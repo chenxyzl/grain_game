@@ -75,6 +75,8 @@ const (
 	Rpc_DirectTrade       Rpc_Id = 11403 // TradeService.DirectTrade
 	Rpc_GetRedDots        Rpc_Id = 11500 // RedDotService.GetRedDots
 	Rpc_RedDotPush        Rpc_Id = 11501 // RedDotService.RedDotPush
+	Rpc_ListCities        Rpc_Id = 11600 // CityService.ListCities
+	Rpc_TeleportCity      Rpc_Id = 11601 // CityService.TeleportCity
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -146,6 +148,8 @@ var Rpc_Id_name = map[int32]string{
 	11403: "DirectTrade",
 	11500: "GetRedDots",
 	11501: "RedDotPush",
+	11600: "ListCities",
+	11601: "TeleportCity",
 }
 
 var Rpc_Id_value = map[string]int32{
@@ -217,6 +221,8 @@ var Rpc_Id_value = map[string]int32{
 	"DirectTrade":       11403,
 	"GetRedDots":        11500,
 	"RedDotPush":        11501,
+	"ListCities":        11600,
+	"TeleportCity":      11601,
 }
 
 func (x Rpc_Id) String() string {

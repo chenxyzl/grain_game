@@ -10,8 +10,10 @@ import (
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/meshctrl"
 	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
@@ -65,7 +67,7 @@ func (h *GameplayHub) combatRef(worldID string) (*grain.ActorRef, bool) {
 	if h.sys == nil {
 		return nil, false
 	}
-	ref, err := h.sys.ClusterRef(common.WorldScopedKind(worldID, common.CombatKind), combatActorName)
+	ref, err := meshctrl.CombatRef(h.sys, worldID)
 	return ref, err == nil
 }
 
@@ -115,21 +117,23 @@ func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
 		hp int32
 		ok bool
 	)
-	if ref, hasCluster := h.combatRef(p.ServerID()); hasCluster {
+	if _, hasCluster := h.combatRef(p.ServerID()); hasCluster {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if st, err := grain.Ask[*pbi.CombatUnitStatusReply](ctx, ref, &pbi.CombatUnitStatusReq{Uid: uint64(p.CharID())}); err == nil && st != nil && st.Ok {
+		if st, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatUnitStatusReply](ctx, h.sys, p.ServerID(), &pbi.CombatUnitStatusReq{Uid: uint64(p.CharID())}); err == nil && st != nil && st.Ok {
 			hp, ok = st.Hp, true
 		}
 		snap := attrMod.Recompute(hp, ok)
-		ref.Tell(&pbi.CombatUpsertUnit{
-			Uid:             uint64(p.CharID()),
-			MaxHp:           snap.MaxHp,
-			Attack:          snap.Attack,
-			Defense:         snap.Defense,
-			Faction:         snap.Faction,
-			UpdateStatsOnly: true,
-		})
+		if ref, okRef := h.combatRef(p.ServerID()); okRef {
+			ref.Tell(&pbi.CombatUpsertUnit{
+				Uid:             uint64(p.CharID()),
+				MaxHp:           snap.MaxHp,
+				Attack:          snap.Attack,
+				Defense:         snap.Defense,
+				Faction:         snap.Faction,
+				UpdateStatsOnly: true,
+			})
+		}
 		return snap
 	}
 	return attrMod.Recompute(0, false)
@@ -173,6 +177,7 @@ type playerGameplayRPC struct {
 var (
 	_ rpcx.CombatServiceServer[*iface.ClientCall]     = playerGameplayRPC{}
 	_ rpcx.SeasonRankServiceServer[*iface.ClientCall] = playerGameplayRPC{}
+	_ rpcx.CityServiceServer[*iface.ClientCall]       = playerGameplayRPC{}
 )
 
 // BindPlayerRPCs auto-binds CombatService, SeasonRankService, and MailService onto p's ClientDispatcher.
@@ -203,11 +208,10 @@ func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, 
 	if req.SkillId == 0 {
 		return nil, rpcx.BadRequest("skill_id required")
 	}
-	ref, ok := g.h.combatRef(g.p.ServerID())
-	if !ok {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
-	rep, err := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatLearnSkill{Uid: uint64(g.p.CharID()), SkillId: req.SkillId})
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatLearnSkill{Uid: uint64(g.p.CharID()), SkillId: req.SkillId})
 	if err != nil {
 		return nil, err
 	}
@@ -221,11 +225,10 @@ func (g playerGameplayRPC) SelectTarget(ctx context.Context, _ *iface.ClientCall
 	if req.TargetId == 0 {
 		return nil, rpcx.BadRequest("target_id required")
 	}
-	ref, ok := g.h.combatRef(g.p.ServerID())
-	if !ok {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
-	rep, err := grain.Ask[*pbi.CombatOpReply](ctx, ref, &pbi.CombatSelectTarget{Uid: uint64(g.p.CharID()), TargetId: req.TargetId, Npc: req.Npc})
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatSelectTarget{Uid: uint64(g.p.CharID()), TargetId: req.TargetId, Npc: req.Npc})
 	if err != nil {
 		return nil, err
 	}
@@ -243,12 +246,11 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 	if mountMod.ActiveMount() != 0 && combat.IsOffensiveSkillID(req.SkillId) {
 		return nil, rpcx.Conflict("cannot attack while mounted")
 	}
-	ref, ok := g.h.combatRef(g.p.ServerID())
-	if !ok {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
 	charID := g.p.CharID()
-	cr, err := grain.Ask[*pbi.CombatCastReply](ctx, ref, &pbi.CombatCastSkill{
+	cr, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatCastReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatCastSkill{
 		Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
 	})
 	if err != nil {
@@ -284,13 +286,12 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 }
 
 func (g playerGameplayRPC) Respawn(ctx context.Context, call *iface.ClientCall, _ *ret.Respawn_Request) (*ret.Respawn_Reply, error) {
-	ref, ok := g.h.combatRef(g.p.ServerID())
-	if !ok {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
 	charID := g.p.CharID()
 	spawnPos := world.Point{X: 0, Y: 0}
-	cr, err := grain.Ask[*pbi.CombatRespawnReply](ctx, ref, &pbi.CombatRespawn{
+	cr, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatRespawnReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatRespawn{
 		Uid: uint64(charID), X: spawnPos.X, Y: spawnPos.Y,
 	})
 	if err != nil {
@@ -317,15 +318,14 @@ func (g playerGameplayRPC) SwitchInstance(ctx context.Context, _ *iface.ClientCa
 	if req.MapId == "" {
 		return nil, rpcx.BadRequest("map_id required")
 	}
-	cRef, ok := g.h.combatRef(g.p.ServerID())
-	if !ok {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
 	worldID := g.p.ServerID()
 	if worldID == "" {
 		worldID = common.DefaultWorldID
 	}
-	ir, err := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
+	ir, err := meshctrl.AskCombatWithMeshRetry[*pbi.InstanceSwitchReply](ctx, g.h.sys, g.p.ServerID(), &pbi.InstanceSwitchReq{
 		Uid:         uint64(g.p.CharID()),
 		WorldId:     worldID,
 		MapId:       req.MapId,
@@ -358,6 +358,160 @@ func (g playerGameplayRPC) ClaimSeasonReward(_ context.Context, _ *iface.ClientC
 	return nil, rpcx.NotImplemented("season settlement not enabled")
 }
 
+func (g playerGameplayRPC) ListCities(_ context.Context, _ *iface.ClientCall, _ *ret.ListCities_Request) (*ret.ListCities_Reply, error) {
+	worldID := g.p.ServerID()
+	if worldID == "" {
+		worldID = common.DefaultWorldID
+	}
+	cat := world.DefaultCityCatalog()
+	snap := world.ActiveCityOverflow(worldID)
+	var states map[string]world.CityRuntimeState
+	if snap != nil {
+		states = snap.States
+	}
+	rep := &ret.ListCities_Reply{
+		WorldId:           worldID,
+		RecommendedCityId: cat.RecommendCity(states),
+		Cities:            make([]*ret.CityInfo, 0, len(cat.Cities)),
+		Satellites:        make([]*ret.SatelliteTownInfo, 0, len(cat.Satellites)),
+	}
+	for _, c := range cat.Cities {
+		st, ok := states[c.CityID]
+		if !ok {
+			st = world.CityRuntimeState{
+				CityID:        c.CityID,
+				Capacity:      c.Capacity,
+				LoadLevel:     world.CityLoadIdle,
+				OverflowState: world.CityOverflowIdle,
+			}
+		}
+		rep.Cities = append(rep.Cities, &ret.CityInfo{
+			CityId:        c.CityID,
+			Name:          c.Name,
+			SpawnX:        c.Spawn.X,
+			SpawnY:        c.Spawn.Y,
+			Population:    st.Population,
+			Capacity:      st.Capacity,
+			LoadLevel:     st.LoadLevel,
+			OverflowState: st.OverflowState,
+			CloseAtUnix:   st.CloseAtUnix,
+			SatelliteIds:  append([]string(nil), c.SatelliteIDs...),
+		})
+	}
+	for _, t := range cat.Satellites {
+		parentState := states[t.ParentCityID]
+		svcs := make([]string, 0, len(t.OverflowServices))
+		for _, sv := range t.OverflowServices {
+			svcs = append(svcs, string(sv))
+		}
+		rep.Satellites = append(rep.Satellites, &ret.SatelliteTownInfo{
+			TownId:       t.TownID,
+			Name:         t.Name,
+			ParentCityId: t.ParentCityID,
+			SpawnX:       t.Spawn.X,
+			SpawnY:       t.Spawn.Y,
+			Active:       parentState.IsSatelliteOpen(),
+			Closing:      parentState.OverflowState == world.CityOverflowClosing,
+			CloseAtUnix:  parentState.CloseAtUnix,
+			OpenServices: svcs,
+		})
+	}
+	return rep, nil
+}
+
+func (g playerGameplayRPC) TeleportCity(ctx context.Context, _ *iface.ClientCall, req *ret.TeleportCity_Request) (*ret.TeleportCity_Reply, error) {
+	if req == nil || req.TargetId == "" {
+		return nil, rpcx.BadRequest("target_id required")
+	}
+	worldID := g.p.ServerID()
+	if worldID == "" {
+		worldID = common.DefaultWorldID
+	}
+	cat := world.DefaultCityCatalog()
+	snap := world.ActiveCityOverflow(worldID)
+	var states map[string]world.CityRuntimeState
+	if snap != nil {
+		states = snap.States
+	}
+
+	var (
+		actualID       string
+		actualName     string
+		dest           world.Point
+		redirected     bool
+		redirectReason string
+	)
+	if city, ok := cat.CityByID(req.TargetId); ok {
+		st := states[city.CityID]
+		if st.LoadLevel == world.CityLoadFull {
+			if !req.AutoFallback {
+				return nil, errcode.ErrCityFull.WithParams(city.CityID)
+			}
+			// Prefer an active overflow satellite town of this capital city first; else pick least-loaded city.
+			for _, satID := range city.SatelliteIDs {
+				if sat, okSat := cat.SatelliteByID(satID); okSat && st.IsSatelliteOpen() {
+					actualID = sat.TownID
+					actualName = sat.Name
+					dest = sat.Spawn
+					redirected = true
+					redirectReason = "city_full_redirect_satellite"
+					break
+				}
+			}
+			if actualID == "" {
+				recID := cat.RecommendCity(states)
+				if recCity, okRec := cat.CityByID(recID); okRec && recCity.CityID != city.CityID {
+					actualID = recCity.CityID
+					actualName = recCity.Name
+					dest = recCity.Spawn
+					redirected = true
+					redirectReason = "city_full_redirect_recommended_city"
+				} else {
+					return nil, errcode.ErrCityFull.WithParams(city.CityID)
+				}
+			}
+		} else {
+			actualID = city.CityID
+			actualName = city.Name
+			dest = city.Spawn
+		}
+	} else if sat, ok := cat.SatelliteByID(req.TargetId); ok {
+		parentState := states[sat.ParentCityID]
+		if !parentState.IsSatelliteOpen() {
+			return nil, errcode.ErrSatelliteInactive.WithParams(sat.TownID)
+		}
+		actualID = sat.TownID
+		actualName = sat.Name
+		dest = sat.Spawn
+	} else {
+		return nil, errcode.ErrCityNotFound.WithParams(req.TargetId)
+	}
+
+	charID := g.p.CharID()
+	rx, ry := dest.X, dest.Y
+	attrSnap := giface.GetMust[iface.IAttr](g.p).Snapshot()
+	if g.h.teleportPlayer != nil {
+		mv, err := g.h.teleportPlayer(ctx, worldID, charID, dest.X, dest.Y, attrSnap)
+		if err != nil {
+			return nil, rpcx.Unavailable("world teleport unavailable")
+		}
+		if mv != nil {
+			rx, ry = mv.X, mv.Y
+			g.h.SyncMovement(worldID, charID, mv)
+		}
+	}
+	baseMod := giface.GetMust[iface.IBase](g.p)
+	baseMod.UpdateLocation(baseMod.GetMapId(), baseMod.GetSceneId(), rx, ry)
+	return &ret.TeleportCity_Reply{
+		ActualTargetId:   actualID,
+		ActualTargetName: actualName,
+		Redirected:       redirected,
+		RedirectReason:   redirectReason,
+		X:                rx,
+		Y:                ry,
+	}, nil
+}
+
 // NewClientCall constructs the per-request ClientCall context wired with combat stats refresh
 // and authoritative Avatar attribute synchronization.
 func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(context.Context, *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error)) *iface.ClientCall {
@@ -377,11 +531,10 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 		RefreshStats: func() *pbi.AttrSnapshot { return h.RefreshPlayerStats(p) },
 		SyncAttr:     pushAttr,
 		ApplyCombatEffect: func(ctx context.Context, req iface.CombatItemEffectRequest) (*iface.CombatItemEffectReply, error) {
-			ref, ok := h.combatRef(serverID)
-			if !ok {
+			if _, ok := h.combatRef(serverID); !ok {
 				return nil, iface.ErrCombatEffectUnavailable
 			}
-			rep, err := grain.Ask[*pbi.CombatApplyItemEffectReply](ctx, ref, &pbi.CombatApplyItemEffect{
+			rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatApplyItemEffectReply](ctx, h.sys, serverID, &pbi.CombatApplyItemEffect{
 				Uid:             uint64(charID),
 				HealAmount:      req.HealAmount,
 				BuffAttackBonus: req.BuffAttackBonus,

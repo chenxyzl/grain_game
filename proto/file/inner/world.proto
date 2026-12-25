@@ -237,3 +237,248 @@ message InstanceSwitchReply {
   string map_id = 4;
   string scene_id = 5;
 }
+
+// ============================================================================
+// E02: Dynamic Server Meshing, Live World Handover, and Layerless City Relief
+// ============================================================================
+
+message MeshCellProto {
+  string cell_id = 1;
+  string world_id = 2;
+  string scene_id = 3;
+  sint32 min_x = 4;
+  sint32 min_y = 5;
+  sint32 max_x = 6;
+  sint32 max_y = 7;
+  string slot_id = 8;
+  uint64 cell_epoch = 9;
+  string state = 10;         // "active" | "draining" | "handing_over" | "splitting" | "merging"
+  string parent_id = 11;
+  string split_axis = 12;    // "" | "x" | "y"
+  sint32 split_coord = 13;
+  uint32 entity_count = 14;
+}
+
+message MeshTopologySnapshot {
+  string world_id = 1;
+  uint64 topology_epoch = 2;
+  string combat_slot_id = 3;
+  uint64 combat_epoch = 4;
+  repeated MeshCellProto cells = 5;
+  repeated string active_slots = 6;
+  repeated string draining_slots = 7;
+  int64 updated_at_unix = 8;
+}
+
+// Region live handover messages (Freeze/Export -> Import -> Cutover -> Commit/Abort).
+message RegionSnapshot {
+  string world_id = 1;
+  string scene_id = 2;
+  string cell_id = 3;
+  sint32 min_x = 4;
+  sint32 min_y = 5;
+  sint32 max_x = 6;
+  sint32 max_y = 7;
+  uint64 cell_epoch = 8;
+  int64 feed_started = 9;
+  uint64 journal_version = 10;
+  repeated SpatialBody bodies = 11;
+  repeated SpatialZone closed = 12;
+}
+
+message RegionHandoverExportReq {
+  string handover_id = 1;
+  string target_slot_id = 2;
+  uint64 next_epoch = 3;
+  // Optional split bounds: when empty, exports entire region; when set, filters bodies/zones into sub-bounds.
+  repeated MeshCellProto split_targets = 4;
+}
+
+message RegionHandoverExportReply {
+  bool ok = 1;
+  string msg = 2;
+  repeated RegionSnapshot snapshots = 3;
+}
+
+message RegionHandoverImportReq {
+  string handover_id = 1;
+  RegionSnapshot snapshot = 2;
+  bool merge_append = 3; // When true, merges incoming snapshot into existing bodies/zones for cell merge
+}
+
+message RegionHandoverImportReply {
+  bool ok = 1;
+  string msg = 2;
+}
+
+message RegionHandoverCommitReq {
+  string handover_id = 1;
+  uint64 new_topology_epoch = 2;
+}
+
+message RegionHandoverAbortReq {
+  string handover_id = 1;
+}
+
+message RegionHandoverAck {
+  bool ok = 1;
+  string msg = 2;
+}
+
+// CombatActor live handover messages (lossless transfer of combat units, cooldowns, buffs, NPC timers, instances).
+message CombatBuffSnapshot {
+  uint32 skill_id = 1;
+  int32 attack_bonus = 2;
+  int64 expires_at_unix_nano = 3;
+}
+
+message CombatCooldownSnapshot {
+  uint32 skill_id = 1;
+  int64 ready_at_unix_nano = 2;
+}
+
+message CombatUnitSnapshot {
+  uint64 uid = 1;
+  bool npc = 2;
+  sint32 x = 3;
+  sint32 y = 4;
+  int32 max_hp = 5;
+  int32 current_hp = 6;
+  int32 attack = 7;
+  int32 defense = 8;
+  uint32 faction = 9;
+  bool in_safe_zone = 10;
+  repeated uint32 learned_skills = 11;
+  bool has_target = 12;
+  uint64 target_uid = 13;
+  bool target_npc = 14;
+  repeated CombatCooldownSnapshot cooldowns = 15;
+  repeated CombatBuffSnapshot buffs = 16;
+  repeated string seen_casts = 17;
+  bool dead = 18;
+  int64 npc_respawn_at_unix_nano = 19; // Remaining NPC respawn deadline when dead
+}
+
+message CombatInstanceSnapshot {
+  string world_id = 1;
+  string map_id = 2;
+  string scene_id = 3;
+}
+
+message CombatSnapshot {
+  string world_id = 1;
+  uint64 combat_epoch = 2;
+  repeated CombatUnitSnapshot units = 3;
+  repeated CombatInstanceSnapshot instances = 4;
+}
+
+message CombatHandoverExportReq {
+  string handover_id = 1;
+  string target_slot_id = 2;
+  uint64 next_epoch = 3;
+}
+
+message CombatHandoverExportReply {
+  bool ok = 1;
+  string msg = 2;
+  CombatSnapshot snapshot = 3;
+}
+
+message CombatHandoverImportReq {
+  string handover_id = 1;
+  CombatSnapshot snapshot = 2;
+}
+
+message CombatHandoverCommitReq {
+  string handover_id = 1;
+  uint64 new_epoch = 2;
+}
+
+message CombatHandoverAbortReq {
+  string handover_id = 1;
+}
+
+// MeshController control-plane messages.
+message MeshRegisterSlotReq {
+  string world_id = 1;
+  string slot_id = 2;
+  uint64 node_id = 3;
+}
+
+message MeshRegisterSlotReply {
+  bool ok = 1;
+  string msg = 2;
+  MeshTopologySnapshot topology = 3;
+}
+
+message MeshDrainSlotReq {
+  string world_id = 1;
+  string from_slot_id = 2;
+  string to_slot_id = 3; // Optional: when empty, controller selects healthy non-draining target slot(s)
+}
+
+message MeshDrainSlotReply {
+  bool ok = 1;
+  string msg = 2;
+  uint32 migrated_cells = 3;
+  bool combat_migrated = 4;
+  MeshTopologySnapshot topology = 5;
+}
+
+message MeshSplitCellReq {
+  string world_id = 1;
+  string cell_id = 2;
+  string target_slot_id = 3;
+  string axis = 4;        // Optional: "x" or "y"; empty lets controller pick longest axis
+  sint32 split_coord = 5; // Optional: cell-aligned split coordinate; 0 lets controller pick midpoint
+}
+
+message MeshSplitCellReply {
+  bool ok = 1;
+  string msg = 2;
+  MeshTopologySnapshot topology = 3;
+}
+
+message MeshMergeCellsReq {
+  string world_id = 1;
+  string cell_a_id = 2;
+  string cell_b_id = 3;
+  string target_slot_id = 4;
+}
+
+message MeshMergeCellsReply {
+  bool ok = 1;
+  string msg = 2;
+  MeshTopologySnapshot topology = 3;
+}
+
+message MeshTopologyQuery {
+  string world_id = 1;
+}
+
+// Layerless city population & satellite overflow synchronization.
+message CityLoadReport {
+  string world_id = 1;
+  string city_id = 2;
+  uint32 population = 3;
+}
+
+message CityOverflowEntry {
+  string city_id = 1;
+  uint32 population = 2;
+  uint32 capacity = 3;
+  string load_level = 4;
+  string overflow_state = 5; // "idle" | "active" | "closing"
+  int64 close_at_unix = 6;
+}
+
+message CityOverflowUpdate {
+  string world_id = 1;
+  uint64 version = 2;
+  repeated CityOverflowEntry entries = 3;
+  int64 updated_at_unix = 4;
+}
+
+message CityStatusQuery {
+  string world_id = 1;
+}

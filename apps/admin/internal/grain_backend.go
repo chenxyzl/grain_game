@@ -177,3 +177,60 @@ func (b *GrainClusterBackend) TableVersions(_ context.Context) ([]TableNodeAckVi
 	})
 	return out, nil
 }
+
+func (b *GrainClusterBackend) meshControllerRef() (*grain.ActorRef, error) {
+	if b.sys == nil {
+		return nil, errors.New("grain system unavailable")
+	}
+	return b.sys.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName)
+}
+
+func (b *GrainClusterBackend) MeshTopology(ctx context.Context, worldID string) (*pbi.MeshTopologySnapshot, error) {
+	ref, err := b.meshControllerRef()
+	if err != nil {
+		return nil, err
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return grain.Ask[*pbi.MeshTopologySnapshot](askCtx, ref, &pbi.MeshTopologyQuery{WorldId: worldID})
+}
+
+func (b *GrainClusterBackend) MeshDrainSlot(ctx context.Context, req *pbi.MeshDrainSlotReq) (*pbi.MeshDrainSlotReply, error) {
+	ref, err := b.meshControllerRef()
+	if err != nil {
+		return nil, err
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return grain.Ask[*pbi.MeshDrainSlotReply](askCtx, ref, req)
+}
+
+func (b *GrainClusterBackend) MeshSplitCell(ctx context.Context, req *pbi.MeshSplitCellReq) (*pbi.MeshSplitCellReply, error) {
+	ref, err := b.meshControllerRef()
+	if err != nil {
+		return nil, err
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return grain.Ask[*pbi.MeshSplitCellReply](askCtx, ref, req)
+}
+
+func (b *GrainClusterBackend) MeshMergeCells(ctx context.Context, req *pbi.MeshMergeCellsReq) (*pbi.MeshMergeCellsReply, error) {
+	ref, err := b.meshControllerRef()
+	if err != nil {
+		return nil, err
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return grain.Ask[*pbi.MeshMergeCellsReply](askCtx, ref, req)
+}
+
+func (b *GrainClusterBackend) CityStatus(ctx context.Context, worldID string) (*pbi.CityOverflowUpdate, error) {
+	ref, err := b.meshControllerRef()
+	if err != nil {
+		return nil, err
+	}
+	askCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return grain.Ask[*pbi.CityOverflowUpdate](askCtx, ref, &pbi.CityStatusQuery{WorldId: worldID})
+}

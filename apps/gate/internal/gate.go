@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/security"
+	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -552,6 +554,8 @@ func (g *GateServer) Started() error {
 	g.System().Subscribe(g.Self(), &pbi.SessionKick{})
 	g.System().Subscribe(g.Self(), &pbi.DirectPush{})
 	g.System().Subscribe(g.Self(), &pbi.OpsRuntimeConfig{})
+	g.System().Subscribe(g.Self(), &pbi.MeshTopologySnapshot{})
+	g.System().Subscribe(g.Self(), &pbi.CityOverflowUpdate{})
 	if _, err := g.ScheduleRepeated(time.Second, time.Second, &pbi.AreaFlush{}); err != nil {
 		return err
 	}
@@ -567,6 +571,8 @@ func (g *GateServer) PreStop() {
 	g.System().Unsubscribe(g.Self(), &pbi.SessionKick{})
 	g.System().Unsubscribe(g.Self(), &pbi.DirectPush{})
 	g.System().Unsubscribe(g.Self(), &pbi.OpsRuntimeConfig{})
+	g.System().Unsubscribe(g.Self(), &pbi.MeshTopologySnapshot{})
+	g.System().Unsubscribe(g.Self(), &pbi.CityOverflowUpdate{})
 	if srv := g.transportSrv.Swap(nil); srv != nil {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = srv.Shutdown(shutCtx)
@@ -596,6 +602,14 @@ func (g *GateServer) Receive(ctx grain.Context) {
 		g.KickAccount(identity.AccountID(msg.AccountId), msg.NewConnGen)
 	case *pbi.DirectPush:
 		g.DeliverDirectPush(msg)
+	case *pbi.MeshTopologySnapshot:
+		if msg != nil {
+			world.PublishMeshTopology(world.MeshTopologyFromProto(msg))
+		}
+	case *pbi.CityOverflowUpdate:
+		if msg != nil {
+			world.PublishCityOverflow(msg)
+		}
 	case *pbi.OpsRuntimeConfig:
 		if msg != nil && (msg.Target == "" || msg.Target == common.OpsTargetAll || msg.Target == common.OpsTargetGate) {
 			if msg.HasAllowGuest {
@@ -645,16 +659,25 @@ func (g *GateServer) IsRPCDisabled(rpcID int32) bool {
 }
 
 func ready(nodes []grain.NodeInfo, serverID string) bool {
-	required := []string{
-		common.PlayerKind,
-		common.WorldScopedKind(serverID, common.AvatarKind),
-		common.WorldScopedKind(serverID, common.EastKind),
-		common.WorldScopedKind(serverID, common.WestKind),
+	hasKind := func(kind string) bool {
+		return slices.ContainsFunc(nodes, func(n grain.NodeInfo) bool { return slices.Contains(n.Kinds, kind) })
 	}
-	for _, kind := range required {
-		if !slices.ContainsFunc(nodes, func(n grain.NodeInfo) bool { return slices.Contains(n.Kinds, kind) }) {
-			return false
-		}
+	if !hasKind(common.PlayerKind) || !hasKind(common.WorldScopedKind(serverID, common.AvatarKind)) {
+		return false
 	}
-	return true
+	if hasKind(common.WorldScopedKind(serverID, common.EastKind)) && hasKind(common.WorldScopedKind(serverID, common.WestKind)) {
+		return true
+	}
+	// Dynamic Server Meshing mode: accept any active slot-pinned mesh_region host for this world.
+	wID := strings.TrimSpace(serverID)
+	if wID == "" {
+		wID = common.DefaultWorldID
+	}
+	meshPrefix := wID + ":mesh:"
+	meshSuffix := ":" + common.MeshRegionBaseKind
+	return slices.ContainsFunc(nodes, func(n grain.NodeInfo) bool {
+		return slices.ContainsFunc(n.Kinds, func(k string) bool {
+			return strings.HasPrefix(k, meshPrefix) && strings.HasSuffix(k, meshSuffix)
+		})
+	})
 }

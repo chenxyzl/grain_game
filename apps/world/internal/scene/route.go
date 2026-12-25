@@ -21,9 +21,12 @@ var (
 )
 
 type participant struct {
-	key  point
-	ref  *grain.ActorRef
-	view *pbi.RegionView
+	key    point
+	cellID string
+	cell   world.MeshCell
+	isMesh bool
+	ref    *grain.ActorRef
+	view   *pbi.RegionView
 }
 
 func (b *behavior) request(ref *grain.ActorRef, r *pbi.RegionOp) (*pbi.RegionView, error) {
@@ -45,10 +48,23 @@ func zoneOwner(z *pbi.SpatialZone) point {
 	return p.Region()
 }
 
-// route 按坐标顺序仅锁定与本次查询相交的 Region。
+// route 按坐标顺序仅锁定与本次查询相交的 Region（或 Dynamic Server Meshing 的动态 MeshCell）。
+// 若命中热移交切流瞬间的 errMeshRedirect，毫秒级透明重试以实现 World 零停服无感切换；
 // 若首次携非零历史存档坐标进图时目标点越界、满员或被封锁（errSpawnFallback），自动回退到原点安全出生。
 func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
-	out, err := b.routeOnce(input)
+	var (
+		out *ret.Move_Reply
+		err error
+	)
+	for attempt := range meshRedirectMaxAttempts {
+		out, err = b.routeOnce(input)
+		if !isMeshRedirectErr(err) {
+			break
+		}
+		if attempt+1 < meshRedirectMaxAttempts {
+			time.Sleep(meshRedirectBackoff)
+		}
+	}
 	if err != nil && b.last.IsZero() && input.HasSpawn && (input.SpawnX != 0 || input.SpawnY != 0) && strings.Contains(err.Error(), errSpawnFallback.Error()) {
 		fallback := proto.CloneOf(input)
 		fallback.HasSpawn = false
@@ -78,7 +94,23 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		}
 	}()
 	token := rand.Text()
-	source, err := regionRef(b.System(), b.worldID, b.pos.Region())
+	topo := world.ActiveMeshTopology(b.worldID)
+	var (
+		source     *grain.ActorRef
+		sourceCell world.MeshCell
+		useMesh    bool
+		err        error
+	)
+	if topo != nil {
+		if mc, ok := topo.ResolvePoint(b.pos); ok {
+			source, err = meshCellRef(b.System(), b.worldID, mc)
+			sourceCell = mc
+			useMesh = true
+		}
+	}
+	if !useMesh {
+		source, err = regionRef(b.System(), b.worldID, b.pos.Region())
+	}
 	if err != nil {
 		retErr = err
 		return nil, err
@@ -97,8 +129,8 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	if b.pos == (point{}) {
 		pad = 10000
 	}
-	lo := point{X: b.pos.X - pad, Y: b.pos.Y - pad}.Region()
-	hi := point{X: b.pos.X + pad, Y: b.pos.Y + pad}.Region()
+	boxLo := point{X: b.pos.X - pad, Y: b.pos.Y - pad}
+	boxHi := point{X: b.pos.X + pad, Y: b.pos.Y + pad}
 	var parts []participant
 	defer func() {
 		for _, p := range parts {
@@ -108,10 +140,10 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	solve := &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_SOLVE, Input: input, Frame: frame.Frame, Rx: b.pos.Region().X, Ry: b.pos.Region().Y}
 
 	var previous *pbi.SpatialBody
-	for x := lo.X; x <= hi.X; x++ {
-		for y := lo.Y; y <= hi.Y; y++ {
-			key := point{X: x, Y: y}
-			ref, err := regionRef(b.System(), b.worldID, key)
+	if useMesh {
+		cells := topo.CellsInBox(boxLo, boxHi)
+		for _, mc := range cells {
+			ref, err := meshCellRef(b.System(), b.worldID, mc)
 			if err != nil {
 				retErr = err
 				return nil, err
@@ -121,17 +153,45 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 				retErr = err
 				return nil, err
 			}
-			parts = append(parts, participant{key, ref, view})
-			if key != b.pos.Region() {
-				solve.Peers = append(solve.Peers, &pbi.RegionCursor{X: x, Y: y})
+			key := mc.CenterRegion()
+			parts = append(parts, participant{key: key, cellID: mc.CellID, cell: mc, isMesh: true, ref: ref, view: view})
+			if mc.CellID != sourceCell.CellID {
+				solve.Peers = append(solve.Peers, &pbi.RegionCursor{X: key.X, Y: key.Y, Generation: mc.CellID})
 			}
 			for _, v := range view.Bodies {
 				if v.Uid == input.Uid && v.Npc == input.Npc {
 					previous = v
 				}
 			}
-
 			solve.Closed = append(solve.Closed, view.Closed...)
+		}
+	} else {
+		lo := boxLo.Region()
+		hi := boxHi.Region()
+		for x := lo.X; x <= hi.X; x++ {
+			for y := lo.Y; y <= hi.Y; y++ {
+				key := point{X: x, Y: y}
+				ref, err := regionRef(b.System(), b.worldID, key)
+				if err != nil {
+					retErr = err
+					return nil, err
+				}
+				view, err := b.request(ref, &pbi.RegionOp{Token: token, Input: input})
+				if err != nil {
+					retErr = err
+					return nil, err
+				}
+				parts = append(parts, participant{key: key, ref: ref, view: view})
+				if key != b.pos.Region() {
+					solve.Peers = append(solve.Peers, &pbi.RegionCursor{X: x, Y: y})
+				}
+				for _, v := range view.Bodies {
+					if v.Uid == input.Uid && v.Npc == input.Npc {
+						previous = v
+					}
+				}
+				solve.Closed = append(solve.Closed, view.Closed...)
+			}
 		}
 	}
 	if previous == nil && !spawning && b.pos != (point{}) {
@@ -148,8 +208,14 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	next := point{X: body.X, Y: body.Y}
 	var dest *participant
 	for i := range parts {
-		if parts[i].key == next.Region() {
+		if parts[i].isMesh {
+			if parts[i].cell.Contains(next, topo.WorldHalfCm) {
+				dest = &parts[i]
+				break
+			}
+		} else if parts[i].key == next.Region() {
 			dest = &parts[i]
+			break
 		}
 	}
 	if dest == nil {
@@ -158,11 +224,17 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	}
 	apply := func(p participant, rollback bool) error {
 		op := &pbi.RegionOp{Token: token, Phase: pbi.RegionOp_APPLY}
-		if p.key == next.Region() || p.key == b.pos.Region() {
+		isDest := p.key == next.Region()
+		isSrc := p.key == b.pos.Region()
+		if p.isMesh {
+			isDest = p.cellID == dest.cellID
+			isSrc = p.cellID == sourceCell.CellID
+		}
+		if isDest || isSrc {
 			op.Body = body
-			op.Remove = p.key != next.Region()
+			op.Remove = !isDest
 			if rollback {
-				op.Remove = previous == nil || p.key != b.pos.Region()
+				op.Remove = previous == nil || !isSrc
 				if previous != nil {
 					op.Body = previous
 				}
@@ -183,8 +255,19 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 			}
 		}
 		for _, z := range v.Closed {
-			if affected(z) && zoneOwner(z) == p.key {
-				op.Closed = append(op.Closed, z)
+			if affected(z) {
+				if p.isMesh {
+					pt := point{X: z.X, Y: z.Y}
+					if !z.Disk {
+						pt.X *= 3200
+						pt.Y *= 3200
+					}
+					if p.cell.Contains(pt, topo.WorldHalfCm) {
+						op.Closed = append(op.Closed, z)
+					}
+				} else if zoneOwner(z) == p.key {
+					op.Closed = append(op.Closed, z)
+				}
 			}
 		}
 		if op.Body == nil && len(op.Closed) == 0 && len(p.view.Closed) == 0 {
@@ -218,8 +301,7 @@ func (b *behavior) leave(uid uint64) error {
 	if b.last.IsZero() {
 		return nil
 	}
-	key := b.pos.Region()
-	ref, err := regionRef(b.System(), b.worldID, key)
+	ref, err := regionRefForPoint(b.System(), b.worldID, b.pos)
 	if err != nil {
 		return err
 	}
@@ -246,6 +328,19 @@ func (b *behavior) leave(uid uint64) error {
 	return nil
 }
 
+func meshCellRef(sys *grain.System, worldID string, mc world.MeshCell) (*grain.ActorRef, error) {
+	return sys.ClusterRef(common.MeshSlotRegionKind(worldID, mc.SlotID), mc.ActorName())
+}
+
+func regionRefForPoint(sys *grain.System, worldID string, p point) (*grain.ActorRef, error) {
+	if topo := world.ActiveMeshTopology(worldID); topo != nil {
+		if mc, ok := topo.ResolvePoint(p); ok {
+			return meshCellRef(sys, worldID, mc)
+		}
+	}
+	return regionRef(sys, worldID, p.Region())
+}
+
 func regionRef(sys *grain.System, worldID string, k point) (*grain.ActorRef, error) {
 	kind := East
 	if k.X < 0 {
@@ -262,9 +357,21 @@ func (a *regionActor) refresh(r *pbi.RegionOp) error {
 	if a.ghosts == nil {
 		a.ghosts = make(map[point]*mirror)
 	}
+	topo := world.ActiveMeshTopology(a.worldID)
 	for _, peer := range r.Peers {
 		key := point{X: peer.X, Y: peer.Y}
-		ref, err := regionRef(a.System(), a.worldID, key)
+		var (
+			ref *grain.ActorRef
+			err error
+		)
+		if topo != nil && peer.Generation != "" {
+			if mc, ok := topo.CellByID(peer.Generation); ok {
+				ref, err = meshCellRef(a.System(), a.worldID, mc)
+			}
+		}
+		if ref == nil && err == nil {
+			ref, err = regionRef(a.System(), a.worldID, key)
+		}
 		if err != nil {
 			return err
 		}

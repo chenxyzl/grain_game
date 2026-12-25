@@ -11,6 +11,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/table"
+	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 )
 
@@ -58,6 +59,8 @@ func (a *Agent) Started() error {
 	a.started = true
 	if sys := a.System(); sys != nil {
 		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+		sys.Subscribe(a.Self(), &pbi.MeshTopologySnapshot{})
+		sys.Subscribe(a.Self(), &pbi.CityOverflowUpdate{})
 		if a.enableTableReload {
 			if meta := table.ActiveRelease(); meta != nil {
 				a.publishAck(a.buildAck(meta, ""))
@@ -71,17 +74,28 @@ func (a *Agent) PreStop() {
 	if a.started {
 		if sys := a.System(); sys != nil {
 			sys.Unsubscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+			sys.Unsubscribe(a.Self(), &pbi.MeshTopologySnapshot{})
+			sys.Unsubscribe(a.Self(), &pbi.CityOverflowUpdate{})
 		}
 	}
 	a.started = false
 }
 
 func (a *Agent) Receive(ctx grain.Context) {
-	msg, ok := ctx.Message().(*pbi.OpsRuntimeConfig)
-	if !ok || msg == nil {
-		return
+	switch msg := ctx.Message().(type) {
+	case *pbi.OpsRuntimeConfig:
+		if msg != nil {
+			a.ApplyOpsConfig(msg)
+		}
+	case *pbi.MeshTopologySnapshot:
+		if msg != nil {
+			world.PublishMeshTopology(world.MeshTopologyFromProto(msg))
+		}
+	case *pbi.CityOverflowUpdate:
+		if msg != nil {
+			world.PublishCityOverflow(msg)
+		}
 	}
-	a.ApplyOpsConfig(msg)
 }
 
 // ApplyOpsConfig processes a single OpsRuntimeConfig broadcast synchronously inside the Actor.

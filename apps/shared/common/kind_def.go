@@ -19,8 +19,11 @@ const (
 	AdminKind        = "game_admin"
 	SeasonRankKind   = "season_rank"
 	SchedulerKind    = "scheduler"
-	CombatKind       = "combat"
-	NodeOpsAgentKind = "node_ops_agent"
+	CombatKind         = "combat"
+	NodeOpsAgentKind   = "node_ops_agent"
+	MeshControllerKind = "mesh_controller"
+	MeshRegionBaseKind = "mesh_region"
+	MeshCombatBaseKind = "mesh_combat"
 
 	// Ops runtime config target selectors shared across Admin, Gate, Game, and World nodes.
 	OpsTargetAll   = "all"
@@ -34,6 +37,8 @@ const (
 	SchedulerSingletonName = "singleton"
 	// SeasonRankSingletonName is the canonical actor name for the singleton SeasonRankActor.
 	SeasonRankSingletonName = "global"
+	// MeshControllerSingletonName is the canonical actor name for the lock-free Dynamic Server Meshing control plane.
+	MeshControllerSingletonName = "singleton"
 
 	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
 	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).
@@ -42,6 +47,10 @@ const (
 	// TableReleaseExtKey is the Grain SetNodeExtData subKey under which each node publishes
 	// its currently loaded Excel configuration table version & SHA-256 ACK in etcd.
 	TableReleaseExtKey = "table_release"
+
+	// MeshTopologyExtKey is the Grain SetNodeExtData subKey under which the MeshController publishes
+	// the authoritative Dynamic Server Meshing topology and city overflow state in etcd.
+	MeshTopologyExtKey = "mesh_topology"
 )
 
 // GateEndpointRecord describes a single Gate node's advertised protocol endpoints in etcd.
