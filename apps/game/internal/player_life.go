@@ -21,6 +21,7 @@ func (p *Player) onTick() {
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
 	}
+	p.FlushRedDots()
 	// Last step of every tick: trigger incremental dirty save when saveInterval has elapsed.
 	// On error, lastSaveAt is not advanced so the next tick retries automatically.
 	if p.onFlush != nil && (p.saveInterval <= 0 || p.lastSaveAt.IsZero() || now.Sub(p.lastSaveAt) >= p.saveInterval) {

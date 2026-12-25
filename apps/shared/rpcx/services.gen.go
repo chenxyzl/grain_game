@@ -173,6 +173,16 @@ func BindQuestService[C any](d *Dispatcher[C], srv QuestServiceServer[C]) {
 	Handle(d, ret.Rpc_ClaimQuestReward, srv.ClaimQuestReward)
 }
 
+// RedDotServiceServer is the compile-time checked RPC contract for RedDotService (ret/reddot.proto).
+type RedDotServiceServer[C any] interface {
+	GetRedDots(ctx context.Context, call C, req *ret.GetRedDots_Request) (*ret.GetRedDots_Reply, error)
+}
+
+// BindRedDotService binds every RPC method of RedDotService onto d with zero reflection.
+func BindRedDotService[C any](d *Dispatcher[C], srv RedDotServiceServer[C]) {
+	Handle(d, ret.Rpc_GetRedDots, srv.GetRedDots)
+}
+
 // SeasonRankServiceServer is the compile-time checked RPC contract for SeasonRankService (ret/progression.proto).
 type SeasonRankServiceServer[C any] interface {
 	GetSeasonRank(ctx context.Context, call C, req *ret.GetSeasonRank_Request) (*ret.GetSeasonRank_Reply, error)
@@ -272,6 +282,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(QuestServiceServer[C]); ok {
 		BindQuestService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(RedDotServiceServer[C]); ok {
+		BindRedDotService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(SeasonRankServiceServer[C]); ok {

@@ -16,8 +16,13 @@ func TestReloadRealExcelTablesSplitSheetsAliasesIDSegmentsAndCrossChecks(t *test
 		t.Fatalf("Reload real table dir failed: %v", err)
 	}
 	tbl := table.Get()
-	if tbl == nil || tbl.ItemTable == nil || tbl.EffectTable == nil || tbl.DropTable == nil {
-		t.Fatalf("expected all tables loaded, got %+v", tbl)
+	if tbl == nil || tbl.ItemTable == nil || tbl.EffectTable == nil || tbl.DropTable == nil ||
+		tbl.ConditionTable == nil || tbl.ConstTable == nil || tbl.MailTable == nil {
+		t.Fatalf("expected all 6 tables loaded, got %+v", tbl)
+	}
+	if tbl.ConditionTable.Len() < 8 || tbl.ConstTable.GetInt64(table.ConstStarterGold, 0) != 200 || tbl.MailTable.GetById(1) == nil {
+		t.Fatalf("unexpected condition/const/mail table contents: cond=%d gold=%d mail1=%+v",
+			tbl.ConditionTable.Len(), tbl.ConstTable.GetInt64(table.ConstStarterGold, 0), tbl.MailTable.GetById(1))
 	}
 
 	// 1. Split sheet merging across 物品-装备 (5) + 物品-消耗品 (6) + 物品-材料 (1) + 物品-任务 (1) = 13 items!
@@ -75,7 +80,7 @@ func TestReloadRejectsBrokenForeignKeyAndMalformedTemplateID(t *testing.T) {
 	copyTables := func(t *testing.T) string {
 		t.Helper()
 		tmp := t.TempDir()
-		for _, name := range []string{"别名.xlsx", "物品.xlsx", "效果.xlsx", "掉落包.xlsx"} {
+		for _, name := range []string{"别名.xlsx", "物品.xlsx", "效果.xlsx", "掉落包.xlsx", "条件.xlsx", "常量.xlsx", "邮件.xlsx"} {
 			raw, err := os.ReadFile(filepath.Join("../../../table", name))
 			if err != nil {
 				t.Fatal(err)

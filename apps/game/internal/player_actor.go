@@ -16,6 +16,7 @@ import (
 	"grain_game/apps/game/internal/impl/mail"
 	"grain_game/apps/game/internal/impl/mount"
 	"grain_game/apps/game/internal/impl/quest"
+	"grain_game/apps/game/internal/impl/reddot"
 	"grain_game/apps/game/internal/impl/wallet"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/gameclock"
@@ -44,6 +45,7 @@ type Player struct {
 	cancelTick          context.CancelFunc
 	onFlush             func(mode iface.SaveMode) error
 	onIdleStop          func()
+	onPushRedDot        func(notify *ret.RedDotNotify)
 	saveInterval        time.Duration
 	idleTimeout         time.Duration
 	ephemeralIdleTTL    time.Duration
@@ -91,6 +93,7 @@ func NewPlayer() *Player {
 	p.RegisterModule[iface.IAchievement](&achievement.Achievement{})
 	p.RegisterModule[iface.IAttr](&attr.Attr{})
 	p.RegisterModule[iface.IMails](&mail.Mails{})
+	p.RegisterModule[iface.IRedDot](&reddot.RedDot{})
 	p.Handle(func(_ grain.Context, _ *pbi.Tick) {
 		p.onTick()
 	})
@@ -364,6 +367,21 @@ func (p *Player) IsOnlineSession() bool {
 		return false
 	}
 	return true
+}
+
+// FlushRedDots coalesces dirty red-dot badge changes and pushes a single RedDotNotify
+// when the player has an active online session.
+func (p *Player) FlushRedDots() {
+	if p == nil || !p.loaded || p.onPushRedDot == nil || !p.IsOnlineSession() {
+		return
+	}
+	rd, ok := giface.Get[iface.IRedDot](p)
+	if !ok {
+		return
+	}
+	if notify := rd.FlushDirty(); notify != nil {
+		p.onPushRedDot(notify)
+	}
 }
 
 func (p *Player) PreStop() {

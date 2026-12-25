@@ -9,6 +9,7 @@ import (
 	"reflect"
 
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -127,6 +128,14 @@ func (d *Dispatcher[C]) Dispatch(ctx context.Context, call C, req *ret.ReqPack) 
 	}
 	out, err := h(ctx, call, req.Data)
 	if err != nil {
+		if bizErr, ok := errcode.As(err); ok {
+			reply.Code = bizErr.Code
+			reply.Msg = bizErr.Msg
+			if len(bizErr.Params) > 0 {
+				reply.ErrParams = append([]string(nil), bizErr.Params...)
+			}
+			return reply
+		}
 		var rpcErr *Error
 		if errors.As(err, &rpcErr) {
 			reply.Code = rpcErr.Code

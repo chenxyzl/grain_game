@@ -83,11 +83,12 @@ func (x *ReqPack) GetData() []byte {
 
 type ReplyPack struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sn            uint64                 `protobuf:"varint,1,opt,name=sn,proto3" json:"sn,omitempty"`       // Matching client sequence number (0 for server push)
-	RpcId         int32                  `protobuf:"varint,2,opt,name=rpcId,proto3" json:"rpcId,omitempty"` // Matching RPC ID
-	Code          int32                  `protobuf:"varint,3,opt,name=code,proto3" json:"code,omitempty"`   // 0 = OK, non-zero = error code
-	Data          []byte                 `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`    // Serialized protobuf reply / push payload
-	Msg           string                 `protobuf:"bytes,5,opt,name=msg,proto3" json:"msg,omitempty"`      // Optional human-readable error message
+	Sn            uint64                 `protobuf:"varint,1,opt,name=sn,proto3" json:"sn,omitempty"`                               // Matching client sequence number (0 for server push)
+	RpcId         int32                  `protobuf:"varint,2,opt,name=rpcId,proto3" json:"rpcId,omitempty"`                         // Matching RPC ID
+	Code          int32                  `protobuf:"varint,3,opt,name=code,proto3" json:"code,omitempty"`                           // 0 = OK, 400..503 = transport/auth status, 100000+ = structured business error code
+	Data          []byte                 `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`                            // Serialized protobuf reply / push payload
+	Msg           string                 `protobuf:"bytes,5,opt,name=msg,proto3" json:"msg,omitempty"`                              // Optional human-readable fallback message
+	ErrParams     []string               `protobuf:"bytes,6,rep,name=err_params,json=errParams,proto3" json:"err_params,omitempty"` // Optional positional localization parameters paired with code
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +158,13 @@ func (x *ReplyPack) GetMsg() string {
 	return ""
 }
 
+func (x *ReplyPack) GetErrParams() []string {
+	if x != nil {
+		return x.ErrParams
+	}
+	return nil
+}
+
 var File_ret_wire_proto protoreflect.FileDescriptor
 
 const file_ret_wire_proto_rawDesc = "" +
@@ -165,13 +173,15 @@ const file_ret_wire_proto_rawDesc = "" +
 	"\aReqPack\x12\x0e\n" +
 	"\x02sn\x18\x01 \x01(\x04R\x02sn\x12\x14\n" +
 	"\x05rpcId\x18\x02 \x01(\x05R\x05rpcId\x12\x12\n" +
-	"\x04data\x18\x04 \x01(\fR\x04data\"k\n" +
+	"\x04data\x18\x04 \x01(\fR\x04data\"\x8a\x01\n" +
 	"\tReplyPack\x12\x0e\n" +
 	"\x02sn\x18\x01 \x01(\x04R\x02sn\x12\x14\n" +
 	"\x05rpcId\x18\x02 \x01(\x05R\x05rpcId\x12\x12\n" +
 	"\x04code\x18\x03 \x01(\x05R\x04code\x12\x12\n" +
 	"\x04data\x18\x04 \x01(\fR\x04data\x12\x10\n" +
-	"\x03msg\x18\x05 \x01(\tR\x03msgB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
+	"\x03msg\x18\x05 \x01(\tR\x03msg\x12\x1d\n" +
+	"\n" +
+	"err_params\x18\x06 \x03(\tR\terrParamsB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
 	file_ret_wire_proto_rawDescOnce sync.Once

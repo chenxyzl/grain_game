@@ -99,6 +99,10 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 	if !ok || mailMod == nil {
 		t.Fatal("expected IMails registered")
 	}
+	redDotMod, ok := p.GetModule[iface.IRedDot]()
+	if !ok || redDotMod == nil {
+		t.Fatal("expected IRedDot registered")
+	}
 
 	if bagMod.GetEntity() != p {
 		t.Fatal("expected bag module entity to be player")
@@ -106,8 +110,8 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 	if giface.GetMust[iface.IEquip](bagMod.GetEntity()) != equipMod {
 		t.Fatal("expected cross-module lookup to return same equip instance")
 	}
-	if got := len(p.Modules()); got != 9 {
-		t.Fatalf("expected 9 modules, got %d", got)
+	if got := len(p.Modules()); got != 10 {
+		t.Fatalf("expected 10 modules, got %d", got)
 	}
 
 	// Verify IMails works directly after OnInit (without redundant ensureInit calls)

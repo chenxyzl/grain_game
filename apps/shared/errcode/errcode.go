@@ -1,0 +1,161 @@
+// Package errcode defines structured, domain-segmented business error codes (100000+)
+// paired with stable localization keys and optional positional parameters for ReplyPack.
+// Transport/auth errors retain standard codes (400..503); business logic returns *BizError.
+package errcode
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Domain business error code blocks (aligned with proto service blocks x10):
+//   100000..100099 Common / Condition / Asset Pipeline
+//   105000..105099 Mail
+//   106000..106099 Inventory / Bag / Equip
+//   107000..107099 Combat
+//   108000..108099 Quest
+//   109000..109099 Wallet / Mount / Achievement
+const (
+	CodeOK int32 = 0
+
+	// Common / Condition / Asset Pipeline (100000..100099)
+	CodeConditionNotMet          int32 = 100001
+	CodeConditionUnknown         int32 = 100002
+	CodeConditionDepthExceeded   int32 = 100003
+	CodeAssetInvalidBundle       int32 = 100010
+	CodeAssetInsufficient        int32 = 100011
+	CodeAssetBagFullOverflowDeny int32 = 100012
+	CodeAssetDropNotFound        int32 = 100013
+
+	// Inventory / Bag / Equip (106000..106099)
+	CodeItemNotFound      int32 = 106001
+	CodeItemLocked        int32 = 106002
+	CodeItemExpired       int32 = 106003
+	CodeItemOnCooldown    int32 = 106004
+	CodeBagFull           int32 = 106005
+	CodeItemNotUsable     int32 = 106006
+	CodeItemNotEquippable int32 = 106007
+	CodeAlreadyEquipped   int32 = 106008
+	CodeSlotEmpty         int32 = 106009
+
+	// Quest (108000..108099)
+	CodeQuestNotFound       int32 = 108001
+	CodeQuestNotAccepted    int32 = 108002
+	CodeQuestNotCompleted   int32 = 108003
+	CodeQuestAlreadyClaimed int32 = 108004
+
+	// Wallet / Mount / Achievement (109000..109099)
+	CodeInsufficientFunds   int32 = 109001
+	CodeInvalidAmount       int32 = 109002
+	CodeMountNotOwned       int32 = 109003
+	CodeAchievementNotFound int32 = 109004
+	CodeAchievementUnlocked int32 = 109005
+)
+
+// BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
+// Two BizErrors match via errors.Is when they share the same non-zero Code.
+type BizError struct {
+	Code   int32
+	Key    string
+	Msg    string
+	Params []string
+}
+
+// New constructs a canonical BizError definition.
+func New(code int32, key, msg string) *BizError {
+	return &BizError{Code: code, Key: key, Msg: msg}
+}
+
+func (e *BizError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if len(e.Params) == 0 {
+		return e.Msg
+	}
+	return fmt.Sprintf("%s (%s)", e.Msg, strings.Join(e.Params, ", "))
+}
+
+// Is allows errors.Is(err, errcode.ErrConditionNotMet) to match clones created by WithParams/WithMsg.
+func (e *BizError) Is(target error) bool {
+	if e == nil || target == nil {
+		return false
+	}
+	other, ok := target.(*BizError)
+	return ok && other != nil && e.Code != CodeOK && e.Code == other.Code
+}
+
+// WithParams returns a shallow clone carrying positional localization parameters.
+func (e *BizError) WithParams(params ...string) *BizError {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.Params = append([]string(nil), params...)
+	return &cp
+}
+
+// WithMsg returns a shallow clone with an explicit fallback message and optional parameters.
+func (e *BizError) WithMsg(msg string, params ...string) *BizError {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	if msg != "" {
+		cp.Msg = msg
+	}
+	if len(params) > 0 {
+		cp.Params = append([]string(nil), params...)
+	}
+	return &cp
+}
+
+// As extracts *BizError from err if present.
+func As(err error) (*BizError, bool) {
+	var be *BizError
+	if errors.As(err, &be) && be != nil {
+		return be, true
+	}
+	return nil, false
+}
+
+// CodeOf returns the business error code if err wraps a *BizError.
+func CodeOf(err error) (int32, bool) {
+	if be, ok := As(err); ok {
+		return be.Code, true
+	}
+	return CodeOK, false
+}
+
+// Predefined canonical business errors.
+var (
+	ErrConditionNotMet          = New(CodeConditionNotMet, "err.condition.not_met", "condition not met")
+	ErrConditionUnknown         = New(CodeConditionUnknown, "err.condition.unknown", "unknown condition")
+	ErrConditionDepthExceeded   = New(CodeConditionDepthExceeded, "err.condition.depth_exceeded", "condition depth exceeded")
+	ErrAssetInvalidBundle       = New(CodeAssetInvalidBundle, "err.asset.invalid_bundle", "invalid asset bundle")
+	ErrAssetInsufficient        = New(CodeAssetInsufficient, "err.asset.insufficient", "insufficient assets")
+	ErrAssetBagFullOverflowDeny = New(CodeAssetBagFullOverflowDeny, "err.asset.bag_full", "inventory capacity exceeded")
+	ErrAssetDropNotFound        = New(CodeAssetDropNotFound, "err.asset.drop_not_found", "drop bundle not found")
+
+	ErrItemNotFound      = New(CodeItemNotFound, "err.inventory.item_not_found", "item not found")
+	ErrItemLocked        = New(CodeItemLocked, "err.inventory.item_locked", "item is locked")
+	ErrItemExpired       = New(CodeItemExpired, "err.inventory.item_expired", "item has expired")
+	ErrItemOnCooldown    = New(CodeItemOnCooldown, "err.inventory.item_on_cooldown", "item is on cooldown")
+	ErrBagFull           = New(CodeBagFull, "err.inventory.bag_full", "inventory full")
+	ErrItemNotUsable     = New(CodeItemNotUsable, "err.inventory.item_not_usable", "item cannot be used")
+	ErrItemNotEquippable = New(CodeItemNotEquippable, "err.inventory.item_not_equippable", "item is not equippable")
+	ErrAlreadyEquipped   = New(CodeAlreadyEquipped, "err.inventory.already_equipped", "item already equipped")
+	ErrSlotEmpty         = New(CodeSlotEmpty, "err.inventory.slot_empty", "equipment slot is empty")
+
+	ErrQuestNotFound       = New(CodeQuestNotFound, "err.quest.not_found", "quest not found")
+	ErrQuestNotAccepted    = New(CodeQuestNotAccepted, "err.quest.not_accepted", "quest not accepted")
+	ErrQuestNotCompleted   = New(CodeQuestNotCompleted, "err.quest.not_completed", "quest not completed")
+	ErrQuestAlreadyClaimed = New(CodeQuestAlreadyClaimed, "err.quest.already_claimed", "quest reward already claimed")
+
+	ErrInsufficientFunds   = New(CodeInsufficientFunds, "err.wallet.insufficient_funds", "insufficient funds")
+	ErrInvalidAmount       = New(CodeInvalidAmount, "err.wallet.invalid_amount", "invalid amount")
+	ErrMountNotOwned       = New(CodeMountNotOwned, "err.mount.not_owned", "mount not owned")
+	ErrAchievementNotFound = New(CodeAchievementNotFound, "err.achievement.not_found", "achievement not found")
+	ErrAchievementUnlocked = New(CodeAchievementUnlocked, "err.achievement.already_unlocked", "achievement already unlocked")
+)

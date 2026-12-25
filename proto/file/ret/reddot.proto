@@ -1,0 +1,43 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+// RedDotType identifies standardized UI badge/notification slots aggregated by the RedDot module.
+enum RedDotType {
+  RED_DOT_UNSPECIFIED = 0;
+  RED_DOT_MAIL = 1;
+  RED_DOT_QUEST_CLAIMABLE = 2;
+  RED_DOT_ACHIEVEMENT = 3;
+  RED_DOT_BAG_NEW = 4;
+  RED_DOT_DAILY_REWARD = 5;
+}
+
+message RedDotEntry {
+  RedDotType type = 1;
+  int32 count = 2; // 0 clears the badge
+}
+
+message GetRedDots {
+  message Request {}
+  message Reply {
+    repeated RedDotEntry dots = 1;
+  }
+}
+
+// RedDotNotify is pushed asynchronously via Gate DirectPush whenever one or more red-dot counts change.
+message RedDotNotify {
+  repeated RedDotEntry dots = 1;
+}
+
+service RedDotService {
+  option (ret.service) = { id_min: 11500, id_max: 11599 };
+
+  rpc GetRedDots(GetRedDots.Request) returns (GetRedDots.Reply) {
+    option (ret.rpc) = { id: 11500, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true };
+  }
+  rpc RedDotPush(RedDotNotify) returns (RedDotNotify) {
+    option (ret.rpc) = { id: 11501, target: ROUTE_GATE, auth: AUTH_CHARACTER, is_push: true };
+  }
+}

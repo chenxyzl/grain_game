@@ -760,6 +760,28 @@ var byID = map[int32]RouteSpec{
 		IsPush:         false,
 		ActorName:      "global",
 	},
+	11500: {
+		ID:             11500,
+		Name:           "GetRedDots",
+		Service:        "RedDotService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      true,
+		ImmediateFlush: false,
+		IsPush:         false,
+	},
+	11501: {
+		ID:             11501,
+		Name:           "RedDotPush",
+		Service:        "RedDotService",
+		Target:         ret.RouteTarget_ROUTE_GATE,
+		TargetKind:     common.GateKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      false,
+		ImmediateFlush: false,
+		IsPush:         true,
+	},
 }
 
 var allSpecs = []RouteSpec{
@@ -828,6 +850,8 @@ var allSpecs = []RouteSpec{
 	byID[11401],
 	byID[11402],
 	byID[11403],
+	byID[11500],
+	byID[11501],
 }
 
 // Lookup returns the generated RouteSpec for an external RPC ID.

@@ -536,7 +536,7 @@ func TestBagDrivenByRealExcelTablesAndHotReload(t *testing.T) {
 
 	// 3. Hot-reload test: change Gold Pouch effect (id=4) param1 from 100 -> 250 without restarting PlayerActor!
 	tmp := t.TempDir()
-	for _, name := range []string{"别名.xlsx", "物品.xlsx", "效果.xlsx", "掉落包.xlsx"} {
+	for _, name := range []string{"别名.xlsx", "物品.xlsx", "效果.xlsx", "掉落包.xlsx", "条件.xlsx", "常量.xlsx", "邮件.xlsx"} {
 		raw, err := os.ReadFile(filepath.Join("../../../table", name))
 		if err != nil {
 			t.Fatal(err)

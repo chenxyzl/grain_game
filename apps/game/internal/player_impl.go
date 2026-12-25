@@ -159,6 +159,18 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		return err
 	}
+	p.onPushRedDot = func(notify *ret.RedDotNotify) {
+		if notify == nil || s.publish == nil || p.CharID() <= 0 {
+			return
+		}
+		if raw, mErr := proto.Marshal(notify); mErr == nil {
+			s.publish(&pbi.DirectPush{
+				RecipientCharId: int64(p.CharID()),
+				RpcId:           int32(ret.Rpc_RedDotPush),
+				Data:            raw,
+			})
+		}
+	}
 
 	// MoveSync receives periodic/throttled movement position updates from Gate/World.
 	// Movement updates only dirty the cached coordinates and save on the tick schedule.
@@ -420,6 +432,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		rep := p.DispatchClientRPC(reqCtx, call, env.Req)
 		if rep != nil && rep.Code == 0 {
+			p.FlushRedDots()
 			goldAfter := walletMod.Balance(iface.CurrencyGold)
 			gemsAfter := walletMod.Balance(iface.CurrencyGems)
 			// Immediate synchronous incremental save for currency mutations & high-value asset RPCs;

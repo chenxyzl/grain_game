@@ -14,9 +14,10 @@ message ReqPack {
 }
 
 message ReplyPack {
-  uint64 sn = 1;    // Matching client sequence number (0 for server push)
-  int32 rpcId = 2;  // Matching RPC ID
-  int32 code = 3;   // 0 = OK, non-zero = error code
-  bytes data = 4;   // Serialized protobuf reply / push payload
-  string msg = 5;   // Optional human-readable error message
+  uint64 sn = 1;                  // Matching client sequence number (0 for server push)
+  int32 rpcId = 2;                // Matching RPC ID
+  int32 code = 3;                 // 0 = OK, 400..503 = transport/auth status, 100000+ = structured business error code
+  bytes data = 4;                 // Serialized protobuf reply / push payload
+  string msg = 5;                 // Optional human-readable fallback message
+  repeated string err_params = 6; // Optional positional localization parameters paired with code
 }

@@ -73,6 +73,8 @@ const (
 	Rpc_CancelAuction     Rpc_Id = 11401 // TradeService.CancelAuction
 	Rpc_BuyoutAuction     Rpc_Id = 11402 // TradeService.BuyoutAuction
 	Rpc_DirectTrade       Rpc_Id = 11403 // TradeService.DirectTrade
+	Rpc_GetRedDots        Rpc_Id = 11500 // RedDotService.GetRedDots
+	Rpc_RedDotPush        Rpc_Id = 11501 // RedDotService.RedDotPush
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -142,6 +144,8 @@ var Rpc_Id_name = map[int32]string{
 	11401: "CancelAuction",
 	11402: "BuyoutAuction",
 	11403: "DirectTrade",
+	11500: "GetRedDots",
+	11501: "RedDotPush",
 }
 
 var Rpc_Id_value = map[string]int32{
@@ -211,6 +215,8 @@ var Rpc_Id_value = map[string]int32{
 	"CancelAuction":     11401,
 	"BuyoutAuction":     11402,
 	"DirectTrade":       11403,
+	"GetRedDots":        11500,
+	"RedDotPush":        11501,
 }
 
 func (x Rpc_Id) String() string {
