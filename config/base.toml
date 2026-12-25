@@ -75,3 +75,12 @@ dir = "./logs/events"
 maxSizeMB = 100
 maxBackups = 30
 maxAgeDays = 30
+
+# 统一游戏逻辑时钟配置（区服时区、逻辑日切/周切点与 QA 时间偏移守卫）
+[clock]
+timezone = "Asia/Shanghai"
+dailyResetHour = 5
+dailyResetMinute = 0
+weeklyResetWeekday = 1
+allowTimeOffset = false
+timeOffset = "0s"

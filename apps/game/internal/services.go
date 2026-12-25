@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/mongo_helper"
 	pbi "grain_game/proto/gen/inner"
@@ -21,16 +23,18 @@ import (
 )
 
 type Services struct {
-	client       *mongo.Client
-	pool         *redis.Pool
-	board        *arank.Service
-	players      *mongo.Collection // legacy guests only
-	characters   *mongo.Collection
-	charStore    CharacterStore
-	gameplay     *GameplayHub
-	offlineInbox *OfflineInboxService
-	onlineChars  sync.Map // identity.CharacterID -> int64 (leaseUntilUnix; 0 means unbounded until offline)
-	publish      func(msg proto.Message)
+	client         *mongo.Client
+	pool           *redis.Pool
+	board          *arank.Service
+	players        *mongo.Collection // legacy guests only
+	characters     *mongo.Collection
+	charStore      CharacterStore
+	schedulerStore SchedulerStore
+	gameplay       *GameplayHub
+	offlineInbox   *OfflineInboxService
+	onlineChars    sync.Map // identity.CharacterID -> int64 (leaseUntilUnix; 0 means unbounded until offline)
+	sys            *grain.System
+	publish        func(msg proto.Message)
 }
 
 // MarkCharOnline records a character's active online lease in the lock-free node presence cache.
@@ -118,6 +122,12 @@ func OpenServices() (*Services, error) {
 		s.Close()
 		return nil, err
 	}
+	schedStore, err := NewMongoSchedulerStore(ctx, client.Database(app))
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.schedulerStore = schedStore
 	offlineInbox, err := NewOfflineInboxService(inboxStore, OfflineInboxOptions{})
 	if err != nil {
 		s.Close()
@@ -165,7 +175,41 @@ func newBoard(ctx context.Context, pool *redis.Pool, app string) (*arank.Service
 }
 
 func (s *Services) NewSeasonRankActor() grain.Actor {
-	return NewSeasonRankActor(s.board)
+	return NewSeasonRankActor(s.board, s.mailService())
+}
+
+// NewSchedulerActor constructs the cluster-wide singleton SchedulerActor wired with built-in
+// periodic tasks (e.g. weekly season leaderboard settlement).
+func (s *Services) NewSchedulerActor() grain.Actor {
+	return NewSchedulerActor(s.schedulerStore, gameclock.Default(), ScheduledTask{
+		Name:           TaskNameSeasonWeeklySettle,
+		Kind:           ScheduleKindWeekly,
+		CatchUpOnStart: false,
+		Run: func(ctx context.Context, cycleKey string) (string, error) {
+			if s.sys == nil {
+				return "", errors.New("grain system not attached")
+			}
+			ref, err := s.sys.ClusterRef(common.SeasonRankKind, common.SeasonRankSingletonName)
+			if err != nil {
+				return "", err
+			}
+			rep, err := grain.Ask[*pbi.SeasonSettleReply](ctx, ref, &pbi.SeasonSettle{
+				CycleKey: cycleKey,
+				TopLimit: maxSeasonLimit,
+			})
+			if err != nil {
+				return "", err
+			}
+			if rep == nil || !rep.Ok {
+				msg := "season settle failed"
+				if rep != nil && rep.Msg != "" {
+					msg = rep.Msg
+				}
+				return "", errors.New(msg)
+			}
+			return fmt.Sprintf("settled=%d", rep.SettledCount), nil
+		},
+	})
 }
 
 func (s *Services) Close() {
@@ -181,6 +225,7 @@ func (s *Services) AttachSystem(sys *grain.System) {
 	if sys == nil {
 		return
 	}
+	s.sys = sys
 	s.publish = func(msg proto.Message) {
 		sys.PublishGlobal(msg)
 	}

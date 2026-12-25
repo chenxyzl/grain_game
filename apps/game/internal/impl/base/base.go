@@ -111,6 +111,55 @@ func (m *Base) UpdateLocation(mapID, sceneID string, x, y int32) {
 	}
 }
 
+func (m *Base) LastDailyResetDay() int32 {
+	return m.Data().GetLastDailyResetDay()
+}
+
+func (m *Base) LastWeeklyResetWeek() int32 {
+	return m.Data().GetLastWeeklyResetWeek()
+}
+
+func (m *Base) AdvanceResetWatermarks(curDay, curWeek int32, seedOnly bool, seedIfZero bool) iface.ResetTransition {
+	d := m.Data()
+	prevDay := d.GetLastDailyResetDay()
+	prevWeek := d.GetLastWeeklyResetWeek()
+	tr := iface.ResetTransition{
+		PrevDay:  prevDay,
+		CurDay:   curDay,
+		PrevWeek: prevWeek,
+		CurWeek:  curWeek,
+	}
+	if curDay > 0 {
+		if seedOnly {
+			if prevDay != curDay {
+				d.SetLastDailyResetDay(curDay)
+			}
+		} else if prevDay == 0 {
+			if seedIfZero {
+				d.SetLastDailyResetDay(curDay)
+			}
+		} else if curDay > prevDay {
+			d.SetLastDailyResetDay(curDay)
+			tr.DailyReset = true
+		}
+	}
+	if curWeek > 0 {
+		if seedOnly {
+			if prevWeek != curWeek {
+				d.SetLastWeeklyResetWeek(curWeek)
+			}
+		} else if prevWeek == 0 {
+			if seedIfZero {
+				d.SetLastWeeklyResetWeek(curWeek)
+			}
+		} else if curWeek > prevWeek {
+			d.SetLastWeeklyResetWeek(curWeek)
+			tr.WeeklyReset = true
+		}
+	}
+	return tr
+}
+
 func (m *Base) MarkDeleted(now time.Time) bool {
 	return m.GetEntity().MarkDeleted(now)
 }

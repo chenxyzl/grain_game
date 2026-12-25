@@ -582,3 +582,79 @@ func (s *MemoryOfflineInboxStore) Get(opID uint64) *OfflineOpRecord {
 	defer s.mu.Unlock()
 	return s.ops[opID].Clone()
 }
+
+// MemorySchedulerStore is an in-memory SchedulerStore used exclusively in unit tests.
+type MemorySchedulerStore struct {
+	mu      sync.Mutex
+	records map[string]*ScheduledRunRecord
+}
+
+func NewMemorySchedulerStore() *MemorySchedulerStore {
+	return &MemorySchedulerStore{records: make(map[string]*ScheduledRunRecord)}
+}
+
+func (s *MemorySchedulerStore) TryAcquire(_ context.Context, taskName, cycleKey string, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := schedulerRunID(taskName, cycleKey)
+	if cur, exists := s.records[id]; exists {
+		if cur.Status != RunStatusFailed {
+			return false, nil
+		}
+		cur.Status = RunStatusRunning
+		cur.StartedAt = now.UTC()
+		cur.Error = ""
+		return true, nil
+	}
+	s.records[id] = &ScheduledRunRecord{
+		ID:        id,
+		TaskName:  taskName,
+		CycleKey:  cycleKey,
+		Status:    RunStatusRunning,
+		StartedAt: now.UTC(),
+	}
+	return true, nil
+}
+
+func (s *MemorySchedulerStore) MarkCompleted(_ context.Context, taskName, cycleKey, detail string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.records[schedulerRunID(taskName, cycleKey)]; ok {
+		cur.Status = RunStatusCompleted
+		cur.CompletedAt = now.UTC()
+		cur.Detail = detail
+		cur.Error = ""
+	}
+	return nil
+}
+
+func (s *MemorySchedulerStore) MarkFailed(_ context.Context, taskName, cycleKey, errMsg string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.records[schedulerRunID(taskName, cycleKey)]; ok {
+		cur.Status = RunStatusFailed
+		cur.CompletedAt = now.UTC()
+		cur.Error = errMsg
+	}
+	return nil
+}
+
+func (s *MemorySchedulerStore) ListRecent(_ context.Context, taskName string, limit int) ([]ScheduledRunRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit <= 0 {
+		limit = defaultRecentRunLimit
+	}
+	var out []ScheduledRunRecord
+	for _, r := range s.records {
+		if taskName != "" && r.TaskName != taskName {
+			continue
+		}
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

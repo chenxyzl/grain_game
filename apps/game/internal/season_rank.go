@@ -3,20 +3,32 @@ package internal
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/arank"
 	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
 const (
-	defaultSeasonID    uint32 = 1
-	seasonRankTimeout         = 3 * time.Second
-	defaultSeasonLimit        = 10
-	maxSeasonLimit            = 100
+	seasonRankTimeout             = 3 * time.Second
+	seasonSettleTimeout           = 8 * time.Second
+	defaultSeasonLimit            = 10
+	maxSeasonLimit                = 100
+	seasonRewardRank1Max          = 1
+	seasonRewardRank3Max          = 3
+	seasonRewardRank10Max         = 10
+	seasonRewardTop1Gold    int64 = 1000
+	seasonRewardTop3Gold    int64 = 500
+	seasonRewardTop10Gold   int64 = 300
+	seasonRewardTop100Gold  int64 = 100
+	seasonSettleIdempPrefix       = "season_settle:"
+	seasonSettleMailSender        = "SeasonRank"
 )
 
 var (
@@ -96,14 +108,70 @@ func (s *SeasonRankService) Top(ctx context.Context, limit int) ([]SeasonRankEnt
 	return out, nil
 }
 
+// SeasonRewardGoldForRank returns the deterministic gold reward for a settled season rank position.
+func SeasonRewardGoldForRank(rank int) int64 {
+	switch {
+	case rank <= 0 || rank > maxSeasonLimit:
+		return 0
+	case rank <= seasonRewardRank1Max:
+		return seasonRewardTop1Gold
+	case rank <= seasonRewardRank3Max:
+		return seasonRewardTop3Gold
+	case rank <= seasonRewardRank10Max:
+		return seasonRewardTop10Gold
+	default:
+		return seasonRewardTop100Gold
+	}
+}
+
+// Settle snapshots the current top ranked entries and dispatches idempotent settlement reward mails.
+// MailService enforces (toUid, idempotencyKey) uniqueness so retries never double-award.
+func (s *SeasonRankService) Settle(ctx context.Context, cycleKey string, topLimit int, mail *MailService) (int, error) {
+	cycleKey = strings.TrimSpace(cycleKey)
+	if cycleKey == "" {
+		return 0, errors.New("cycle_key required")
+	}
+	if mail == nil {
+		return 0, errors.New("mail service unavailable for season settlement")
+	}
+	if topLimit <= 0 {
+		topLimit = maxSeasonLimit
+	}
+	entries, err := s.Top(ctx, topLimit)
+	if err != nil {
+		return 0, err
+	}
+	settled := 0
+	for _, entry := range entries {
+		rewardGold := SeasonRewardGoldForRank(entry.Rank)
+		if rewardGold <= 0 || entry.CharacterID <= 0 {
+			continue
+		}
+		_, err := mail.SendSystemMail(ctx, &MailRecord{
+			ToUID:          uint64(entry.CharacterID),
+			FromName:       seasonSettleMailSender,
+			Title:          fmt.Sprintf("Season Settlement Reward (%s)", cycleKey),
+			Content:        fmt.Sprintf("Congratulations! You finished Rank #%d with %d points in cycle %s.", entry.Rank, entry.Score, cycleKey),
+			Gold:           rewardGold,
+			IdempotencyKey: fmt.Sprintf("%s%s:char:%d", seasonSettleIdempPrefix, cycleKey, entry.CharacterID),
+		})
+		if err != nil {
+			return settled, err
+		}
+		settled++
+	}
+	return settled, nil
+}
+
 type seasonRankActor struct {
 	grain.BaseActor
 	board *arank.Service
+	mail  *MailService
 	svc   *SeasonRankService
 }
 
-func NewSeasonRankActor(board *arank.Service) grain.Actor {
-	return &seasonRankActor{board: board}
+func NewSeasonRankActor(board *arank.Service, mail *MailService) grain.Actor {
+	return &seasonRankActor{board: board, mail: mail}
 }
 
 func (a *seasonRankActor) Started() error {
@@ -124,7 +192,11 @@ func (a *seasonRankActor) Receive(ctx grain.Context) {
 		opCtx, cancel := context.WithTimeout(context.Background(), seasonRankTimeout)
 		rows, err := a.svc.Top(opCtx, int(msg.Limit))
 		cancel()
-		out := &pbi.SeasonQueryTopReply{SeasonId: defaultSeasonID}
+		seasonID := msg.SeasonId
+		if seasonID == 0 {
+			seasonID = uint32(gameclock.Default().LogicWeekKey(gameclock.Now()))
+		}
+		out := &pbi.SeasonQueryTopReply{SeasonId: seasonID}
 		if err != nil {
 			a.Logger().Warn("season rank query failed", "err", err)
 			ctx.Reply(out)
@@ -138,7 +210,21 @@ func (a *seasonRankActor) Receive(ctx grain.Context) {
 			})
 		}
 		ctx.Reply(out)
+	case *pbi.SeasonSettle:
+		if msg == nil || strings.TrimSpace(msg.CycleKey) == "" {
+			ctx.Reply(&pbi.SeasonSettleReply{Ok: false, Msg: "cycle_key required"})
+			return
+		}
+		opCtx, cancel := context.WithTimeout(context.Background(), seasonSettleTimeout)
+		count, err := a.svc.Settle(opCtx, msg.CycleKey, int(msg.TopLimit), a.mail)
+		cancel()
+		if err != nil {
+			a.Logger().Warn("season rank settle failed", "cycle", msg.CycleKey, "err", err)
+			ctx.Reply(&pbi.SeasonSettleReply{Ok: false, CycleKey: msg.CycleKey, SettledCount: int32(count), Msg: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.SeasonSettleReply{Ok: true, CycleKey: msg.CycleKey, SettledCount: int32(count)})
 	case *pbi.SeasonClaimReward:
-		ctx.Reply(&pbi.SeasonClaimRewardReply{Ok: false, Msg: "season settlement not enabled"})
+		ctx.Reply(&pbi.SeasonClaimRewardReply{Ok: false, Msg: "season rewards are delivered via scheduled settlement mail"})
 	}
 }

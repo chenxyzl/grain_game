@@ -1,12 +1,24 @@
 package iface
 
 import (
+	"time"
+
 	"grain_game/apps/shared/giface"
 )
 
 // NoModel 表示模块不拥有角色内持久化子模型（如纯内存派生模块 Attr、限流模块 Mails）。
 // 模块可写作 iface.BasePlayerModule[iface.NoModel] 或 iface.BasePlayerModule[struct{}]。
 type NoModel = struct{}
+
+// IDailyResettable 可由需要响应逻辑跨天重置（如每日凌晨 05:00）的 IPlayerModule 实现。
+type IDailyResettable interface {
+	OnDailyReset(prevDay, curDay int32, now time.Time)
+}
+
+// IWeeklyResettable 可由需要响应逻辑跨周重置（如每周一凌晨 05:00）的 IPlayerModule 实现。
+type IWeeklyResettable interface {
+	OnWeeklyReset(prevWeek, curWeek int32, now time.Time)
+}
 
 // IPlayerModule 定义 PlayerActor 下所有单角色玩法模块的统一生命周期契约：
 // BaseEntity 严格保证进入任何业务方法前已完成 OnInit -> OnStarted，并在绑定角色文档后自动完成

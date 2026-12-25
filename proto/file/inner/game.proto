@@ -134,3 +134,52 @@ message SeasonClaimRewardReply {
   int64 reward_gold = 2;
   string msg = 3;
 }
+
+// SeasonSettle triggers idempotent ranked settlement reward mail delivery for a completed cycle.
+message SeasonSettle {
+  string cycle_key = 1;
+  int32 top_limit = 2;
+}
+
+message SeasonSettleReply {
+  bool ok = 1;
+  string cycle_key = 2;
+  int32 settled_count = 3;
+  string msg = 4;
+}
+
+// Cluster SchedulerActor messages (singleton actor in Game driven by ScheduleOnce).
+message SchedulerBootstrap {}
+
+message SchedulerTick {
+  string task_name = 1;
+  string cycle_key = 2;
+}
+
+message SchedulerTriggerTask {
+  string task_name = 1;
+  string cycle_key = 2;
+  bool force = 3;
+}
+
+message SchedulerTriggerReply {
+  bool ok = 1;
+  bool executed = 2;
+  string cycle_key = 3;
+  string detail = 4;
+  string msg = 5;
+}
+
+message SchedulerTaskState {
+  string task_name = 1;
+  string schedule_kind = 2;
+  string last_cycle_key = 3;
+  string last_status = 4;
+  int64 next_run_unix = 5;
+}
+
+message SchedulerStatusReq {}
+
+message SchedulerStatusReply {
+  repeated SchedulerTaskState tasks = 1;
+}

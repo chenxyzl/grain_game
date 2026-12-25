@@ -91,6 +91,17 @@ type EventLogSettings struct {
 	MaxAgeDays int    `json:"maxAgeDays"`
 }
 
+// ClockSettings configures the unified logical game clock (timezone, daily/weekly reset anchor,
+// and non-production QA time-offset guard).
+type ClockSettings struct {
+	Timezone           string `json:"timezone"`
+	DailyResetHour     int    `json:"dailyResetHour"`
+	DailyResetMinute   int    `json:"dailyResetMinute"`
+	WeeklyResetWeekday int    `json:"weeklyResetWeekday"` // ISO-8601: 1=Monday .. 7=Sunday
+	AllowTimeOffset    bool   `json:"allowTimeOffset"`
+	TimeOffset         string `json:"timeOffset"`
+}
+
 type databases struct {
 	Mongo    struct{ URI, Username, Password string }
 	Redis    struct{ Addr, Username, Password string }
@@ -98,6 +109,7 @@ type databases struct {
 	Gate     GateSettings
 	Admin    AdminSettings
 	EventLog EventLogSettings
+	Clock    ClockSettings
 }
 
 func (d *databases) applyEnv() {
@@ -143,20 +155,30 @@ func (d *databases) applyEnv() {
 		"GRAIN_ADMIN_SESSION_MAX_TTL":    &d.Admin.SessionMaxTTL,
 		"GRAIN_ADMIN_METRICS_TARGETS":    &d.Admin.MetricsTargets,
 		"GRAIN_EVENTLOG_DIR":           &d.EventLog.Dir,
+		"GRAIN_CLOCK_TIMEZONE":         &d.Clock.Timezone,
+		"GRAIN_CLOCK_TIME_OFFSET":      &d.Clock.TimeOffset,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
 		}
 	}
 	for name, dst := range map[string]*int{
-		"GRAIN_EVENTLOG_MAX_SIZE_MB":  &d.EventLog.MaxSizeMB,
-		"GRAIN_EVENTLOG_MAX_BACKUPS":  &d.EventLog.MaxBackups,
-		"GRAIN_EVENTLOG_MAX_AGE_DAYS": &d.EventLog.MaxAgeDays,
+		"GRAIN_EVENTLOG_MAX_SIZE_MB":       &d.EventLog.MaxSizeMB,
+		"GRAIN_EVENTLOG_MAX_BACKUPS":       &d.EventLog.MaxBackups,
+		"GRAIN_EVENTLOG_MAX_AGE_DAYS":      &d.EventLog.MaxAgeDays,
+		"GRAIN_CLOCK_DAILY_RESET_HOUR":     &d.Clock.DailyResetHour,
+		"GRAIN_CLOCK_DAILY_RESET_MINUTE":   &d.Clock.DailyResetMinute,
+		"GRAIN_CLOCK_WEEKLY_RESET_WEEKDAY": &d.Clock.WeeklyResetWeekday,
 	} {
 		if raw, ok := os.LookupEnv(name); ok {
-			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
 				*dst = n
 			}
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_CLOCK_ALLOW_TIME_OFFSET"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.Clock.AllowTimeOffset = b
 		}
 	}
 	if raw, ok := os.LookupEnv("GRAIN_GATE_ALLOW_GUEST"); ok {
@@ -232,6 +254,15 @@ func EventLog() EventLogSettings {
 		return EventLogSettings{}
 	}
 	return s.private.EventLog
+}
+
+// Clock returns unified game logic clock settings after a successful Reload.
+func Clock() ClockSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return ClockSettings{}
+	}
+	return s.private.Clock
 }
 
 // ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.

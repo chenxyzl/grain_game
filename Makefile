@@ -27,12 +27,12 @@ BUILD_CMD=go build $(BUILD_FLAGS)
 all: auth gate game world housing social match trade admin
 
 version:
-	@echo CURRENT_DIR:$(CURRENT_DIR)
-	@echo BRANCH:$(BRANCH)
-	@echo COMMIT_SHA1:$(COMMIT_SHA1)
-	@echo COMMIT_TIME:$(COMMIT_TIME)
-	@echo COMMIT_LOG:$(COMMIT_LOG)
-	@echo BUILD_TIME:$(BUILD_TIME)
+	@echo "CURRENT_DIR:$(CURRENT_DIR)"
+	@echo "BRANCH:$(BRANCH)"
+	@echo "COMMIT_SHA1:$(COMMIT_SHA1)"
+	@echo "COMMIT_TIME:$(COMMIT_TIME)"
+	@echo "COMMIT_LOG:$(COMMIT_LOG)"
+	@echo "BUILD_TIME:$(BUILD_TIME)"
 
 auth: version
 	$(BUILD_CMD) -o ./bin/auth apps/auth/cmd/main.go

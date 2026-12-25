@@ -1199,6 +1199,508 @@ func (x *SeasonClaimRewardReply) GetMsg() string {
 	return ""
 }
 
+// SeasonSettle triggers idempotent ranked settlement reward mail delivery for a completed cycle.
+type SeasonSettle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CycleKey      string                 `protobuf:"bytes,1,opt,name=cycle_key,json=cycleKey,proto3" json:"cycle_key,omitempty"`
+	TopLimit      int32                  `protobuf:"varint,2,opt,name=top_limit,json=topLimit,proto3" json:"top_limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSettle) Reset() {
+	*x = SeasonSettle{}
+	mi := &file_inner_game_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSettle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSettle) ProtoMessage() {}
+
+func (x *SeasonSettle) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSettle.ProtoReflect.Descriptor instead.
+func (*SeasonSettle) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SeasonSettle) GetCycleKey() string {
+	if x != nil {
+		return x.CycleKey
+	}
+	return ""
+}
+
+func (x *SeasonSettle) GetTopLimit() int32 {
+	if x != nil {
+		return x.TopLimit
+	}
+	return 0
+}
+
+type SeasonSettleReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	CycleKey      string                 `protobuf:"bytes,2,opt,name=cycle_key,json=cycleKey,proto3" json:"cycle_key,omitempty"`
+	SettledCount  int32                  `protobuf:"varint,3,opt,name=settled_count,json=settledCount,proto3" json:"settled_count,omitempty"`
+	Msg           string                 `protobuf:"bytes,4,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SeasonSettleReply) Reset() {
+	*x = SeasonSettleReply{}
+	mi := &file_inner_game_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SeasonSettleReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SeasonSettleReply) ProtoMessage() {}
+
+func (x *SeasonSettleReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SeasonSettleReply.ProtoReflect.Descriptor instead.
+func (*SeasonSettleReply) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SeasonSettleReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SeasonSettleReply) GetCycleKey() string {
+	if x != nil {
+		return x.CycleKey
+	}
+	return ""
+}
+
+func (x *SeasonSettleReply) GetSettledCount() int32 {
+	if x != nil {
+		return x.SettledCount
+	}
+	return 0
+}
+
+func (x *SeasonSettleReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+// Cluster SchedulerActor messages (singleton actor in Game driven by ScheduleOnce).
+type SchedulerBootstrap struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerBootstrap) Reset() {
+	*x = SchedulerBootstrap{}
+	mi := &file_inner_game_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerBootstrap) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerBootstrap) ProtoMessage() {}
+
+func (x *SchedulerBootstrap) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerBootstrap.ProtoReflect.Descriptor instead.
+func (*SchedulerBootstrap) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{20}
+}
+
+type SchedulerTick struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskName      string                 `protobuf:"bytes,1,opt,name=task_name,json=taskName,proto3" json:"task_name,omitempty"`
+	CycleKey      string                 `protobuf:"bytes,2,opt,name=cycle_key,json=cycleKey,proto3" json:"cycle_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerTick) Reset() {
+	*x = SchedulerTick{}
+	mi := &file_inner_game_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerTick) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerTick) ProtoMessage() {}
+
+func (x *SchedulerTick) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerTick.ProtoReflect.Descriptor instead.
+func (*SchedulerTick) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *SchedulerTick) GetTaskName() string {
+	if x != nil {
+		return x.TaskName
+	}
+	return ""
+}
+
+func (x *SchedulerTick) GetCycleKey() string {
+	if x != nil {
+		return x.CycleKey
+	}
+	return ""
+}
+
+type SchedulerTriggerTask struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskName      string                 `protobuf:"bytes,1,opt,name=task_name,json=taskName,proto3" json:"task_name,omitempty"`
+	CycleKey      string                 `protobuf:"bytes,2,opt,name=cycle_key,json=cycleKey,proto3" json:"cycle_key,omitempty"`
+	Force         bool                   `protobuf:"varint,3,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerTriggerTask) Reset() {
+	*x = SchedulerTriggerTask{}
+	mi := &file_inner_game_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerTriggerTask) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerTriggerTask) ProtoMessage() {}
+
+func (x *SchedulerTriggerTask) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerTriggerTask.ProtoReflect.Descriptor instead.
+func (*SchedulerTriggerTask) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SchedulerTriggerTask) GetTaskName() string {
+	if x != nil {
+		return x.TaskName
+	}
+	return ""
+}
+
+func (x *SchedulerTriggerTask) GetCycleKey() string {
+	if x != nil {
+		return x.CycleKey
+	}
+	return ""
+}
+
+func (x *SchedulerTriggerTask) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type SchedulerTriggerReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Executed      bool                   `protobuf:"varint,2,opt,name=executed,proto3" json:"executed,omitempty"`
+	CycleKey      string                 `protobuf:"bytes,3,opt,name=cycle_key,json=cycleKey,proto3" json:"cycle_key,omitempty"`
+	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	Msg           string                 `protobuf:"bytes,5,opt,name=msg,proto3" json:"msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerTriggerReply) Reset() {
+	*x = SchedulerTriggerReply{}
+	mi := &file_inner_game_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerTriggerReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerTriggerReply) ProtoMessage() {}
+
+func (x *SchedulerTriggerReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerTriggerReply.ProtoReflect.Descriptor instead.
+func (*SchedulerTriggerReply) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SchedulerTriggerReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *SchedulerTriggerReply) GetExecuted() bool {
+	if x != nil {
+		return x.Executed
+	}
+	return false
+}
+
+func (x *SchedulerTriggerReply) GetCycleKey() string {
+	if x != nil {
+		return x.CycleKey
+	}
+	return ""
+}
+
+func (x *SchedulerTriggerReply) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *SchedulerTriggerReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+type SchedulerTaskState struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskName      string                 `protobuf:"bytes,1,opt,name=task_name,json=taskName,proto3" json:"task_name,omitempty"`
+	ScheduleKind  string                 `protobuf:"bytes,2,opt,name=schedule_kind,json=scheduleKind,proto3" json:"schedule_kind,omitempty"`
+	LastCycleKey  string                 `protobuf:"bytes,3,opt,name=last_cycle_key,json=lastCycleKey,proto3" json:"last_cycle_key,omitempty"`
+	LastStatus    string                 `protobuf:"bytes,4,opt,name=last_status,json=lastStatus,proto3" json:"last_status,omitempty"`
+	NextRunUnix   int64                  `protobuf:"varint,5,opt,name=next_run_unix,json=nextRunUnix,proto3" json:"next_run_unix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerTaskState) Reset() {
+	*x = SchedulerTaskState{}
+	mi := &file_inner_game_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerTaskState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerTaskState) ProtoMessage() {}
+
+func (x *SchedulerTaskState) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerTaskState.ProtoReflect.Descriptor instead.
+func (*SchedulerTaskState) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SchedulerTaskState) GetTaskName() string {
+	if x != nil {
+		return x.TaskName
+	}
+	return ""
+}
+
+func (x *SchedulerTaskState) GetScheduleKind() string {
+	if x != nil {
+		return x.ScheduleKind
+	}
+	return ""
+}
+
+func (x *SchedulerTaskState) GetLastCycleKey() string {
+	if x != nil {
+		return x.LastCycleKey
+	}
+	return ""
+}
+
+func (x *SchedulerTaskState) GetLastStatus() string {
+	if x != nil {
+		return x.LastStatus
+	}
+	return ""
+}
+
+func (x *SchedulerTaskState) GetNextRunUnix() int64 {
+	if x != nil {
+		return x.NextRunUnix
+	}
+	return 0
+}
+
+type SchedulerStatusReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerStatusReq) Reset() {
+	*x = SchedulerStatusReq{}
+	mi := &file_inner_game_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerStatusReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerStatusReq) ProtoMessage() {}
+
+func (x *SchedulerStatusReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerStatusReq.ProtoReflect.Descriptor instead.
+func (*SchedulerStatusReq) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{25}
+}
+
+type SchedulerStatusReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tasks         []*SchedulerTaskState  `protobuf:"bytes,1,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SchedulerStatusReply) Reset() {
+	*x = SchedulerStatusReply{}
+	mi := &file_inner_game_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SchedulerStatusReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SchedulerStatusReply) ProtoMessage() {}
+
+func (x *SchedulerStatusReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SchedulerStatusReply.ProtoReflect.Descriptor instead.
+func (*SchedulerStatusReply) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *SchedulerStatusReply) GetTasks() []*SchedulerTaskState {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
 var File_inner_game_proto protoreflect.FileDescriptor
 
 const file_inner_game_proto_rawDesc = "" +
@@ -1298,7 +1800,39 @@ const file_inner_game_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1f\n" +
 	"\vreward_gold\x18\x02 \x01(\x03R\n" +
 	"rewardGold\x12\x10\n" +
-	"\x03msg\x18\x03 \x01(\tR\x03msgB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\x03msg\x18\x03 \x01(\tR\x03msg\"H\n" +
+	"\fSeasonSettle\x12\x1b\n" +
+	"\tcycle_key\x18\x01 \x01(\tR\bcycleKey\x12\x1b\n" +
+	"\ttop_limit\x18\x02 \x01(\x05R\btopLimit\"w\n" +
+	"\x11SeasonSettleReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1b\n" +
+	"\tcycle_key\x18\x02 \x01(\tR\bcycleKey\x12#\n" +
+	"\rsettled_count\x18\x03 \x01(\x05R\fsettledCount\x12\x10\n" +
+	"\x03msg\x18\x04 \x01(\tR\x03msg\"\x14\n" +
+	"\x12SchedulerBootstrap\"I\n" +
+	"\rSchedulerTick\x12\x1b\n" +
+	"\ttask_name\x18\x01 \x01(\tR\btaskName\x12\x1b\n" +
+	"\tcycle_key\x18\x02 \x01(\tR\bcycleKey\"f\n" +
+	"\x14SchedulerTriggerTask\x12\x1b\n" +
+	"\ttask_name\x18\x01 \x01(\tR\btaskName\x12\x1b\n" +
+	"\tcycle_key\x18\x02 \x01(\tR\bcycleKey\x12\x14\n" +
+	"\x05force\x18\x03 \x01(\bR\x05force\"\x8a\x01\n" +
+	"\x15SchedulerTriggerReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x1a\n" +
+	"\bexecuted\x18\x02 \x01(\bR\bexecuted\x12\x1b\n" +
+	"\tcycle_key\x18\x03 \x01(\tR\bcycleKey\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x10\n" +
+	"\x03msg\x18\x05 \x01(\tR\x03msg\"\xc1\x01\n" +
+	"\x12SchedulerTaskState\x12\x1b\n" +
+	"\ttask_name\x18\x01 \x01(\tR\btaskName\x12#\n" +
+	"\rschedule_kind\x18\x02 \x01(\tR\fscheduleKind\x12$\n" +
+	"\x0elast_cycle_key\x18\x03 \x01(\tR\flastCycleKey\x12\x1f\n" +
+	"\vlast_status\x18\x04 \x01(\tR\n" +
+	"lastStatus\x12\"\n" +
+	"\rnext_run_unix\x18\x05 \x01(\x03R\vnextRunUnix\"\x14\n" +
+	"\x12SchedulerStatusReq\"G\n" +
+	"\x14SchedulerStatusReply\x12/\n" +
+	"\x05tasks\x18\x01 \x03(\v2\x19.inner.SchedulerTaskStateR\x05tasksB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_game_proto_rawDescOnce sync.Once
@@ -1312,7 +1846,7 @@ func file_inner_game_proto_rawDescGZIP() []byte {
 	return file_inner_game_proto_rawDescData
 }
 
-var file_inner_game_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_inner_game_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_inner_game_proto_goTypes = []any{
 	(*AttrSnapshot)(nil),            // 0: inner.AttrSnapshot
 	(*AttrSyncReply)(nil),           // 1: inner.AttrSyncReply
@@ -1332,17 +1866,27 @@ var file_inner_game_proto_goTypes = []any{
 	(*SeasonQueryTopReply)(nil),     // 15: inner.SeasonQueryTopReply
 	(*SeasonClaimReward)(nil),       // 16: inner.SeasonClaimReward
 	(*SeasonClaimRewardReply)(nil),  // 17: inner.SeasonClaimRewardReply
-	(*ret.Move_Reply)(nil),          // 18: ret.Move.Reply
-	(*ret.SeasonRankRow)(nil),       // 19: ret.SeasonRankRow
+	(*SeasonSettle)(nil),            // 18: inner.SeasonSettle
+	(*SeasonSettleReply)(nil),       // 19: inner.SeasonSettleReply
+	(*SchedulerBootstrap)(nil),      // 20: inner.SchedulerBootstrap
+	(*SchedulerTick)(nil),           // 21: inner.SchedulerTick
+	(*SchedulerTriggerTask)(nil),    // 22: inner.SchedulerTriggerTask
+	(*SchedulerTriggerReply)(nil),   // 23: inner.SchedulerTriggerReply
+	(*SchedulerTaskState)(nil),      // 24: inner.SchedulerTaskState
+	(*SchedulerStatusReq)(nil),      // 25: inner.SchedulerStatusReq
+	(*SchedulerStatusReply)(nil),    // 26: inner.SchedulerStatusReply
+	(*ret.Move_Reply)(nil),          // 27: ret.Move.Reply
+	(*ret.SeasonRankRow)(nil),       // 28: ret.SeasonRankRow
 }
 var file_inner_game_proto_depIdxs = []int32{
-	18, // 0: inner.MoveSync.move:type_name -> ret.Move.Reply
-	19, // 1: inner.SeasonQueryTopReply.rows:type_name -> ret.SeasonRankRow
-	2,  // [2:2] is the sub-list for method output_type
-	2,  // [2:2] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	27, // 0: inner.MoveSync.move:type_name -> ret.Move.Reply
+	28, // 1: inner.SeasonQueryTopReply.rows:type_name -> ret.SeasonRankRow
+	24, // 2: inner.SchedulerStatusReply.tasks:type_name -> inner.SchedulerTaskState
+	3,  // [3:3] is the sub-list for method output_type
+	3,  // [3:3] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_inner_game_proto_init() }
@@ -1356,7 +1900,7 @@ func file_inner_game_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_game_proto_rawDesc), len(file_inner_game_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

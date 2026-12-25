@@ -215,6 +215,9 @@ func (s *Services) NewPlayer() grain.Actor {
 				p.Logger().Warn("drain offline inbox on login failed", "charId", charID, "err", drainErr)
 			}
 		}
+		if !firstInit {
+			p.CheckPeriodicResets(p.now(), false, true)
+		}
 		giface.Emit(p, iface.EventLogin{
 			CharID:    charID,
 			AccountID: identity.AccountID(prep.AccountId),

@@ -48,7 +48,7 @@
    - `OnInit()`：模块激活后第一个执行，负责初始化本模块内部内存容器与只读配置引用；**禁止在 `OnInit` 中调用其他模块方法**；
    - `OnStarted()`：所有模块 `OnInit()` 完成后按注册顺序执行，可安全缓存或查询其他模块接口，并通过 `m.Subscribe(func(ev E))` 向实体无锁领域事件总线注册订阅；全部模块 `OnStarted()` 结束后 `Player.InitModules()` 自动调用 `EventBus().Freeze()` 锁定订阅表（业务期再注册将立即 panic，防监听泄漏）；
    - `OnLoad(isNew bool)`：当 `Player` 绑定完 `*player_model.Character` 并完成全部 `BasePlayerModule[M]` 自动数据注入后执行一次；`isNew == true` 时由各模块自行初始化新手资产（如新手装备、初始金币、默认坐骑），`isNew == false` 时仅按需重建非持久化派生缓存（如属性快照）；在 `BindCharacter` 之前调用 `m.Data()` 会立即 `panic` 暴露生命周期误用；
-   - `OnTickFun(nowUnix int64)` / `OnPreStop()`：模块级心跳与停止前钩子，均在 `Player` 统一落盘之前执行；
+   - `OnTickFun(nowUnix int64)` / `OnPreStop()`：模块级心跳与停止前钩子，均在 `Player` 统一落盘之前执行；需要跨天/跨周逻辑重置的模块可按需实现可选接口 `iface.IDailyResettable` / `iface.IWeeklyResettable`（或直接订阅 `EventDailyReset` / `EventWeeklyReset`），由 `Player` 统一基于 `gameclock` 与 `CharBase` 持久化水位在在线 `onTick` 与离线重登时自动双触发；
    - **前置保证**：框架保证进入任何业务方法前已完成 `OnInit()` -> `OnStarted()`（持久化模块亦已完成 `OnLoad`），业务方法中不得再写防御性的 `ensureInit()`。
 
 ## 登录与授权流程

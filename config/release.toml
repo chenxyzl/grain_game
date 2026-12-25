@@ -16,3 +16,6 @@ statsInterval = "30s"
 addr = "127.0.0.1:8450"
 authUrl = "https://127.0.0.1:8443"
 requireMfa = true
+
+[clock]
+allowTimeOffset = false

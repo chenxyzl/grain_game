@@ -9,13 +9,14 @@ import (
 func (p *Player) onTick() {
 	defer utils.Recover(func(e any, trace string) {
 		if err, ok := e.(*ret.Error); ok {
-			p.Logger().Warn("tick catch err code", "code", err.Code, "des", err.Des)
+			p.safeLogger().Warn("tick catch err code", "code", err.Code, "des", err.Des)
 		} else {
 			//todo 应该踢下线，避免错误扩大
-			p.Logger().Error("tick unexpect panic", "err", e)
+			p.safeLogger().Error("tick unexpect panic", "err", e)
 		}
 	})
 	now := p.now()
+	p.CheckPeriodicResets(now, false, true)
 	nowUnix := now.Unix()
 	for m := range p.RangeModules() {
 		m.OnTickFun(nowUnix)
@@ -32,6 +33,4 @@ func (p *Player) onTick() {
 	if p.idleTimeout > 0 && !p.lastActiveAt.IsZero() && now.Sub(p.lastActiveAt) >= p.idleTimeout {
 		p.RequestStop()
 	}
-	//todo check cross day?
-	//todo check cross week?
 }

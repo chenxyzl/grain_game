@@ -15,6 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/mongo_helper"
 )
@@ -177,12 +178,16 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
 		c.SetSaveVersion(1)
-		c.SetCreatedAt(time.Now().UTC().Unix())
+		now := gameclock.Now()
+		clk := gameclock.Default()
+		c.SetCreatedAt(now.UTC().Unix())
 		base := c.EnsureBase()
 		base.SetName(name)
 		base.SetFaction(faction)
 		base.SetMapId(DefaultMapID)
 		base.SetSceneId(DefaultSceneID)
+		base.SetLastDailyResetDay(clk.LogicDayKey(now))
+		base.SetLastWeeklyResetWeek(clk.LogicWeekKey(now))
 		if serverID != "" {
 			c.SetServerId(serverID)
 		}

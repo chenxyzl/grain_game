@@ -18,6 +18,7 @@ import (
 	"grain_game/apps/game/internal/impl/quest"
 	"grain_game/apps/game/internal/impl/wallet"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/rpcx"
@@ -48,6 +49,7 @@ type Player struct {
 	ephemeralIdleTTL    time.Duration
 	lastSaveAt          time.Time
 	lastActiveAt        time.Time
+	clock               *gameclock.Clock
 	nowFn               func() time.Time
 	cache               *CharacterCache
 	started             bool
@@ -62,15 +64,14 @@ type Player struct {
 
 func NewPlayer() *Player {
 	jitter := time.Duration(rand.Int64N(int64(defaultPlayerSaveJitter) + 1))
-	now := time.Now()
+	now := gameclock.Now()
 	p := &Player{
-		clientRPC:    rpcx.NewDispatcher[*iface.ClientCall](),
+		clientRPC:        rpcx.NewDispatcher[*iface.ClientCall](),
 		saveInterval:     defaultPlayerSaveBase + jitter,
 		idleTimeout:      defaultPlayerIdleTTL,
 		ephemeralIdleTTL: defaultEphemeralAdminTTL,
 		lastActiveAt:     now,
-		nowFn:        time.Now,
-		curSceneID:   DefaultSceneID,
+		curSceneID:       DefaultSceneID,
 	}
 	p.BaseEntity = giface.NewBaseEntity[iface.IPlayer, iface.IPlayerModule](p)
 	p.EventBus().SetHooks(
@@ -106,11 +107,67 @@ func (p *Player) RegisterModule[T giface.IModule[iface.IPlayer]](module T) {
 	rpcx.BindAuto(p.clientRPC, module)
 }
 
+func (p *Player) gameClock() *gameclock.Clock {
+	if p != nil && p.clock != nil {
+		return p.clock
+	}
+	return gameclock.Default()
+}
+
+// SetClock overrides the logical clock used by this Player (primarily for deterministic cross-day/week tests).
+func (p *Player) SetClock(c *gameclock.Clock) {
+	p.clock = c
+}
+
 func (p *Player) now() time.Time {
 	if p.nowFn != nil {
 		return p.nowFn()
 	}
-	return time.Now()
+	return p.gameClock().Now()
+}
+
+// CheckPeriodicResets checks persisted daily/weekly watermarks against the current logical clock.
+//   - If the character crossed one or more logic days/weeks (online or offline), it advances watermarks
+//     once to the current period, notifies IDailyResettable/IWeeklyResettable modules, and emits
+//     EventDailyReset / EventWeeklyReset on the intra-player EventBus.
+//   - When seedIfZero is true (real login / online tick), legacy zero watermarks are initialized without
+//     firing spurious resets; when false (read-only BindCharacter), zero watermarks stay clean.
+func (p *Player) CheckPeriodicResets(now time.Time, seedOnly bool, seedIfZero bool) iface.ResetTransition {
+	if p == nil || !p.loaded || p.Character() == nil {
+		return iface.ResetTransition{}
+	}
+	clk := p.gameClock()
+	curDay := clk.LogicDayKey(now)
+	curWeek := clk.LogicWeekKey(now)
+	baseMod := giface.GetMust[iface.IBase](p)
+	tr := baseMod.AdvanceResetWatermarks(curDay, curWeek, seedOnly, seedIfZero)
+	if tr.DailyReset {
+		for m := range p.RangeModules() {
+			if r, ok := m.(iface.IDailyResettable); ok {
+				r.OnDailyReset(tr.PrevDay, tr.CurDay, now)
+			}
+		}
+		giface.Emit(p, iface.EventDailyReset{
+			CharID:  p.CharID(),
+			PrevDay: tr.PrevDay,
+			CurDay:  tr.CurDay,
+			At:      now,
+		})
+	}
+	if tr.WeeklyReset {
+		for m := range p.RangeModules() {
+			if r, ok := m.(iface.IWeeklyResettable); ok {
+				r.OnWeeklyReset(tr.PrevWeek, tr.CurWeek, now)
+			}
+		}
+		giface.Emit(p, iface.EventWeeklyReset{
+			CharID:   p.CharID(),
+			PrevWeek: tr.PrevWeek,
+			CurWeek:  tr.CurWeek,
+			At:       now,
+		})
+	}
+	return tr
 }
 
 // TouchActive 仅在收到真实玩家业务消息时刷新活跃时间，避免 1s 内部 Tick 阻止离线 PlayerActor 空闲回收。
@@ -129,8 +186,10 @@ func (p *Player) RequestStop() {
 		p.onIdleStop()
 		return
 	}
-	if sys := p.System(); sys != nil && p.Self() != nil {
-		sys.Poison(p.Self())
+	if p.started {
+		if sys := p.System(); sys != nil && p.Self() != nil {
+			sys.Poison(p.Self())
+		}
 	}
 }
 
@@ -190,6 +249,9 @@ func (p *Player) BindCharacter(cache *CharacterCache) (isNew bool) {
 	}
 	if isNew {
 		ch.SetStarterInit(true)
+		p.CheckPeriodicResets(p.now(), true, true)
+	} else {
+		p.CheckPeriodicResets(p.now(), false, false)
 	}
 	return isNew
 }

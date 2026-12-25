@@ -6,11 +6,14 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
+	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/table"
+	pbi "grain_game/proto/gen/inner"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -30,6 +33,9 @@ func main() {
 			eventlog.SetDefault(evLog)
 			defer evLog.Close()
 		}
+		if err := initGameClock(); err != nil {
+			panic(err)
+		}
 		if err := table.Reload(config.TableDir()); err != nil {
 			panic(err)
 		}
@@ -48,6 +54,7 @@ func main() {
 			grain.WithKind(common.PlayerKind, services.NewPlayer, grain.WithIdleTimeout(5*time.Minute)),
 			grain.WithKind(common.AdminKind, services.NewAdminActor),
 			grain.WithKind(common.SeasonRankKind, services.NewSeasonRankActor),
+			grain.WithKind(common.SchedulerKind, services.NewSchedulerActor),
 		}
 		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
 		if err != nil {
@@ -76,6 +83,11 @@ func main() {
 			_ = idTracker.Close(closeCtx)
 		}()
 		services.AttachSystem(system)
+		if schedRef, err := system.ClusterRef(common.SchedulerKind, common.SchedulerSingletonName); err == nil {
+			schedRef.Tell(&pbi.SchedulerBootstrap{})
+		} else {
+			system.Logger().Warn("failed to bootstrap cluster scheduler", "err", err)
+		}
 		defer metrics.Start(system)()
 		//wait ctrl+c
 		if err = runner.WaitStop(system); err != nil {
@@ -85,4 +97,37 @@ func main() {
 		//
 		system.Logger().Warn("system stopped successfully")
 	})
+}
+
+func initGameClock() error {
+	cfg := config.Clock()
+	wd := gameclock.DefaultWeeklyResetWeekday
+	if cfg.WeeklyResetWeekday != 0 {
+		parsed, err := gameclock.ParseISOWeekday(cfg.WeeklyResetWeekday)
+		if err != nil {
+			return err
+		}
+		wd = parsed
+	}
+	var initOffset time.Duration
+	if raw := strings.TrimSpace(cfg.TimeOffset); raw != "" && raw != "0s" && raw != "0" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return err
+		}
+		initOffset = d
+	}
+	clk, err := gameclock.New(gameclock.Options{
+		Timezone:           cfg.Timezone,
+		DailyResetHour:     cfg.DailyResetHour,
+		DailyResetMinute:   cfg.DailyResetMinute,
+		WeeklyResetWeekday: wd,
+		AllowTimeOffset:    cfg.AllowTimeOffset,
+		InitialOffset:      initOffset,
+	})
+	if err != nil {
+		return err
+	}
+	gameclock.SetDefault(clk)
+	return nil
 }

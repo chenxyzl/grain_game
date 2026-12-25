@@ -23,15 +23,17 @@ type CharQuest struct {
 	claimed            bool   `bson:"claimed"`
 }
 
-// CharBase holds basic identity, faction, and persisted spatial location owned by the Base module.
+// CharBase holds basic identity, faction, persisted spatial location, and periodic reset watermarks owned by the Base module.
 type CharBase struct {
-	gsmodel.DirtyModel `bson:"-"`
-	name               string `bson:"name"`
-	faction            uint32 `bson:"faction,omitempty"`
-	mapId              string `bson:"mapId,omitempty"`
-	sceneId            string `bson:"sceneId,omitempty"`
-	posX               int32  `bson:"posX"`
-	posY               int32  `bson:"posY"`
+	gsmodel.DirtyModel  `bson:"-"`
+	name                string `bson:"name"`
+	faction             uint32 `bson:"faction,omitempty"`
+	mapId               string `bson:"mapId,omitempty"`
+	sceneId             string `bson:"sceneId,omitempty"`
+	posX                int32  `bson:"posX"`
+	posY                int32  `bson:"posY"`
+	lastDailyResetDay   int32  `bson:"lastDailyResetDay,omitempty"`
+	lastWeeklyResetWeek int32  `bson:"lastWeeklyResetWeek,omitempty"`
 }
 
 // CharBag holds bag item slots, per-bag capacities, persistent item cooldowns,

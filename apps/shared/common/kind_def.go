@@ -15,10 +15,15 @@ const (
 	TradeKind      = "trade"
 	AdminKind      = "game_admin"
 	SeasonRankKind = "season_rank"
+	SchedulerKind  = "scheduler"
 	CombatKind     = "combat"
 
 	// AdminSingletonName is the canonical actor name for the singleton Game AdminActor.
 	AdminSingletonName = "singleton"
+	// SchedulerSingletonName is the canonical actor name for the cluster-wide singleton SchedulerActor.
+	SchedulerSingletonName = "singleton"
+	// SeasonRankSingletonName is the canonical actor name for the singleton SeasonRankActor.
+	SeasonRankSingletonName = "global"
 
 	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
 	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).
