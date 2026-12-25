@@ -21,12 +21,131 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ItemCategory int32
+
+const (
+	ItemCategory_ITEM_CATEGORY_UNSPECIFIED ItemCategory = 0
+	ItemCategory_ITEM_CATEGORY_EQUIPMENT   ItemCategory = 1
+	ItemCategory_ITEM_CATEGORY_CONSUMABLE  ItemCategory = 2
+	ItemCategory_ITEM_CATEGORY_MATERIAL    ItemCategory = 3
+	ItemCategory_ITEM_CATEGORY_QUEST       ItemCategory = 4
+	ItemCategory_ITEM_CATEGORY_CURRENCY    ItemCategory = 5
+)
+
+// Enum value maps for ItemCategory.
+var (
+	ItemCategory_name = map[int32]string{
+		0: "ITEM_CATEGORY_UNSPECIFIED",
+		1: "ITEM_CATEGORY_EQUIPMENT",
+		2: "ITEM_CATEGORY_CONSUMABLE",
+		3: "ITEM_CATEGORY_MATERIAL",
+		4: "ITEM_CATEGORY_QUEST",
+		5: "ITEM_CATEGORY_CURRENCY",
+	}
+	ItemCategory_value = map[string]int32{
+		"ITEM_CATEGORY_UNSPECIFIED": 0,
+		"ITEM_CATEGORY_EQUIPMENT":   1,
+		"ITEM_CATEGORY_CONSUMABLE":  2,
+		"ITEM_CATEGORY_MATERIAL":    3,
+		"ITEM_CATEGORY_QUEST":       4,
+		"ITEM_CATEGORY_CURRENCY":    5,
+	}
+)
+
+func (x ItemCategory) Enum() *ItemCategory {
+	p := new(ItemCategory)
+	*p = x
+	return p
+}
+
+func (x ItemCategory) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ItemCategory) Descriptor() protoreflect.EnumDescriptor {
+	return file_ret_inventory_proto_enumTypes[0].Descriptor()
+}
+
+func (ItemCategory) Type() protoreflect.EnumType {
+	return &file_ret_inventory_proto_enumTypes[0]
+}
+
+func (x ItemCategory) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ItemCategory.Descriptor instead.
+func (ItemCategory) EnumDescriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{0}
+}
+
+type BagType int32
+
+const (
+	BagType_BAG_TYPE_UNSPECIFIED BagType = 0
+	BagType_BAG_MAIN             BagType = 1
+	BagType_BAG_MATERIAL         BagType = 2
+	BagType_BAG_QUEST            BagType = 3
+)
+
+// Enum value maps for BagType.
+var (
+	BagType_name = map[int32]string{
+		0: "BAG_TYPE_UNSPECIFIED",
+		1: "BAG_MAIN",
+		2: "BAG_MATERIAL",
+		3: "BAG_QUEST",
+	}
+	BagType_value = map[string]int32{
+		"BAG_TYPE_UNSPECIFIED": 0,
+		"BAG_MAIN":             1,
+		"BAG_MATERIAL":         2,
+		"BAG_QUEST":            3,
+	}
+)
+
+func (x BagType) Enum() *BagType {
+	p := new(BagType)
+	*p = x
+	return p
+}
+
+func (x BagType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BagType) Descriptor() protoreflect.EnumDescriptor {
+	return file_ret_inventory_proto_enumTypes[1].Descriptor()
+}
+
+func (BagType) Type() protoreflect.EnumType {
+	return &file_ret_inventory_proto_enumTypes[1]
+}
+
+func (x BagType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BagType.Descriptor instead.
+func (BagType) EnumDescriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{1}
+}
+
 type BagItemView struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Uid           int64                  `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
 	TemplateId    uint64                 `protobuf:"varint,2,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	Count         int32                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
 	Slot          string                 `protobuf:"bytes,4,opt,name=slot,proto3" json:"slot,omitempty"`
+	BagType       BagType                `protobuf:"varint,5,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
+	Category      ItemCategory           `protobuf:"varint,6,opt,name=category,proto3,enum=ret.ItemCategory" json:"category,omitempty"`
+	SubType       uint32                 `protobuf:"varint,7,opt,name=sub_type,json=subType,proto3" json:"sub_type,omitempty"`
+	Quality       uint32                 `protobuf:"varint,8,opt,name=quality,proto3" json:"quality,omitempty"`
+	Bound         bool                   `protobuf:"varint,9,opt,name=bound,proto3" json:"bound,omitempty"`
+	Locked        bool                   `protobuf:"varint,10,opt,name=locked,proto3" json:"locked,omitempty"`
+	ExpireAt      int64                  `protobuf:"varint,11,opt,name=expire_at,json=expireAt,proto3" json:"expire_at,omitempty"`
+	ObtainTime    int64                  `protobuf:"varint,12,opt,name=obtain_time,json=obtainTime,proto3" json:"obtain_time,omitempty"`
+	CooldownGroup string                 `protobuf:"bytes,13,opt,name=cooldown_group,json=cooldownGroup,proto3" json:"cooldown_group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -89,6 +208,137 @@ func (x *BagItemView) GetSlot() string {
 	return ""
 }
 
+func (x *BagItemView) GetBagType() BagType {
+	if x != nil {
+		return x.BagType
+	}
+	return BagType_BAG_TYPE_UNSPECIFIED
+}
+
+func (x *BagItemView) GetCategory() ItemCategory {
+	if x != nil {
+		return x.Category
+	}
+	return ItemCategory_ITEM_CATEGORY_UNSPECIFIED
+}
+
+func (x *BagItemView) GetSubType() uint32 {
+	if x != nil {
+		return x.SubType
+	}
+	return 0
+}
+
+func (x *BagItemView) GetQuality() uint32 {
+	if x != nil {
+		return x.Quality
+	}
+	return 0
+}
+
+func (x *BagItemView) GetBound() bool {
+	if x != nil {
+		return x.Bound
+	}
+	return false
+}
+
+func (x *BagItemView) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+func (x *BagItemView) GetExpireAt() int64 {
+	if x != nil {
+		return x.ExpireAt
+	}
+	return 0
+}
+
+func (x *BagItemView) GetObtainTime() int64 {
+	if x != nil {
+		return x.ObtainTime
+	}
+	return 0
+}
+
+func (x *BagItemView) GetCooldownGroup() string {
+	if x != nil {
+		return x.CooldownGroup
+	}
+	return ""
+}
+
+type BagContainerView struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BagType       BagType                `protobuf:"varint,1,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
+	Used          int32                  `protobuf:"varint,2,opt,name=used,proto3" json:"used,omitempty"`
+	Capacity      int32                  `protobuf:"varint,3,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	MaxCapacity   int32                  `protobuf:"varint,4,opt,name=max_capacity,json=maxCapacity,proto3" json:"max_capacity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BagContainerView) Reset() {
+	*x = BagContainerView{}
+	mi := &file_ret_inventory_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BagContainerView) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BagContainerView) ProtoMessage() {}
+
+func (x *BagContainerView) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BagContainerView.ProtoReflect.Descriptor instead.
+func (*BagContainerView) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *BagContainerView) GetBagType() BagType {
+	if x != nil {
+		return x.BagType
+	}
+	return BagType_BAG_TYPE_UNSPECIFIED
+}
+
+func (x *BagContainerView) GetUsed() int32 {
+	if x != nil {
+		return x.Used
+	}
+	return 0
+}
+
+func (x *BagContainerView) GetCapacity() int32 {
+	if x != nil {
+		return x.Capacity
+	}
+	return 0
+}
+
+func (x *BagContainerView) GetMaxCapacity() int32 {
+	if x != nil {
+		return x.MaxCapacity
+	}
+	return 0
+}
+
 type GetInventory struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -97,7 +347,7 @@ type GetInventory struct {
 
 func (x *GetInventory) Reset() {
 	*x = GetInventory{}
-	mi := &file_ret_inventory_proto_msgTypes[1]
+	mi := &file_ret_inventory_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -109,7 +359,7 @@ func (x *GetInventory) String() string {
 func (*GetInventory) ProtoMessage() {}
 
 func (x *GetInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[1]
+	mi := &file_ret_inventory_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -122,7 +372,7 @@ func (x *GetInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventory.ProtoReflect.Descriptor instead.
 func (*GetInventory) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{1}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{2}
 }
 
 type EquipItem struct {
@@ -133,7 +383,7 @@ type EquipItem struct {
 
 func (x *EquipItem) Reset() {
 	*x = EquipItem{}
-	mi := &file_ret_inventory_proto_msgTypes[2]
+	mi := &file_ret_inventory_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -145,7 +395,7 @@ func (x *EquipItem) String() string {
 func (*EquipItem) ProtoMessage() {}
 
 func (x *EquipItem) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[2]
+	mi := &file_ret_inventory_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -158,7 +408,7 @@ func (x *EquipItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EquipItem.ProtoReflect.Descriptor instead.
 func (*EquipItem) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{2}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{3}
 }
 
 type UnequipItem struct {
@@ -169,7 +419,7 @@ type UnequipItem struct {
 
 func (x *UnequipItem) Reset() {
 	*x = UnequipItem{}
-	mi := &file_ret_inventory_proto_msgTypes[3]
+	mi := &file_ret_inventory_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -181,7 +431,7 @@ func (x *UnequipItem) String() string {
 func (*UnequipItem) ProtoMessage() {}
 
 func (x *UnequipItem) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[3]
+	mi := &file_ret_inventory_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -194,18 +444,199 @@ func (x *UnequipItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnequipItem.ProtoReflect.Descriptor instead.
 func (*UnequipItem) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{3}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{4}
+}
+
+type UseItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UseItem) Reset() {
+	*x = UseItem{}
+	mi := &file_ret_inventory_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UseItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UseItem) ProtoMessage() {}
+
+func (x *UseItem) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UseItem.ProtoReflect.Descriptor instead.
+func (*UseItem) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{5}
+}
+
+type DiscardItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardItem) Reset() {
+	*x = DiscardItem{}
+	mi := &file_ret_inventory_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardItem) ProtoMessage() {}
+
+func (x *DiscardItem) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardItem.ProtoReflect.Descriptor instead.
+func (*DiscardItem) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{6}
+}
+
+type SplitItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SplitItem) Reset() {
+	*x = SplitItem{}
+	mi := &file_ret_inventory_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SplitItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SplitItem) ProtoMessage() {}
+
+func (x *SplitItem) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SplitItem.ProtoReflect.Descriptor instead.
+func (*SplitItem) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{7}
+}
+
+type LockItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LockItem) Reset() {
+	*x = LockItem{}
+	mi := &file_ret_inventory_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LockItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LockItem) ProtoMessage() {}
+
+func (x *LockItem) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LockItem.ProtoReflect.Descriptor instead.
+func (*LockItem) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{8}
+}
+
+type SortBag struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SortBag) Reset() {
+	*x = SortBag{}
+	mi := &file_ret_inventory_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SortBag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SortBag) ProtoMessage() {}
+
+func (x *SortBag) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SortBag.ProtoReflect.Descriptor instead.
+func (*SortBag) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{9}
 }
 
 type GetInventory_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	BagType       BagType                `protobuf:"varint,1,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInventory_Request) Reset() {
 	*x = GetInventory_Request{}
-	mi := &file_ret_inventory_proto_msgTypes[4]
+	mi := &file_ret_inventory_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -217,7 +648,7 @@ func (x *GetInventory_Request) String() string {
 func (*GetInventory_Request) ProtoMessage() {}
 
 func (x *GetInventory_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[4]
+	mi := &file_ret_inventory_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -230,7 +661,14 @@ func (x *GetInventory_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventory_Request.ProtoReflect.Descriptor instead.
 func (*GetInventory_Request) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{1, 0}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{2, 0}
+}
+
+func (x *GetInventory_Request) GetBagType() BagType {
+	if x != nil {
+		return x.BagType
+	}
+	return BagType_BAG_TYPE_UNSPECIFIED
 }
 
 type GetInventory_Reply struct {
@@ -242,13 +680,15 @@ type GetInventory_Reply struct {
 	Defense       int32                  `protobuf:"varint,5,opt,name=defense,proto3" json:"defense,omitempty"`
 	SpeedCm       uint32                 `protobuf:"varint,6,opt,name=speed_cm,json=speedCm,proto3" json:"speed_cm,omitempty"`
 	WeaponModel   uint32                 `protobuf:"varint,7,opt,name=weapon_model,json=weaponModel,proto3" json:"weapon_model,omitempty"`
+	Containers    []*BagContainerView    `protobuf:"bytes,8,rep,name=containers,proto3" json:"containers,omitempty"`
+	CooldownsMs   map[string]int64       `protobuf:"bytes,9,rep,name=cooldowns_ms,json=cooldownsMs,proto3" json:"cooldowns_ms,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInventory_Reply) Reset() {
 	*x = GetInventory_Reply{}
-	mi := &file_ret_inventory_proto_msgTypes[5]
+	mi := &file_ret_inventory_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -260,7 +700,7 @@ func (x *GetInventory_Reply) String() string {
 func (*GetInventory_Reply) ProtoMessage() {}
 
 func (x *GetInventory_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[5]
+	mi := &file_ret_inventory_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -273,7 +713,7 @@ func (x *GetInventory_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventory_Reply.ProtoReflect.Descriptor instead.
 func (*GetInventory_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{1, 1}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{2, 1}
 }
 
 func (x *GetInventory_Reply) GetBag() []*BagItemView {
@@ -325,6 +765,20 @@ func (x *GetInventory_Reply) GetWeaponModel() uint32 {
 	return 0
 }
 
+func (x *GetInventory_Reply) GetContainers() []*BagContainerView {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
+}
+
+func (x *GetInventory_Reply) GetCooldownsMs() map[string]int64 {
+	if x != nil {
+		return x.CooldownsMs
+	}
+	return nil
+}
+
 type EquipItem_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
@@ -334,7 +788,7 @@ type EquipItem_Request struct {
 
 func (x *EquipItem_Request) Reset() {
 	*x = EquipItem_Request{}
-	mi := &file_ret_inventory_proto_msgTypes[6]
+	mi := &file_ret_inventory_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -346,7 +800,7 @@ func (x *EquipItem_Request) String() string {
 func (*EquipItem_Request) ProtoMessage() {}
 
 func (x *EquipItem_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[6]
+	mi := &file_ret_inventory_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -359,7 +813,7 @@ func (x *EquipItem_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EquipItem_Request.ProtoReflect.Descriptor instead.
 func (*EquipItem_Request) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{2, 0}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{3, 0}
 }
 
 func (x *EquipItem_Request) GetItemUid() int64 {
@@ -383,7 +837,7 @@ type EquipItem_Reply struct {
 
 func (x *EquipItem_Reply) Reset() {
 	*x = EquipItem_Reply{}
-	mi := &file_ret_inventory_proto_msgTypes[7]
+	mi := &file_ret_inventory_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -395,7 +849,7 @@ func (x *EquipItem_Reply) String() string {
 func (*EquipItem_Reply) ProtoMessage() {}
 
 func (x *EquipItem_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[7]
+	mi := &file_ret_inventory_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -408,7 +862,7 @@ func (x *EquipItem_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EquipItem_Reply.ProtoReflect.Descriptor instead.
 func (*EquipItem_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{2, 1}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{3, 1}
 }
 
 func (x *EquipItem_Reply) GetSlot() string {
@@ -462,7 +916,7 @@ type UnequipItem_Request struct {
 
 func (x *UnequipItem_Request) Reset() {
 	*x = UnequipItem_Request{}
-	mi := &file_ret_inventory_proto_msgTypes[8]
+	mi := &file_ret_inventory_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -474,7 +928,7 @@ func (x *UnequipItem_Request) String() string {
 func (*UnequipItem_Request) ProtoMessage() {}
 
 func (x *UnequipItem_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[8]
+	mi := &file_ret_inventory_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -487,7 +941,7 @@ func (x *UnequipItem_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnequipItem_Request.ProtoReflect.Descriptor instead.
 func (*UnequipItem_Request) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{3, 0}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{4, 0}
 }
 
 func (x *UnequipItem_Request) GetSlot() string {
@@ -510,7 +964,7 @@ type UnequipItem_Reply struct {
 
 func (x *UnequipItem_Reply) Reset() {
 	*x = UnequipItem_Reply{}
-	mi := &file_ret_inventory_proto_msgTypes[9]
+	mi := &file_ret_inventory_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -522,7 +976,7 @@ func (x *UnequipItem_Reply) String() string {
 func (*UnequipItem_Reply) ProtoMessage() {}
 
 func (x *UnequipItem_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_inventory_proto_msgTypes[9]
+	mi := &file_ret_inventory_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +989,7 @@ func (x *UnequipItem_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnequipItem_Reply.ProtoReflect.Descriptor instead.
 func (*UnequipItem_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_inventory_proto_rawDescGZIP(), []int{3, 1}
+	return file_ret_inventory_proto_rawDescGZIP(), []int{4, 1}
 }
 
 func (x *UnequipItem_Reply) GetMaxHp() int32 {
@@ -573,19 +1027,708 @@ func (x *UnequipItem_Reply) GetWeaponModel() uint32 {
 	return 0
 }
 
+type UseItem_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	Count         int32                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	TargetId      uint64                 `protobuf:"varint,3,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	Param         string                 `protobuf:"bytes,4,opt,name=param,proto3" json:"param,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UseItem_Request) Reset() {
+	*x = UseItem_Request{}
+	mi := &file_ret_inventory_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UseItem_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UseItem_Request) ProtoMessage() {}
+
+func (x *UseItem_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UseItem_Request.ProtoReflect.Descriptor instead.
+func (*UseItem_Request) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{5, 0}
+}
+
+func (x *UseItem_Request) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *UseItem_Request) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *UseItem_Request) GetTargetId() uint64 {
+	if x != nil {
+		return x.TargetId
+	}
+	return 0
+}
+
+func (x *UseItem_Request) GetParam() string {
+	if x != nil {
+		return x.Param
+	}
+	return ""
+}
+
+type UseItem_Reply struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid         int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	TemplateId      uint64                 `protobuf:"varint,2,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
+	ConsumedCount   int32                  `protobuf:"varint,3,opt,name=consumed_count,json=consumedCount,proto3" json:"consumed_count,omitempty"`
+	RemainingCount  int32                  `protobuf:"varint,4,opt,name=remaining_count,json=remainingCount,proto3" json:"remaining_count,omitempty"`
+	EffectType      string                 `protobuf:"bytes,5,opt,name=effect_type,json=effectType,proto3" json:"effect_type,omitempty"`
+	EquippedSlot    string                 `protobuf:"bytes,6,opt,name=equipped_slot,json=equippedSlot,proto3" json:"equipped_slot,omitempty"`
+	Healed          int32                  `protobuf:"varint,7,opt,name=healed,proto3" json:"healed,omitempty"`
+	CurrentHp       int32                  `protobuf:"varint,8,opt,name=current_hp,json=currentHp,proto3" json:"current_hp,omitempty"`
+	MaxHp           int32                  `protobuf:"varint,9,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	BuffApplied     bool                   `protobuf:"varint,10,opt,name=buff_applied,json=buffApplied,proto3" json:"buff_applied,omitempty"`
+	GoldDelta       int64                  `protobuf:"varint,11,opt,name=gold_delta,json=goldDelta,proto3" json:"gold_delta,omitempty"`
+	GemsDelta       int64                  `protobuf:"varint,12,opt,name=gems_delta,json=gemsDelta,proto3" json:"gems_delta,omitempty"`
+	UnlockedMountId uint32                 `protobuf:"varint,13,opt,name=unlocked_mount_id,json=unlockedMountId,proto3" json:"unlocked_mount_id,omitempty"`
+	ExpandedBagType BagType                `protobuf:"varint,14,opt,name=expanded_bag_type,json=expandedBagType,proto3,enum=ret.BagType" json:"expanded_bag_type,omitempty"`
+	NewBagCapacity  int32                  `protobuf:"varint,15,opt,name=new_bag_capacity,json=newBagCapacity,proto3" json:"new_bag_capacity,omitempty"`
+	GrantedItems    []*BagItemView         `protobuf:"bytes,16,rep,name=granted_items,json=grantedItems,proto3" json:"granted_items,omitempty"`
+	CooldownGroup   string                 `protobuf:"bytes,17,opt,name=cooldown_group,json=cooldownGroup,proto3" json:"cooldown_group,omitempty"`
+	CooldownEndMs   int64                  `protobuf:"varint,18,opt,name=cooldown_end_ms,json=cooldownEndMs,proto3" json:"cooldown_end_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UseItem_Reply) Reset() {
+	*x = UseItem_Reply{}
+	mi := &file_ret_inventory_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UseItem_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UseItem_Reply) ProtoMessage() {}
+
+func (x *UseItem_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UseItem_Reply.ProtoReflect.Descriptor instead.
+func (*UseItem_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{5, 1}
+}
+
+func (x *UseItem_Reply) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetTemplateId() uint64 {
+	if x != nil {
+		return x.TemplateId
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetConsumedCount() int32 {
+	if x != nil {
+		return x.ConsumedCount
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetRemainingCount() int32 {
+	if x != nil {
+		return x.RemainingCount
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetEffectType() string {
+	if x != nil {
+		return x.EffectType
+	}
+	return ""
+}
+
+func (x *UseItem_Reply) GetEquippedSlot() string {
+	if x != nil {
+		return x.EquippedSlot
+	}
+	return ""
+}
+
+func (x *UseItem_Reply) GetHealed() int32 {
+	if x != nil {
+		return x.Healed
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetCurrentHp() int32 {
+	if x != nil {
+		return x.CurrentHp
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetBuffApplied() bool {
+	if x != nil {
+		return x.BuffApplied
+	}
+	return false
+}
+
+func (x *UseItem_Reply) GetGoldDelta() int64 {
+	if x != nil {
+		return x.GoldDelta
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetGemsDelta() int64 {
+	if x != nil {
+		return x.GemsDelta
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetUnlockedMountId() uint32 {
+	if x != nil {
+		return x.UnlockedMountId
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetExpandedBagType() BagType {
+	if x != nil {
+		return x.ExpandedBagType
+	}
+	return BagType_BAG_TYPE_UNSPECIFIED
+}
+
+func (x *UseItem_Reply) GetNewBagCapacity() int32 {
+	if x != nil {
+		return x.NewBagCapacity
+	}
+	return 0
+}
+
+func (x *UseItem_Reply) GetGrantedItems() []*BagItemView {
+	if x != nil {
+		return x.GrantedItems
+	}
+	return nil
+}
+
+func (x *UseItem_Reply) GetCooldownGroup() string {
+	if x != nil {
+		return x.CooldownGroup
+	}
+	return ""
+}
+
+func (x *UseItem_Reply) GetCooldownEndMs() int64 {
+	if x != nil {
+		return x.CooldownEndMs
+	}
+	return 0
+}
+
+type DiscardItem_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	Count         int32                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardItem_Request) Reset() {
+	*x = DiscardItem_Request{}
+	mi := &file_ret_inventory_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardItem_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardItem_Request) ProtoMessage() {}
+
+func (x *DiscardItem_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardItem_Request.ProtoReflect.Descriptor instead.
+func (*DiscardItem_Request) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{6, 0}
+}
+
+func (x *DiscardItem_Request) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *DiscardItem_Request) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+type DiscardItem_Reply struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid        int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	RemovedCount   int32                  `protobuf:"varint,2,opt,name=removed_count,json=removedCount,proto3" json:"removed_count,omitempty"`
+	RemainingCount int32                  `protobuf:"varint,3,opt,name=remaining_count,json=remainingCount,proto3" json:"remaining_count,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *DiscardItem_Reply) Reset() {
+	*x = DiscardItem_Reply{}
+	mi := &file_ret_inventory_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardItem_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardItem_Reply) ProtoMessage() {}
+
+func (x *DiscardItem_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardItem_Reply.ProtoReflect.Descriptor instead.
+func (*DiscardItem_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{6, 1}
+}
+
+func (x *DiscardItem_Reply) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *DiscardItem_Reply) GetRemovedCount() int32 {
+	if x != nil {
+		return x.RemovedCount
+	}
+	return 0
+}
+
+func (x *DiscardItem_Reply) GetRemainingCount() int32 {
+	if x != nil {
+		return x.RemainingCount
+	}
+	return 0
+}
+
+type SplitItem_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	SplitCount    int32                  `protobuf:"varint,2,opt,name=split_count,json=splitCount,proto3" json:"split_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SplitItem_Request) Reset() {
+	*x = SplitItem_Request{}
+	mi := &file_ret_inventory_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SplitItem_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SplitItem_Request) ProtoMessage() {}
+
+func (x *SplitItem_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SplitItem_Request.ProtoReflect.Descriptor instead.
+func (*SplitItem_Request) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{7, 0}
+}
+
+func (x *SplitItem_Request) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *SplitItem_Request) GetSplitCount() int32 {
+	if x != nil {
+		return x.SplitCount
+	}
+	return 0
+}
+
+type SplitItem_Reply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Source        *BagItemView           `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	Created       *BagItemView           `protobuf:"bytes,2,opt,name=created,proto3" json:"created,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SplitItem_Reply) Reset() {
+	*x = SplitItem_Reply{}
+	mi := &file_ret_inventory_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SplitItem_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SplitItem_Reply) ProtoMessage() {}
+
+func (x *SplitItem_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SplitItem_Reply.ProtoReflect.Descriptor instead.
+func (*SplitItem_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{7, 1}
+}
+
+func (x *SplitItem_Reply) GetSource() *BagItemView {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *SplitItem_Reply) GetCreated() *BagItemView {
+	if x != nil {
+		return x.Created
+	}
+	return nil
+}
+
+type LockItem_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	Locked        bool                   `protobuf:"varint,2,opt,name=locked,proto3" json:"locked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LockItem_Request) Reset() {
+	*x = LockItem_Request{}
+	mi := &file_ret_inventory_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LockItem_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LockItem_Request) ProtoMessage() {}
+
+func (x *LockItem_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LockItem_Request.ProtoReflect.Descriptor instead.
+func (*LockItem_Request) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{8, 0}
+}
+
+func (x *LockItem_Request) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *LockItem_Request) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+type LockItem_Reply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
+	Locked        bool                   `protobuf:"varint,2,opt,name=locked,proto3" json:"locked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LockItem_Reply) Reset() {
+	*x = LockItem_Reply{}
+	mi := &file_ret_inventory_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LockItem_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LockItem_Reply) ProtoMessage() {}
+
+func (x *LockItem_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LockItem_Reply.ProtoReflect.Descriptor instead.
+func (*LockItem_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{8, 1}
+}
+
+func (x *LockItem_Reply) GetItemUid() int64 {
+	if x != nil {
+		return x.ItemUid
+	}
+	return 0
+}
+
+func (x *LockItem_Reply) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+type SortBag_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	BagType       BagType                `protobuf:"varint,1,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SortBag_Request) Reset() {
+	*x = SortBag_Request{}
+	mi := &file_ret_inventory_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SortBag_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SortBag_Request) ProtoMessage() {}
+
+func (x *SortBag_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SortBag_Request.ProtoReflect.Descriptor instead.
+func (*SortBag_Request) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{9, 0}
+}
+
+func (x *SortBag_Request) GetBagType() BagType {
+	if x != nil {
+		return x.BagType
+	}
+	return BagType_BAG_TYPE_UNSPECIFIED
+}
+
+type SortBag_Reply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Bag           []*BagItemView         `protobuf:"bytes,1,rep,name=bag,proto3" json:"bag,omitempty"`
+	Containers    []*BagContainerView    `protobuf:"bytes,2,rep,name=containers,proto3" json:"containers,omitempty"`
+	MergedStacks  int32                  `protobuf:"varint,3,opt,name=merged_stacks,json=mergedStacks,proto3" json:"merged_stacks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SortBag_Reply) Reset() {
+	*x = SortBag_Reply{}
+	mi := &file_ret_inventory_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SortBag_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SortBag_Reply) ProtoMessage() {}
+
+func (x *SortBag_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_inventory_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SortBag_Reply.ProtoReflect.Descriptor instead.
+func (*SortBag_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_inventory_proto_rawDescGZIP(), []int{9, 1}
+}
+
+func (x *SortBag_Reply) GetBag() []*BagItemView {
+	if x != nil {
+		return x.Bag
+	}
+	return nil
+}
+
+func (x *SortBag_Reply) GetContainers() []*BagContainerView {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
+}
+
+func (x *SortBag_Reply) GetMergedStacks() int32 {
+	if x != nil {
+		return x.MergedStacks
+	}
+	return 0
+}
+
 var File_ret_inventory_proto protoreflect.FileDescriptor
 
 const file_ret_inventory_proto_rawDesc = "" +
 	"\n" +
-	"\x13ret/inventory.proto\x12\x03ret\x1a\x11ret/options.proto\"j\n" +
+	"\x13ret/inventory.proto\x12\x03ret\x1a\x11ret/options.proto\"\x8a\x03\n" +
 	"\vBagItemView\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x03R\x03uid\x12\x1f\n" +
 	"\vtemplate_id\x18\x02 \x01(\x04R\n" +
 	"templateId\x12\x14\n" +
 	"\x05count\x18\x03 \x01(\x05R\x05count\x12\x12\n" +
-	"\x04slot\x18\x04 \x01(\tR\x04slot\"\xfc\x01\n" +
-	"\fGetInventory\x1a\t\n" +
-	"\aRequest\x1a\xe0\x01\n" +
+	"\x04slot\x18\x04 \x01(\tR\x04slot\x12'\n" +
+	"\bbag_type\x18\x05 \x01(\x0e2\f.ret.BagTypeR\abagType\x12-\n" +
+	"\bcategory\x18\x06 \x01(\x0e2\x11.ret.ItemCategoryR\bcategory\x12\x19\n" +
+	"\bsub_type\x18\a \x01(\rR\asubType\x12\x18\n" +
+	"\aquality\x18\b \x01(\rR\aquality\x12\x14\n" +
+	"\x05bound\x18\t \x01(\bR\x05bound\x12\x16\n" +
+	"\x06locked\x18\n" +
+	" \x01(\bR\x06locked\x12\x1b\n" +
+	"\texpire_at\x18\v \x01(\x03R\bexpireAt\x12\x1f\n" +
+	"\vobtain_time\x18\f \x01(\x03R\n" +
+	"obtainTime\x12%\n" +
+	"\x0ecooldown_group\x18\r \x01(\tR\rcooldownGroup\"\x8e\x01\n" +
+	"\x10BagContainerView\x12'\n" +
+	"\bbag_type\x18\x01 \x01(\x0e2\f.ret.BagTypeR\abagType\x12\x12\n" +
+	"\x04used\x18\x02 \x01(\x05R\x04used\x12\x1a\n" +
+	"\bcapacity\x18\x03 \x01(\x05R\bcapacity\x12!\n" +
+	"\fmax_capacity\x18\x04 \x01(\x05R\vmaxCapacity\"\xe9\x03\n" +
+	"\fGetInventory\x1a2\n" +
+	"\aRequest\x12'\n" +
+	"\bbag_type\x18\x01 \x01(\x0e2\f.ret.BagTypeR\abagType\x1a\xa4\x03\n" +
 	"\x05Reply\x12\"\n" +
 	"\x03bag\x18\x01 \x03(\v2\x10.ret.BagItemViewR\x03bag\x12,\n" +
 	"\bequipped\x18\x02 \x03(\v2\x10.ret.BagItemViewR\bequipped\x12\x15\n" +
@@ -593,7 +1736,14 @@ const file_ret_inventory_proto_rawDesc = "" +
 	"\x06attack\x18\x04 \x01(\x05R\x06attack\x12\x18\n" +
 	"\adefense\x18\x05 \x01(\x05R\adefense\x12\x19\n" +
 	"\bspeed_cm\x18\x06 \x01(\rR\aspeedCm\x12!\n" +
-	"\fweapon_model\x18\a \x01(\rR\vweaponModel\"\xd6\x01\n" +
+	"\fweapon_model\x18\a \x01(\rR\vweaponModel\x125\n" +
+	"\n" +
+	"containers\x18\b \x03(\v2\x15.ret.BagContainerViewR\n" +
+	"containers\x12K\n" +
+	"\fcooldowns_ms\x18\t \x03(\v2(.ret.GetInventory.Reply.CooldownsMsEntryR\vcooldownsMs\x1a>\n" +
+	"\x10CooldownsMsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xd6\x01\n" +
 	"\tEquipItem\x1a$\n" +
 	"\aRequest\x12\x19\n" +
 	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x1a\xa2\x01\n" +
@@ -612,11 +1762,91 @@ const file_ret_inventory_proto_rawDesc = "" +
 	"\x06attack\x18\x02 \x01(\x05R\x06attack\x12\x18\n" +
 	"\adefense\x18\x03 \x01(\x05R\adefense\x12\x19\n" +
 	"\bspeed_cm\x18\x04 \x01(\rR\aspeedCm\x12!\n" +
-	"\fweapon_model\x18\x05 \x01(\rR\vweaponModel2\x8b\x02\n" +
+	"\fweapon_model\x18\x05 \x01(\rR\vweaponModel\"\x99\x06\n" +
+	"\aUseItem\x1am\n" +
+	"\aRequest\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x12\x1b\n" +
+	"\ttarget_id\x18\x03 \x01(\x04R\btargetId\x12\x14\n" +
+	"\x05param\x18\x04 \x01(\tR\x05param\x1a\x9e\x05\n" +
+	"\x05Reply\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x1f\n" +
+	"\vtemplate_id\x18\x02 \x01(\x04R\n" +
+	"templateId\x12%\n" +
+	"\x0econsumed_count\x18\x03 \x01(\x05R\rconsumedCount\x12'\n" +
+	"\x0fremaining_count\x18\x04 \x01(\x05R\x0eremainingCount\x12\x1f\n" +
+	"\veffect_type\x18\x05 \x01(\tR\n" +
+	"effectType\x12#\n" +
+	"\requipped_slot\x18\x06 \x01(\tR\fequippedSlot\x12\x16\n" +
+	"\x06healed\x18\a \x01(\x05R\x06healed\x12\x1d\n" +
+	"\n" +
+	"current_hp\x18\b \x01(\x05R\tcurrentHp\x12\x15\n" +
+	"\x06max_hp\x18\t \x01(\x05R\x05maxHp\x12!\n" +
+	"\fbuff_applied\x18\n" +
+	" \x01(\bR\vbuffApplied\x12\x1d\n" +
+	"\n" +
+	"gold_delta\x18\v \x01(\x03R\tgoldDelta\x12\x1d\n" +
+	"\n" +
+	"gems_delta\x18\f \x01(\x03R\tgemsDelta\x12*\n" +
+	"\x11unlocked_mount_id\x18\r \x01(\rR\x0funlockedMountId\x128\n" +
+	"\x11expanded_bag_type\x18\x0e \x01(\x0e2\f.ret.BagTypeR\x0fexpandedBagType\x12(\n" +
+	"\x10new_bag_capacity\x18\x0f \x01(\x05R\x0enewBagCapacity\x125\n" +
+	"\rgranted_items\x18\x10 \x03(\v2\x10.ret.BagItemViewR\fgrantedItems\x12%\n" +
+	"\x0ecooldown_group\x18\x11 \x01(\tR\rcooldownGroup\x12&\n" +
+	"\x0fcooldown_end_ms\x18\x12 \x01(\x03R\rcooldownEndMs\"\xbb\x01\n" +
+	"\vDiscardItem\x1a:\n" +
+	"\aRequest\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x1ap\n" +
+	"\x05Reply\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12#\n" +
+	"\rremoved_count\x18\x02 \x01(\x05R\fremovedCount\x12'\n" +
+	"\x0fremaining_count\x18\x03 \x01(\x05R\x0eremainingCount\"\xb1\x01\n" +
+	"\tSplitItem\x1aE\n" +
+	"\aRequest\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x1f\n" +
+	"\vsplit_count\x18\x02 \x01(\x05R\n" +
+	"splitCount\x1a]\n" +
+	"\x05Reply\x12(\n" +
+	"\x06source\x18\x01 \x01(\v2\x10.ret.BagItemViewR\x06source\x12*\n" +
+	"\acreated\x18\x02 \x01(\v2\x10.ret.BagItemViewR\acreated\"\x84\x01\n" +
+	"\bLockItem\x1a<\n" +
+	"\aRequest\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x16\n" +
+	"\x06locked\x18\x02 \x01(\bR\x06locked\x1a:\n" +
+	"\x05Reply\x12\x19\n" +
+	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x16\n" +
+	"\x06locked\x18\x02 \x01(\bR\x06locked\"\xc7\x01\n" +
+	"\aSortBag\x1a2\n" +
+	"\aRequest\x12'\n" +
+	"\bbag_type\x18\x01 \x01(\x0e2\f.ret.BagTypeR\abagType\x1a\x87\x01\n" +
+	"\x05Reply\x12\"\n" +
+	"\x03bag\x18\x01 \x03(\v2\x10.ret.BagItemViewR\x03bag\x125\n" +
+	"\n" +
+	"containers\x18\x02 \x03(\v2\x15.ret.BagContainerViewR\n" +
+	"containers\x12#\n" +
+	"\rmerged_stacks\x18\x03 \x01(\x05R\fmergedStacks*\xb9\x01\n" +
+	"\fItemCategory\x12\x1d\n" +
+	"\x19ITEM_CATEGORY_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17ITEM_CATEGORY_EQUIPMENT\x10\x01\x12\x1c\n" +
+	"\x18ITEM_CATEGORY_CONSUMABLE\x10\x02\x12\x1a\n" +
+	"\x16ITEM_CATEGORY_MATERIAL\x10\x03\x12\x17\n" +
+	"\x13ITEM_CATEGORY_QUEST\x10\x04\x12\x1a\n" +
+	"\x16ITEM_CATEGORY_CURRENCY\x10\x05*R\n" +
+	"\aBagType\x12\x18\n" +
+	"\x14BAG_TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
+	"\bBAG_MAIN\x10\x01\x12\x10\n" +
+	"\fBAG_MATERIAL\x10\x02\x12\r\n" +
+	"\tBAG_QUEST\x10\x032\xf4\x04\n" +
 	"\x10InventoryService\x12Q\n" +
 	"\fGetInventory\x12\x19.ret.GetInventory.Request\x1a\x17.ret.GetInventory.Reply\"\r\x8a\xb5\x18\t\b\xe8R\x10\x02\x18\x02 \x01\x12H\n" +
 	"\tEquipItem\x12\x16.ret.EquipItem.Request\x1a\x14.ret.EquipItem.Reply\"\r\x8a\xb5\x18\t\b\xe9R\x10\x02\x18\x02(\x01\x12N\n" +
-	"\vUnequipItem\x12\x18.ret.UnequipItem.Request\x1a\x16.ret.UnequipItem.Reply\"\r\x8a\xb5\x18\t\b\xeaR\x10\x02\x18\x02(\x01\x1a\n" +
+	"\vUnequipItem\x12\x18.ret.UnequipItem.Request\x1a\x16.ret.UnequipItem.Reply\"\r\x8a\xb5\x18\t\b\xeaR\x10\x02\x18\x02(\x01\x12B\n" +
+	"\aUseItem\x12\x14.ret.UseItem.Request\x1a\x12.ret.UseItem.Reply\"\r\x8a\xb5\x18\t\b\xebR\x10\x02\x18\x02(\x01\x12N\n" +
+	"\vDiscardItem\x12\x18.ret.DiscardItem.Request\x1a\x16.ret.DiscardItem.Reply\"\r\x8a\xb5\x18\t\b\xecR\x10\x02\x18\x02(\x01\x12H\n" +
+	"\tSplitItem\x12\x16.ret.SplitItem.Request\x1a\x14.ret.SplitItem.Reply\"\r\x8a\xb5\x18\t\b\xedR\x10\x02\x18\x02(\x01\x12E\n" +
+	"\bLockItem\x12\x15.ret.LockItem.Request\x1a\x13.ret.LockItem.Reply\"\r\x8a\xb5\x18\t\b\xeeR\x10\x02\x18\x02(\x01\x12B\n" +
+	"\aSortBag\x12\x14.ret.SortBag.Request\x1a\x12.ret.SortBag.Reply\"\r\x8a\xb5\x18\t\b\xefR\x10\x02\x18\x02(\x01\x1a\n" +
 	"\x92\xb5\x18\x06\b\xe8R\x10\xcbSB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
@@ -631,33 +1861,76 @@ func file_ret_inventory_proto_rawDescGZIP() []byte {
 	return file_ret_inventory_proto_rawDescData
 }
 
-var file_ret_inventory_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_ret_inventory_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_ret_inventory_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_ret_inventory_proto_goTypes = []any{
-	(*BagItemView)(nil),          // 0: ret.BagItemView
-	(*GetInventory)(nil),         // 1: ret.GetInventory
-	(*EquipItem)(nil),            // 2: ret.EquipItem
-	(*UnequipItem)(nil),          // 3: ret.UnequipItem
-	(*GetInventory_Request)(nil), // 4: ret.GetInventory.Request
-	(*GetInventory_Reply)(nil),   // 5: ret.GetInventory.Reply
-	(*EquipItem_Request)(nil),    // 6: ret.EquipItem.Request
-	(*EquipItem_Reply)(nil),      // 7: ret.EquipItem.Reply
-	(*UnequipItem_Request)(nil),  // 8: ret.UnequipItem.Request
-	(*UnequipItem_Reply)(nil),    // 9: ret.UnequipItem.Reply
+	(ItemCategory)(0),            // 0: ret.ItemCategory
+	(BagType)(0),                 // 1: ret.BagType
+	(*BagItemView)(nil),          // 2: ret.BagItemView
+	(*BagContainerView)(nil),     // 3: ret.BagContainerView
+	(*GetInventory)(nil),         // 4: ret.GetInventory
+	(*EquipItem)(nil),            // 5: ret.EquipItem
+	(*UnequipItem)(nil),          // 6: ret.UnequipItem
+	(*UseItem)(nil),              // 7: ret.UseItem
+	(*DiscardItem)(nil),          // 8: ret.DiscardItem
+	(*SplitItem)(nil),            // 9: ret.SplitItem
+	(*LockItem)(nil),             // 10: ret.LockItem
+	(*SortBag)(nil),              // 11: ret.SortBag
+	(*GetInventory_Request)(nil), // 12: ret.GetInventory.Request
+	(*GetInventory_Reply)(nil),   // 13: ret.GetInventory.Reply
+	nil,                          // 14: ret.GetInventory.Reply.CooldownsMsEntry
+	(*EquipItem_Request)(nil),    // 15: ret.EquipItem.Request
+	(*EquipItem_Reply)(nil),      // 16: ret.EquipItem.Reply
+	(*UnequipItem_Request)(nil),  // 17: ret.UnequipItem.Request
+	(*UnequipItem_Reply)(nil),    // 18: ret.UnequipItem.Reply
+	(*UseItem_Request)(nil),      // 19: ret.UseItem.Request
+	(*UseItem_Reply)(nil),        // 20: ret.UseItem.Reply
+	(*DiscardItem_Request)(nil),  // 21: ret.DiscardItem.Request
+	(*DiscardItem_Reply)(nil),    // 22: ret.DiscardItem.Reply
+	(*SplitItem_Request)(nil),    // 23: ret.SplitItem.Request
+	(*SplitItem_Reply)(nil),      // 24: ret.SplitItem.Reply
+	(*LockItem_Request)(nil),     // 25: ret.LockItem.Request
+	(*LockItem_Reply)(nil),       // 26: ret.LockItem.Reply
+	(*SortBag_Request)(nil),      // 27: ret.SortBag.Request
+	(*SortBag_Reply)(nil),        // 28: ret.SortBag.Reply
 }
 var file_ret_inventory_proto_depIdxs = []int32{
-	0, // 0: ret.GetInventory.Reply.bag:type_name -> ret.BagItemView
-	0, // 1: ret.GetInventory.Reply.equipped:type_name -> ret.BagItemView
-	4, // 2: ret.InventoryService.GetInventory:input_type -> ret.GetInventory.Request
-	6, // 3: ret.InventoryService.EquipItem:input_type -> ret.EquipItem.Request
-	8, // 4: ret.InventoryService.UnequipItem:input_type -> ret.UnequipItem.Request
-	5, // 5: ret.InventoryService.GetInventory:output_type -> ret.GetInventory.Reply
-	7, // 6: ret.InventoryService.EquipItem:output_type -> ret.EquipItem.Reply
-	9, // 7: ret.InventoryService.UnequipItem:output_type -> ret.UnequipItem.Reply
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	1,  // 0: ret.BagItemView.bag_type:type_name -> ret.BagType
+	0,  // 1: ret.BagItemView.category:type_name -> ret.ItemCategory
+	1,  // 2: ret.BagContainerView.bag_type:type_name -> ret.BagType
+	1,  // 3: ret.GetInventory.Request.bag_type:type_name -> ret.BagType
+	2,  // 4: ret.GetInventory.Reply.bag:type_name -> ret.BagItemView
+	2,  // 5: ret.GetInventory.Reply.equipped:type_name -> ret.BagItemView
+	3,  // 6: ret.GetInventory.Reply.containers:type_name -> ret.BagContainerView
+	14, // 7: ret.GetInventory.Reply.cooldowns_ms:type_name -> ret.GetInventory.Reply.CooldownsMsEntry
+	1,  // 8: ret.UseItem.Reply.expanded_bag_type:type_name -> ret.BagType
+	2,  // 9: ret.UseItem.Reply.granted_items:type_name -> ret.BagItemView
+	2,  // 10: ret.SplitItem.Reply.source:type_name -> ret.BagItemView
+	2,  // 11: ret.SplitItem.Reply.created:type_name -> ret.BagItemView
+	1,  // 12: ret.SortBag.Request.bag_type:type_name -> ret.BagType
+	2,  // 13: ret.SortBag.Reply.bag:type_name -> ret.BagItemView
+	3,  // 14: ret.SortBag.Reply.containers:type_name -> ret.BagContainerView
+	12, // 15: ret.InventoryService.GetInventory:input_type -> ret.GetInventory.Request
+	15, // 16: ret.InventoryService.EquipItem:input_type -> ret.EquipItem.Request
+	17, // 17: ret.InventoryService.UnequipItem:input_type -> ret.UnequipItem.Request
+	19, // 18: ret.InventoryService.UseItem:input_type -> ret.UseItem.Request
+	21, // 19: ret.InventoryService.DiscardItem:input_type -> ret.DiscardItem.Request
+	23, // 20: ret.InventoryService.SplitItem:input_type -> ret.SplitItem.Request
+	25, // 21: ret.InventoryService.LockItem:input_type -> ret.LockItem.Request
+	27, // 22: ret.InventoryService.SortBag:input_type -> ret.SortBag.Request
+	13, // 23: ret.InventoryService.GetInventory:output_type -> ret.GetInventory.Reply
+	16, // 24: ret.InventoryService.EquipItem:output_type -> ret.EquipItem.Reply
+	18, // 25: ret.InventoryService.UnequipItem:output_type -> ret.UnequipItem.Reply
+	20, // 26: ret.InventoryService.UseItem:output_type -> ret.UseItem.Reply
+	22, // 27: ret.InventoryService.DiscardItem:output_type -> ret.DiscardItem.Reply
+	24, // 28: ret.InventoryService.SplitItem:output_type -> ret.SplitItem.Reply
+	26, // 29: ret.InventoryService.LockItem:output_type -> ret.LockItem.Reply
+	28, // 30: ret.InventoryService.SortBag:output_type -> ret.SortBag.Reply
+	23, // [23:31] is the sub-list for method output_type
+	15, // [15:23] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_ret_inventory_proto_init() }
@@ -671,13 +1944,14 @@ func file_ret_inventory_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ret_inventory_proto_rawDesc), len(file_ret_inventory_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   10,
+			NumEnums:      2,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_ret_inventory_proto_goTypes,
 		DependencyIndexes: file_ret_inventory_proto_depIdxs,
+		EnumInfos:         file_ret_inventory_proto_enumTypes,
 		MessageInfos:      file_ret_inventory_proto_msgTypes,
 	}.Build()
 	File_ret_inventory_proto = out.File

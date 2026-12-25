@@ -47,6 +47,15 @@ func (m *Mount) Unlock(mountID uint32) error {
 	return nil
 }
 
+func (m *Mount) HasMount(mountID uint32) bool {
+	return m.Data().GetOwned().Get(mountID)
+}
+
+func (m *Mount) MountDef(mountID uint32) (iface.MountDef, bool) {
+	def, ok := m.MountDefs[mountID]
+	return def, ok
+}
+
 func (m *Mount) Mount(mountID uint32) (iface.MountDef, error) {
 	if !m.Data().GetOwned().Get(mountID) {
 		return iface.MountDef{}, iface.ErrMountNotOwned

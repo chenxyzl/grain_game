@@ -197,6 +197,24 @@ message CombatUnitStatusReply {
   bool dead = 4;
 }
 
+// Applies consumable item effects (healing / attack buff) directly on World CombatActor.
+message CombatApplyItemEffect {
+  uint64 uid = 1;
+  int32 heal_amount = 2;
+  int32 buff_attack_bonus = 3;
+  int32 buff_duration_sec = 4;
+  uint32 effect_source_id = 5;
+}
+
+message CombatApplyItemEffectReply {
+  bool ok = 1;
+  string msg = 2;
+  int32 healed = 3;
+  int32 hp = 4;
+  int32 max_hp = 5;
+  bool buff_applied = 6;
+}
+
 // Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.
 message CombatNPCRespawnTick {
   uint64 npc_id = 1;

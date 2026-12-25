@@ -171,6 +171,27 @@ func (a *combatActor) Receive(ctx grain.Context) {
 		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
 		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
 
+	case *pbi.CombatApplyItemEffect:
+		res, err := a.eng.ApplyItemEffect(
+			world.ID{Number: msg.Uid},
+			msg.EffectSourceId,
+			msg.HealAmount,
+			msg.BuffAttackBonus,
+			time.Duration(msg.BuffDurationSec)*time.Second,
+			time.Now().UTC(),
+		)
+		if err != nil {
+			ctx.Reply(&pbi.CombatApplyItemEffectReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.CombatApplyItemEffectReply{
+			Ok:          true,
+			Healed:      res.Healed,
+			Hp:          res.CurrentHP,
+			MaxHp:       res.MaxHP,
+			BuffApplied: res.BuffApplied,
+		})
+
 	case *pbi.InstanceSwitchReq:
 		worldID := msg.WorldId
 		if worldID == "" {

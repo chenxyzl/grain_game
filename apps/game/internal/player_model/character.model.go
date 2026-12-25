@@ -7,6 +7,11 @@ type CharItem struct {
 	uid                int64  `bson:"uid"`
 	templateId         uint64 `bson:"templateId"`
 	count              int32  `bson:"count"`
+	bagType            int32  `bson:"bagType,omitempty"`
+	bound              bool   `bson:"bound,omitempty"`
+	locked             bool   `bson:"locked,omitempty"`
+	expireAt           int64  `bson:"expireAt,omitempty"`
+	obtainTime         int64  `bson:"obtainTime,omitempty"`
 }
 
 type CharQuest struct {
@@ -29,10 +34,13 @@ type CharBase struct {
 	posY               int32  `bson:"posY"`
 }
 
-// CharBag holds bag item slots and persisted grant idempotency records owned by the Bag module.
+// CharBag holds bag item slots, per-bag capacities, persistent item cooldowns,
+// and grant idempotency records owned by the Bag module.
 type CharBag struct {
 	gsmodel.DirtyModel `bson:"-"`
 	items              *gsmodel.DMap[int64, *CharItem] `bson:"items,omitempty"`
+	capacities         *gsmodel.DMap[int32, int32]     `bson:"capacities,omitempty"`
+	cooldowns          *gsmodel.DMap[string, int64]    `bson:"cooldowns,omitempty"`
 	seenGrantTx        *gsmodel.DMap[string, bool]     `bson:"seenGrantTx,omitempty"`
 }
 

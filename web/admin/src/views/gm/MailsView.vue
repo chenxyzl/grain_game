@@ -13,7 +13,7 @@ const mailStats = ref({ unread: 0, unclaimed: 0, total: 0 })
 const mailTitle = ref('系统补偿通知')
 const mailContent = ref('感谢您的支持，请查收附件奖励！')
 const mailGold = ref(300)
-const mailTpl = ref<number | undefined>(601)
+const mailTpl = ref<number | undefined>(2010001)
 const mailCount = ref(2)
 const mailReason = ref('compensation')
 

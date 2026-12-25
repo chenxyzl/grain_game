@@ -80,6 +80,11 @@ type InventoryServiceServer[C any] interface {
 	GetInventory(ctx context.Context, call C, req *ret.GetInventory_Request) (*ret.GetInventory_Reply, error)
 	EquipItem(ctx context.Context, call C, req *ret.EquipItem_Request) (*ret.EquipItem_Reply, error)
 	UnequipItem(ctx context.Context, call C, req *ret.UnequipItem_Request) (*ret.UnequipItem_Reply, error)
+	UseItem(ctx context.Context, call C, req *ret.UseItem_Request) (*ret.UseItem_Reply, error)
+	DiscardItem(ctx context.Context, call C, req *ret.DiscardItem_Request) (*ret.DiscardItem_Reply, error)
+	SplitItem(ctx context.Context, call C, req *ret.SplitItem_Request) (*ret.SplitItem_Reply, error)
+	LockItem(ctx context.Context, call C, req *ret.LockItem_Request) (*ret.LockItem_Reply, error)
+	SortBag(ctx context.Context, call C, req *ret.SortBag_Request) (*ret.SortBag_Reply, error)
 }
 
 // BindInventoryService binds every RPC method of InventoryService onto d with zero reflection.
@@ -87,6 +92,11 @@ func BindInventoryService[C any](d *Dispatcher[C], srv InventoryServiceServer[C]
 	Handle(d, ret.Rpc_GetInventory, srv.GetInventory)
 	Handle(d, ret.Rpc_EquipItem, srv.EquipItem)
 	Handle(d, ret.Rpc_UnequipItem, srv.UnequipItem)
+	Handle(d, ret.Rpc_UseItem, srv.UseItem)
+	Handle(d, ret.Rpc_DiscardItem, srv.DiscardItem)
+	Handle(d, ret.Rpc_SplitItem, srv.SplitItem)
+	Handle(d, ret.Rpc_LockItem, srv.LockItem)
+	Handle(d, ret.Rpc_SortBag, srv.SortBag)
 }
 
 // MailServiceServer is the compile-time checked RPC contract for MailService (ret/mail.proto).

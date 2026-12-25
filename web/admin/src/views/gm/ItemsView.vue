@@ -9,12 +9,12 @@ const charIdInput = ref(props.initialCharId ? String(props.initialCharId) : '')
 const loading = ref(false)
 const detail = ref<CharacterDetail | null>(null)
 
-const grantTpl = ref(601)
+const grantTpl = ref(2010001)
 const grantCount = ref(5)
 const grantViaMail = ref(false)
 const grantReason = ref('gm_grant')
 
-const revokeTpl = ref(601)
+const revokeTpl = ref(2010001)
 const revokeCount = ref(1)
 const goldDelta = ref(500)
 const goldReason = ref('gm_adjust')
@@ -25,6 +25,10 @@ const equippedRows = computed(() => {
 })
 
 const bagRows = computed<BagItem[]>(() => detail.value?.inventory?.bag || [])
+const containers = computed(() => detail.value?.inventory?.containers || [])
+
+const BAG_TYPE_LABEL: Record<number, string> = { 1: '主背包', 2: '材料袋', 3: '任务袋' }
+const CATEGORY_LABEL: Record<number, string> = { 1: '装备', 2: '消耗品', 3: '材料', 4: '任务', 5: '货币' }
 
 async function loadCharacter() {
   const id = Number(charIdInput.value)
@@ -191,12 +195,33 @@ async function adjustGold() {
   <el-row :gutter="16">
     <el-col :xs="24" :md="12">
       <el-card class="page-card" shadow="never">
-        <template #header><div class="section-title">背包物品 ({{ bagRows.length }})</div></template>
+        <template #header>
+          <div class="section-title">
+            <span>背包物品 ({{ bagRows.length }})</span>
+            <div style="display: flex; gap: 6px">
+              <el-tag v-for="c in containers" :key="c.bagType" size="small" type="info">
+                {{ BAG_TYPE_LABEL[c.bagType] || `包#${c.bagType}` }}: {{ c.used }}/{{ c.capacity }}
+              </el-tag>
+            </div>
+          </div>
+        </template>
         <el-table :data="bagRows" size="small" border stripe empty-text="暂无背包数据">
-          <el-table-column prop="uid" label="Item UID" min-width="170" />
-          <el-table-column prop="templateId" label="模板 ID" width="90" />
-          <el-table-column prop="count" label="数量" width="70" />
-          <el-table-column v-if="hasPerm('player:asset_grant')" label="操作" width="85">
+          <el-table-column prop="uid" label="Item UID" min-width="155" />
+          <el-table-column prop="templateId" label="模板" width="70" />
+          <el-table-column label="分包/分类" width="115">
+            <template #default="{ row }">
+              <span>{{ BAG_TYPE_LABEL[row.bagType || 1] || '-' }} / {{ CATEGORY_LABEL[row.category || 0] || '-' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="count" label="数量" width="60" />
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag v-if="row.bound" size="small" type="warning">绑</el-tag>
+              <el-tag v-if="row.locked" size="small" type="danger" style="margin-left: 2px">锁</el-tag>
+              <span v-if="!row.bound && !row.locked">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="hasPerm('player:asset_grant')" label="操作" width="75">
             <template #default="{ row }">
               <el-button type="danger" link size="small" @click="revokeByUid(row.uid)">回收</el-button>
             </template>

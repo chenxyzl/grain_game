@@ -38,7 +38,12 @@ func newBoundTestPlayer(charID identity.CharacterID, name string, faction uint32
 func newCustomBagTestPlayer(charID identity.CharacterID, capacity int, templates map[uint64]iface.ItemTemplate) *Player {
 	p := newBoundTestPlayer(charID, "TestHero", 1, true)
 	bagMod := giface.GetMust[iface.IBag](p).(*bag.Bag)
-	bagMod.Capacity = capacity
+	cap32 := int32(capacity)
+	bagMod.DefaultCapacities = map[iface.BagType]int32{
+		iface.BagMain:     cap32,
+		iface.BagMaterial: cap32,
+		iface.BagQuest:    cap32,
+	}
 	if templates != nil {
 		bagMod.Templates = templates
 	}
@@ -205,7 +210,7 @@ func TestBasePlayerModuleAutoBindingFailFastNoModelAndCleanPreservation(t *testi
 				t.Fatal("expected accessing module data before BindCharacter to panic")
 			}
 		}()
-		_ = giface.GetMust[iface.IBag](pUnbound).BagCount()
+		_ = giface.GetMust[iface.IBag](pUnbound).TotalBagCount()
 	}()
 
 	// 4. Binding a clean Character whose sub-models are absent (nil) must auto-create sub-models

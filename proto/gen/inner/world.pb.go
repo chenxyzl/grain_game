@@ -1913,6 +1913,167 @@ func (x *CombatUnitStatusReply) GetDead() bool {
 	return false
 }
 
+// Applies consumable item effects (healing / attack buff) directly on World CombatActor.
+type CombatApplyItemEffect struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Uid             uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	HealAmount      int32                  `protobuf:"varint,2,opt,name=heal_amount,json=healAmount,proto3" json:"heal_amount,omitempty"`
+	BuffAttackBonus int32                  `protobuf:"varint,3,opt,name=buff_attack_bonus,json=buffAttackBonus,proto3" json:"buff_attack_bonus,omitempty"`
+	BuffDurationSec int32                  `protobuf:"varint,4,opt,name=buff_duration_sec,json=buffDurationSec,proto3" json:"buff_duration_sec,omitempty"`
+	EffectSourceId  uint32                 `protobuf:"varint,5,opt,name=effect_source_id,json=effectSourceId,proto3" json:"effect_source_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CombatApplyItemEffect) Reset() {
+	*x = CombatApplyItemEffect{}
+	mi := &file_inner_world_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatApplyItemEffect) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatApplyItemEffect) ProtoMessage() {}
+
+func (x *CombatApplyItemEffect) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatApplyItemEffect.ProtoReflect.Descriptor instead.
+func (*CombatApplyItemEffect) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *CombatApplyItemEffect) GetUid() uint64 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffect) GetHealAmount() int32 {
+	if x != nil {
+		return x.HealAmount
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffect) GetBuffAttackBonus() int32 {
+	if x != nil {
+		return x.BuffAttackBonus
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffect) GetBuffDurationSec() int32 {
+	if x != nil {
+		return x.BuffDurationSec
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffect) GetEffectSourceId() uint32 {
+	if x != nil {
+		return x.EffectSourceId
+	}
+	return 0
+}
+
+type CombatApplyItemEffectReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
+	Healed        int32                  `protobuf:"varint,3,opt,name=healed,proto3" json:"healed,omitempty"`
+	Hp            int32                  `protobuf:"varint,4,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,5,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	BuffApplied   bool                   `protobuf:"varint,6,opt,name=buff_applied,json=buffApplied,proto3" json:"buff_applied,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatApplyItemEffectReply) Reset() {
+	*x = CombatApplyItemEffectReply{}
+	mi := &file_inner_world_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatApplyItemEffectReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatApplyItemEffectReply) ProtoMessage() {}
+
+func (x *CombatApplyItemEffectReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatApplyItemEffectReply.ProtoReflect.Descriptor instead.
+func (*CombatApplyItemEffectReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *CombatApplyItemEffectReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatApplyItemEffectReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *CombatApplyItemEffectReply) GetHealed() int32 {
+	if x != nil {
+		return x.Healed
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffectReply) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffectReply) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatApplyItemEffectReply) GetBuffApplied() bool {
+	if x != nil {
+		return x.BuffApplied
+	}
+	return false
+}
+
 // Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.
 type CombatNPCRespawnTick struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1923,7 +2084,7 @@ type CombatNPCRespawnTick struct {
 
 func (x *CombatNPCRespawnTick) Reset() {
 	*x = CombatNPCRespawnTick{}
-	mi := &file_inner_world_proto_msgTypes[26]
+	mi := &file_inner_world_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1935,7 +2096,7 @@ func (x *CombatNPCRespawnTick) String() string {
 func (*CombatNPCRespawnTick) ProtoMessage() {}
 
 func (x *CombatNPCRespawnTick) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[26]
+	mi := &file_inner_world_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1948,7 +2109,7 @@ func (x *CombatNPCRespawnTick) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatNPCRespawnTick.ProtoReflect.Descriptor instead.
 func (*CombatNPCRespawnTick) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{26}
+	return file_inner_world_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CombatNPCRespawnTick) GetNpcId() uint64 {
@@ -1972,7 +2133,7 @@ type InstanceSwitchReq struct {
 
 func (x *InstanceSwitchReq) Reset() {
 	*x = InstanceSwitchReq{}
-	mi := &file_inner_world_proto_msgTypes[27]
+	mi := &file_inner_world_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1984,7 +2145,7 @@ func (x *InstanceSwitchReq) String() string {
 func (*InstanceSwitchReq) ProtoMessage() {}
 
 func (x *InstanceSwitchReq) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[27]
+	mi := &file_inner_world_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1997,7 +2158,7 @@ func (x *InstanceSwitchReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceSwitchReq.ProtoReflect.Descriptor instead.
 func (*InstanceSwitchReq) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{27}
+	return file_inner_world_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *InstanceSwitchReq) GetUid() uint64 {
@@ -2048,7 +2209,7 @@ type InstanceSwitchReply struct {
 
 func (x *InstanceSwitchReply) Reset() {
 	*x = InstanceSwitchReply{}
-	mi := &file_inner_world_proto_msgTypes[28]
+	mi := &file_inner_world_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2060,7 +2221,7 @@ func (x *InstanceSwitchReply) String() string {
 func (*InstanceSwitchReply) ProtoMessage() {}
 
 func (x *InstanceSwitchReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[28]
+	mi := &file_inner_world_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2073,7 +2234,7 @@ func (x *InstanceSwitchReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceSwitchReply.ProtoReflect.Descriptor instead.
 func (*InstanceSwitchReply) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{28}
+	return file_inner_world_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *InstanceSwitchReply) GetOk() bool {
@@ -2270,7 +2431,21 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x0e\n" +
 	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
-	"\x04dead\x18\x04 \x01(\bR\x04dead\"-\n" +
+	"\x04dead\x18\x04 \x01(\bR\x04dead\"\xcc\x01\n" +
+	"\x15CombatApplyItemEffect\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1f\n" +
+	"\vheal_amount\x18\x02 \x01(\x05R\n" +
+	"healAmount\x12*\n" +
+	"\x11buff_attack_bonus\x18\x03 \x01(\x05R\x0fbuffAttackBonus\x12*\n" +
+	"\x11buff_duration_sec\x18\x04 \x01(\x05R\x0fbuffDurationSec\x12(\n" +
+	"\x10effect_source_id\x18\x05 \x01(\rR\x0eeffectSourceId\"\xa0\x01\n" +
+	"\x1aCombatApplyItemEffectReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
+	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x16\n" +
+	"\x06healed\x18\x03 \x01(\x05R\x06healed\x12\x0e\n" +
+	"\x02hp\x18\x04 \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x05 \x01(\x05R\x05maxHp\x12!\n" +
+	"\fbuff_applied\x18\x06 \x01(\bR\vbuffApplied\"-\n" +
 	"\x14CombatNPCRespawnTick\x12\x15\n" +
 	"\x06npc_id\x18\x01 \x01(\x04R\x05npcId\"\x9b\x01\n" +
 	"\x11InstanceSwitchReq\x12\x10\n" +
@@ -2299,44 +2474,46 @@ func file_inner_world_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_world_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_inner_world_proto_goTypes = []any{
-	(RegionOp_Phase)(0),           // 0: inner.RegionOp.Phase
-	(*SceneMove)(nil),             // 1: inner.SceneMove
-	(*SceneLeave)(nil),            // 2: inner.SceneLeave
-	(*SceneLeaveReply)(nil),       // 3: inner.SceneLeaveReply
-	(*SpatialBody)(nil),           // 4: inner.SpatialBody
-	(*SpatialZone)(nil),           // 5: inner.SpatialZone
-	(*RegionOp)(nil),              // 6: inner.RegionOp
-	(*RegionView)(nil),            // 7: inner.RegionView
-	(*RegionCursor)(nil),          // 8: inner.RegionCursor
-	(*RegionDelta)(nil),           // 9: inner.RegionDelta
-	(*FrameTick)(nil),             // 10: inner.FrameTick
-	(*AreaQuery)(nil),             // 11: inner.AreaQuery
-	(*Patrol)(nil),                // 12: inner.Patrol
-	(*NPCSync)(nil),               // 13: inner.NPCSync
-	(*AreaFlush)(nil),             // 14: inner.AreaFlush
-	(*RegionBatch)(nil),           // 15: inner.RegionBatch
-	(*LeaseWake)(nil),             // 16: inner.LeaseWake
-	(*CombatUpsertUnit)(nil),      // 17: inner.CombatUpsertUnit
-	(*CombatLearnSkill)(nil),      // 18: inner.CombatLearnSkill
-	(*CombatSelectTarget)(nil),    // 19: inner.CombatSelectTarget
-	(*CombatOpReply)(nil),         // 20: inner.CombatOpReply
-	(*CombatCastSkill)(nil),       // 21: inner.CombatCastSkill
-	(*CombatCastReply)(nil),       // 22: inner.CombatCastReply
-	(*CombatRespawn)(nil),         // 23: inner.CombatRespawn
-	(*CombatRespawnReply)(nil),    // 24: inner.CombatRespawnReply
-	(*CombatUnitStatusReq)(nil),   // 25: inner.CombatUnitStatusReq
-	(*CombatUnitStatusReply)(nil), // 26: inner.CombatUnitStatusReply
-	(*CombatNPCRespawnTick)(nil),  // 27: inner.CombatNPCRespawnTick
-	(*InstanceSwitchReq)(nil),     // 28: inner.InstanceSwitchReq
-	(*InstanceSwitchReply)(nil),   // 29: inner.InstanceSwitchReply
-	(*ret.Move_Request)(nil),      // 30: ret.Move.Request
-	(*ret.Move_Reply)(nil),        // 31: ret.Move.Reply
-	(*ret.CastSkill_Reply)(nil),   // 32: ret.CastSkill.Reply
+	(RegionOp_Phase)(0),                // 0: inner.RegionOp.Phase
+	(*SceneMove)(nil),                  // 1: inner.SceneMove
+	(*SceneLeave)(nil),                 // 2: inner.SceneLeave
+	(*SceneLeaveReply)(nil),            // 3: inner.SceneLeaveReply
+	(*SpatialBody)(nil),                // 4: inner.SpatialBody
+	(*SpatialZone)(nil),                // 5: inner.SpatialZone
+	(*RegionOp)(nil),                   // 6: inner.RegionOp
+	(*RegionView)(nil),                 // 7: inner.RegionView
+	(*RegionCursor)(nil),               // 8: inner.RegionCursor
+	(*RegionDelta)(nil),                // 9: inner.RegionDelta
+	(*FrameTick)(nil),                  // 10: inner.FrameTick
+	(*AreaQuery)(nil),                  // 11: inner.AreaQuery
+	(*Patrol)(nil),                     // 12: inner.Patrol
+	(*NPCSync)(nil),                    // 13: inner.NPCSync
+	(*AreaFlush)(nil),                  // 14: inner.AreaFlush
+	(*RegionBatch)(nil),                // 15: inner.RegionBatch
+	(*LeaseWake)(nil),                  // 16: inner.LeaseWake
+	(*CombatUpsertUnit)(nil),           // 17: inner.CombatUpsertUnit
+	(*CombatLearnSkill)(nil),           // 18: inner.CombatLearnSkill
+	(*CombatSelectTarget)(nil),         // 19: inner.CombatSelectTarget
+	(*CombatOpReply)(nil),              // 20: inner.CombatOpReply
+	(*CombatCastSkill)(nil),            // 21: inner.CombatCastSkill
+	(*CombatCastReply)(nil),            // 22: inner.CombatCastReply
+	(*CombatRespawn)(nil),              // 23: inner.CombatRespawn
+	(*CombatRespawnReply)(nil),         // 24: inner.CombatRespawnReply
+	(*CombatUnitStatusReq)(nil),        // 25: inner.CombatUnitStatusReq
+	(*CombatUnitStatusReply)(nil),      // 26: inner.CombatUnitStatusReply
+	(*CombatApplyItemEffect)(nil),      // 27: inner.CombatApplyItemEffect
+	(*CombatApplyItemEffectReply)(nil), // 28: inner.CombatApplyItemEffectReply
+	(*CombatNPCRespawnTick)(nil),       // 29: inner.CombatNPCRespawnTick
+	(*InstanceSwitchReq)(nil),          // 30: inner.InstanceSwitchReq
+	(*InstanceSwitchReply)(nil),        // 31: inner.InstanceSwitchReply
+	(*ret.Move_Request)(nil),           // 32: ret.Move.Request
+	(*ret.Move_Reply)(nil),             // 33: ret.Move.Reply
+	(*ret.CastSkill_Reply)(nil),        // 34: ret.CastSkill.Reply
 }
 var file_inner_world_proto_depIdxs = []int32{
-	30, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	32, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
 	0,  // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	4,  // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
 	5,  // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -2344,13 +2521,13 @@ var file_inner_world_proto_depIdxs = []int32{
 	8,  // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	4,  // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	5,  // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
-	31, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
+	33, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
 	9,  // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
 	8,  // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	4,  // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	4,  // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
 	9,  // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	32, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	34, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
 	15, // [15:15] is the sub-list for method output_type
 	15, // [15:15] is the sub-list for method input_type
 	15, // [15:15] is the sub-list for extension type_name
@@ -2369,7 +2546,7 @@ func file_inner_world_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_world_proto_rawDesc), len(file_inner_world_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

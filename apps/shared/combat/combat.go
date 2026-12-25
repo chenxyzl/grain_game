@@ -28,6 +28,7 @@ var (
 	ErrOnCooldown      = errors.New("skill is on cooldown")
 	ErrDuplicateCast   = errors.New("duplicate cast request")
 	ErrNotDead         = errors.New("unit is not dead")
+	ErrFullHP          = errors.New("unit is already at full hp")
 )
 
 type UnitStats struct {
@@ -316,6 +317,43 @@ func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
 	u.Buffs = nil
 	u.Stats.CurrentHP = u.Stats.MaxHP
 	return nil
+}
+
+type ItemEffectResult struct {
+	Healed      int32
+	CurrentHP   int32
+	MaxHP       int32
+	BuffApplied bool
+}
+
+// ApplyItemEffect applies consumable healing and/or an attack buff to an alive combat unit.
+func (c *Engine) ApplyItemEffect(id world.ID, sourceID uint32, healAmount, buffAttackBonus int32, buffDuration time.Duration, now time.Time) (*ItemEffectResult, error) {
+	u, ok := c.units[id]
+	if !ok {
+		return nil, ErrUnitNotFound
+	}
+	if u.Dead {
+		return nil, ErrCasterDead
+	}
+	if healAmount > 0 && buffDuration <= 0 && u.Stats.CurrentHP >= u.Stats.MaxHP {
+		return nil, ErrFullHP
+	}
+	res := &ItemEffectResult{MaxHP: u.Stats.MaxHP}
+	if healAmount > 0 {
+		before := u.Stats.CurrentHP
+		u.Stats.CurrentHP = min(u.Stats.MaxHP, u.Stats.CurrentHP+healAmount)
+		res.Healed = u.Stats.CurrentHP - before
+	}
+	if buffDuration > 0 && buffAttackBonus > 0 {
+		u.Buffs = append(u.Buffs, ActiveBuff{
+			SkillID:     sourceID,
+			AttackBonus: buffAttackBonus,
+			ExpiresAt:   now.Add(buffDuration),
+		})
+		res.BuffApplied = true
+	}
+	res.CurrentHP = u.Stats.CurrentHP
+	return res, nil
 }
 
 func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {

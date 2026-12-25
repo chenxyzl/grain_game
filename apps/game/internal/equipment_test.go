@@ -15,10 +15,10 @@ import (
 
 func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testing.T) {
 	templates := map[uint64]iface.ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
-		102: {TemplateID: 102, Name: "Dragon Greatsword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 85, WeaponModel: 9},
-		201: {TemplateID: 201, Name: "Steel Armor", Slot: iface.SlotArmor, MaxStack: 1, BonusMaxHP: 400, BonusDefense: 25},
-		301: {TemplateID: 301, Name: "Swift Boots", Slot: iface.SlotBoots, MaxStack: 1, BonusSpeedCm: 80},
+		iface.TplIronSword:          {TemplateID: iface.TplIronSword, Name: "Iron Sword", Slot: iface.SlotWeapon, BindType: iface.BindOnEquip, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
+		iface.TplFrontierGreatsword: {TemplateID: iface.TplFrontierGreatsword, Name: "Dragon Greatsword", Slot: iface.SlotWeapon, BindType: iface.BindOnEquip, MaxStack: 1, BonusAttack: 85, WeaponModel: 9},
+		iface.TplScoutArmor:         {TemplateID: iface.TplScoutArmor, Name: "Steel Armor", Slot: iface.SlotArmor, BindType: iface.BindOnEquip, MaxStack: 1, BonusMaxHP: 400, BonusDefense: 25},
+		iface.TplRangerBoots:        {TemplateID: iface.TplRangerBoots, Name: "Swift Boots", Slot: iface.SlotBoots, BindType: iface.BindOnEquip, MaxStack: 1, BonusSpeedCm: 80},
 	}
 	store := NewMemoryCharacterStore()
 	ctx := context.Background()
@@ -48,11 +48,11 @@ func TestInventoryEquipmentConservationRelogAndBystanderAppearanceSync(t *testin
 		a1 identity.ItemUID = 1000000000201
 		b1 identity.ItemUID = 1000000000301
 	)
-	_ = bagMod.AddItem(iface.BagItem{UID: w1, TemplateID: 101, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: w2, TemplateID: 102, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: a1, TemplateID: 201, Count: 1})
-	_ = bagMod.AddItem(iface.BagItem{UID: b1, TemplateID: 301, Count: 1})
-	totalItems := func(b iface.IBag, e iface.IEquip) int { return b.BagCount() + e.TotalEquipped() }
+	_ = bagMod.AddItem(iface.BagItem{UID: w1, TemplateID: iface.TplIronSword, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: w2, TemplateID: iface.TplFrontierGreatsword, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: a1, TemplateID: iface.TplScoutArmor, Count: 1})
+	_ = bagMod.AddItem(iface.BagItem{UID: b1, TemplateID: iface.TplRangerBoots, Count: 1})
+	totalItems := func(b iface.IBag, e iface.IEquip) int { return b.TotalBagCount() + e.TotalEquipped() }
 	if totalItems(bagMod, equipMod) != 4 {
 		t.Fatalf("expected 4 items, got %d", totalItems(bagMod, equipMod))
 	}

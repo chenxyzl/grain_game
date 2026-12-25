@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Keep credentials outside gsgen's String and JSON methods.
@@ -244,4 +246,38 @@ func ZoneID() uint64 {
 		return cfg.GetZoneId()
 	}
 	return 0
+}
+
+// TableDir returns the Excel configuration table directory.
+// Environment variable GRAIN_TABLE_DIR overrides the TOML tableDir setting when set.
+// Relative paths are checked against CWD first, then resolved relative to the repo root
+// of the loaded config file (e.g. when launching bin/game from bin/).
+func TableDir() string {
+	dir := "table"
+	if raw, ok := os.LookupEnv("GRAIN_TABLE_DIR"); ok && strings.TrimSpace(raw) != "" {
+		dir = strings.TrimSpace(raw)
+	} else if cfg := Get(); cfg != nil && strings.TrimSpace(cfg.GetTableDir()) != "" {
+		dir = strings.TrimSpace(cfg.GetTableDir())
+	}
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	if st, err := os.Stat(dir); err == nil && st.IsDir() {
+		return dir
+	}
+	for _, cfgFile := range globalConfigFiles {
+		if cfgFile == "" {
+			continue
+		}
+		// Config files typically live under <root>/config/*.toml -> check <root>/<dir>.
+		candidate := filepath.Join(filepath.Dir(filepath.Dir(cfgFile)), dir)
+		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
+			return candidate
+		}
+	}
+	parentCandidate := filepath.Join("..", dir)
+	if st, err := os.Stat(parentCandidate); err == nil && st.IsDir() {
+		return parentCandidate
+	}
+	return dir
 }

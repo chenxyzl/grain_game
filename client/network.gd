@@ -481,6 +481,22 @@ func unequip_item(slot: String):
 	if joined and formal_mode and not slot.is_empty():
 		send(RpcIDs.UNEQUIP_ITEM, Wire.unequip_item_req(slot))
 
+func use_item(item_uid: int, count := 1):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.USE_ITEM, Wire.use_item_req(item_uid, count))
+
+func discard_item(item_uid: int, count := 0):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.DISCARD_ITEM, Wire.discard_item_req(item_uid, count))
+
+func lock_item(item_uid: int, locked: bool):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.LOCK_ITEM, Wire.lock_item_req(item_uid, locked))
+
+func sort_bag(bag_type := 0):
+	if joined and formal_mode:
+		send(RpcIDs.SORT_BAG, Wire.sort_bag_req(bag_type))
+
 func send_chat(raw_text: String):
 	if not joined or not formal_mode:
 		return
@@ -632,6 +648,33 @@ func receive(buf: PackedByteArray):
 			get_inventory()
 		RpcIDs.UNEQUIP_ITEM:
 			gameplay_notice.emit("Item unequipped!")
+			get_inventory()
+		RpcIDs.USE_ITEM:
+			var u := Wire.decode_use_item_reply(payload)
+			var eff: String = str(u.get("effect_type", ""))
+			if int(u.get("healed", 0)) > 0:
+				gameplay_notice.emit("Restored +%d HP!" % int(u.get("healed", 0)))
+			elif bool(u.get("buff_applied", false)):
+				gameplay_notice.emit("Elixir buff activated!")
+			elif int(u.get("gold_delta", 0)) > 0:
+				gameplay_notice.emit("Gained +%d Gold!" % int(u.get("gold_delta", 0)))
+			elif int(u.get("unlocked_mount_id", 0)) > 0:
+				gameplay_notice.emit("Unlocked Mount #%d!" % int(u.get("unlocked_mount_id", 0)))
+			elif int(u.get("new_bag_capacity", 0)) > 0:
+				gameplay_notice.emit("Bag expanded to %d slots!" % int(u.get("new_bag_capacity", 0)))
+			elif not str(u.get("equipped_slot", "")).is_empty():
+				gameplay_notice.emit("Equipped to %s!" % str(u.get("equipped_slot", "")))
+			else:
+				gameplay_notice.emit("Item used (%s)" % eff)
+			get_inventory()
+		RpcIDs.DISCARD_ITEM:
+			gameplay_notice.emit("Item discarded")
+			get_inventory()
+		RpcIDs.LOCK_ITEM:
+			gameplay_notice.emit("Item lock updated")
+			get_inventory()
+		RpcIDs.SORT_BAG:
+			gameplay_notice.emit("Bag sorted!")
 			get_inventory()
 		RpcIDs.SEND_CHAT:
 			pass

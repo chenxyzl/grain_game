@@ -98,7 +98,7 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 			Title:          "Welcome to Grain Frontier",
 			Content:        "Enjoy your adventure! Claim your starter supplies attached.",
 			Gold:           100,
-			Items:          []MailAttachmentItem{{TemplateID: 601, Count: 2}},
+			Items:          []MailAttachmentItem{{TemplateID: iface.TplHealthPotion, Count: 2}},
 			IdempotencyKey: fmt.Sprintf("welcome:%d", charID),
 		})
 	}
@@ -250,7 +250,7 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 	if castReply != nil {
 		if castReply.TargetNpc && castReply.TargetDead {
 			killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, castReply.TargetId, time.Now().UTC().UnixNano())
-			giface.GetMust[iface.IQuest](g.p).RecordKill(killEvt, 1, 501)
+			giface.GetMust[iface.IQuest](g.p).RecordKill(killEvt, 1, iface.TplWolfPelt)
 			_, _ = giface.GetMust[iface.IAchievement](g.p).Unlock("first_kill", time.Now().UTC())
 			if sRef, ok := g.h.seasonRef(); ok {
 				sRef.Tell(&pbi.SeasonReportScore{ReportId: killEvt, CharacterId: int64(charID), Delta: 100})
@@ -358,6 +358,31 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 		ServerID:     serverID,
 		RefreshStats: func() *pbi.AttrSnapshot { return h.RefreshPlayerStats(p) },
 		SyncAttr:     pushAttr,
+		ApplyCombatEffect: func(ctx context.Context, req iface.CombatItemEffectRequest) (*iface.CombatItemEffectReply, error) {
+			ref, ok := h.combatRef()
+			if !ok {
+				return nil, iface.ErrCombatEffectUnavailable
+			}
+			rep, err := grain.Ask[*pbi.CombatApplyItemEffectReply](ctx, ref, &pbi.CombatApplyItemEffect{
+				Uid:             uint64(charID),
+				HealAmount:      req.HealAmount,
+				BuffAttackBonus: req.BuffAttackBonus,
+				BuffDurationSec: req.BuffDurationSec,
+				EffectSourceId:  req.EffectSourceID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if !rep.Ok {
+				return nil, errors.New(rep.Msg)
+			}
+			return &iface.CombatItemEffectReply{
+				Healed:      rep.Healed,
+				CurrentHP:   rep.Hp,
+				MaxHP:       rep.MaxHp,
+				BuffApplied: rep.BuffApplied,
+			}, nil
+		},
 	}
 }
 

@@ -120,12 +120,19 @@ const REMOTE_DESPAWN_GRACE_MS := 400
 const REMOTE_SNAP_DISTANCE := 8.0
 
 const ITEM_CATALOG := {
-	101: "铁剑 Iron Sword (ATK+30)",
-	102: "边境大剑 Frontier Greatsword (ATK+75)",
-	201: "侦察护甲 Scout Armor (HP+300 DEF+20)",
-	301: "游侠战靴 Ranger Boots (SPD+80)",
-	501: "狼皮 Wolf Pelt",
-	601: "生命药水 Health Potion",
+	1010001: "铁剑 Iron Sword (ATK+30)",
+	1010002: "边境大剑 Frontier Greatsword (ATK+75)",
+	1020001: "侦察护甲 Scout Armor (HP+300 DEF+20)",
+	1030001: "游侠战靴 Ranger Boots (SPD+80)",
+	1040001: "守护之戒 Guardian Ring (HP+150 ATK+20 DEF+15)",
+	2010001: "生命药水 Health Potion (HP+250)",
+	2020001: "狂怒药剂 Fury Elixir (ATK+35 / 30s)",
+	2030001: "金币袋 Gold Pouch (+100G)",
+	2040001: "边境补给箱 Supply Chest (药水x2+150G)",
+	2050001: "战马契约 Warhorse Whistle (解锁重甲战马)",
+	2060001: "背包扩容卷轴 Bag Expansion (+8格)",
+	3010001: "狼皮 Wolf Pelt",
+	4010001: "边境巡逻密令 Patrol Orders",
 }
 
 func item_display_name(tpl_id: int) -> String:
@@ -783,7 +790,7 @@ func _build_bag_ui(layer: CanvasLayer):
 		equip_slot_btns[skey] = sbtn
 
 	var bg_lbl := Label.new()
-	bg_lbl.text = "背包物品（双击装备或点击下方「穿戴」按钮）:"
+	bg_lbl.text = "背包物品（双击使用/穿戴，支持分类/整理/加锁）:"
 	bg_lbl.add_theme_font_size_override("font_size", 14)
 	bg_lbl.modulate = Color("93c5fd")
 	v.add_child(bg_lbl)
@@ -794,34 +801,42 @@ func _build_bag_ui(layer: CanvasLayer):
 		if idx >= 0 and idx < known_bag.size():
 			var uid: int = int(known_bag[idx].get("uid", 0))
 			if uid > 0:
-				net.equip_item(uid)
+				net.use_item(uid, 1)
 	)
 	v.add_child(bag_list)
 
 	var btns := HBoxContainer.new()
 	v.add_child(btns)
-	var b_eq := Button.new()
-	b_eq.text = "穿戴选中装备"
-	b_eq.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_eq.focus_mode = Control.FOCUS_NONE
-	b_eq.pressed.connect(func():
+	var b_use := Button.new()
+	b_use.text = "使用 / 穿戴"
+	b_use.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_use.focus_mode = Control.FOCUS_NONE
+	b_use.pressed.connect(func():
 		var sel := bag_list.get_selected_items()
 		if sel.is_empty():
-			last_notice = "请先在背包中点选一件装备"
+			last_notice = "请先在背包中点选一件物品"
 			return
-		net.equip_item(int(known_bag[sel[0]].get("uid", 0)))
+		net.use_item(int(known_bag[sel[0]].get("uid", 0)), 1)
 	)
-	btns.add_child(b_eq)
-	var b_eq_all := Button.new()
-	b_eq_all.text = "一键全穿"
-	b_eq_all.focus_mode = Control.FOCUS_NONE
-	b_eq_all.pressed.connect(func():
-		for it in known_bag:
-			var tid: int = int(it.get("template_id", 0))
-			if tid == 101 or tid == 102 or tid == 201 or tid == 301:
-				net.equip_item(int(it.get("uid", 0)))
+	btns.add_child(b_use)
+	var b_sort := Button.new()
+	b_sort.text = "整理背包"
+	b_sort.focus_mode = Control.FOCUS_NONE
+	b_sort.pressed.connect(func():
+		net.sort_bag(0)
 	)
-	btns.add_child(b_eq_all)
+	btns.add_child(b_sort)
+	var b_lock := Button.new()
+	b_lock.text = "锁/解锁"
+	b_lock.focus_mode = Control.FOCUS_NONE
+	b_lock.pressed.connect(func():
+		var sel := bag_list.get_selected_items()
+		if sel.is_empty():
+			return
+		var it: Dictionary = known_bag[sel[0]]
+		net.lock_item(int(it.get("uid", 0)), not bool(it.get("locked", false)))
+	)
+	btns.add_child(b_lock)
 	var b_un_all := Button.new()
 	b_un_all.text = "全部卸下"
 	b_un_all.focus_mode = Control.FOCUS_NONE
@@ -869,11 +884,18 @@ func _on_inventory_loaded(data: Dictionary):
 				btn.text = "[%s] 空 (未穿戴)" % sname
 				btn.disabled = true
 	bag_list.clear()
+	var cat_tags := {1: "[装备]", 2: "[消耗]", 3: "[材料]", 4: "[任务]", 5: "[货币]"}
 	for it in known_bag:
 		var tid: int = int(it.get("template_id", 0))
 		var cnt: int = int(it.get("count", 1))
-		var prefix := "[可穿戴] " if (tid == 101 or tid == 102 or tid == 201 or tid == 301) else "[材料/消耗] "
-		bag_list.add_item("%s%s x%d" % [prefix, item_display_name(tid), cnt])
+		var cat: int = int(it.get("category", 0))
+		var tag: String = str(cat_tags.get(cat, "[物品]"))
+		var flags := ""
+		if bool(it.get("locked", false)):
+			flags += "[锁]"
+		if bool(it.get("bound", false)):
+			flags += "[绑]"
+		bag_list.add_item("%s%s %s x%d" % [tag, flags, item_display_name(tid), cnt])
 
 func _build_chat_ui(layer: CanvasLayer):
 	chat_panel = ColorRect.new()

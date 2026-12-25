@@ -9,6 +9,7 @@ import (
 	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/table"
 	"log/slog"
 	"time"
 
@@ -28,6 +29,9 @@ func main() {
 		} else {
 			eventlog.SetDefault(evLog)
 			defer evLog.Close()
+		}
+		if err := table.Reload(config.TableDir()); err != nil {
+			panic(err)
 		}
 		services, err := internal.OpenServices()
 		if err != nil {

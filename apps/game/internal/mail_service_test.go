@@ -37,8 +37,8 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		},
 	})
 	templates := map[uint64]iface.ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
-		501: {TemplateID: 501, Name: "Potion", MaxStack: 1},
+		iface.TplIronSword:    {TemplateID: iface.TplIronSword, Name: "Iron Sword", BagType: iface.BagMain, Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
+		iface.TplHealthPotion: {TemplateID: iface.TplHealthPotion, Name: "Potion", BagType: iface.BagMain, MaxStack: 1},
 	}
 	const uidA, uidB uint64 = 1001, 2002
 	pA := newCustomBagTestPlayer(1001, 2, templates) // small 2-slot bag to test bag-full protection!
@@ -59,7 +59,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		Content:        "Welcome to Grain Frontier",
 		Gold:           300,
 		Gems:           50,
-		Items:          []MailAttachmentItem{{TemplateID: 101, Count: 1}},
+		Items:          []MailAttachmentItem{{TemplateID: iface.TplIronSword, Count: 1}},
 		IdempotencyKey: "launch-gift-1",
 	})
 	if err != nil {
@@ -131,9 +131,9 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 			t.Fatalf("unexpected ClaimMail error: %v", err)
 		}
 	}
-	if claimOK != 1 || walletA.Balance(iface.CurrencyGold) != 300 || walletA.Balance(iface.CurrencyGems) != 50 || invA.BagCount() != 1 {
+	if claimOK != 1 || walletA.Balance(iface.CurrencyGold) != 300 || walletA.Balance(iface.CurrencyGems) != 50 || invA.TotalBagCount() != 1 {
 		t.Fatalf("claim violated once-only invariant: ok=%d gold=%d gems=%d items=%d",
-			claimOK, walletA.Balance(iface.CurrencyGold), walletA.Balance(iface.CurrencyGems), invA.BagCount())
+			claimOK, walletA.Balance(iface.CurrencyGold), walletA.Balance(iface.CurrencyGems), invA.TotalBagCount())
 	}
 
 	// 5. Global broadcast mail lazy pull + targeting filter + no duplicate on re-list
@@ -152,7 +152,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 		Content:  "Sorry for downtime",
 		ServerID: "s1",
 		Gold:     100,
-		Items:    []MailAttachmentItem{{TemplateID: 501, Count: 1}},
+		Items:    []MailAttachmentItem{{TemplateID: iface.TplHealthPotion, Count: 1}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 
 	// 6. Bag-full protection on ClaimAllMails: add 2 more mails with items (bag capacity=2, already 1 item in bag -> only 1 more fits!)
 	_, err = svc.SendSystemMail(ctx, &MailRecord{
-		ToUID: uidA, Title: "Reward 2", Content: "Item 2", Items: []MailAttachmentItem{{TemplateID: 501, Count: 1}},
+		ToUID: uidA, Title: "Reward 2", Content: "Item 2", Items: []MailAttachmentItem{{TemplateID: iface.TplHealthPotion, Count: 1}},
 	})
 	if err != nil {
 		t.Fatal(err)

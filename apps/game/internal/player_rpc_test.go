@@ -66,7 +66,7 @@ func TestPlayerModulesSelfRegisterClientRPCs(t *testing.T) {
 		seenUIDs[it.Uid] = struct{}{}
 	}
 	// Verify BagItem JSON encodes 63-bit UID as a decimal string to protect JS/Vue Admin precision.
-	rawJSON, err := json.Marshal(giface.GetMust[iface.IBag](p).ListBag()[0])
+	rawJSON, err := json.Marshal(giface.GetMust[iface.IBag](p).ListBag(iface.BagAll)[0])
 	if err != nil || !strings.Contains(string(rawJSON), `"uid":"`) {
 		t.Fatalf("expected JSON string encoding for 63-bit BagItem.UID, got %s err=%v", string(rawJSON), err)
 	}
@@ -137,17 +137,17 @@ func TestGMGrantItemPersistedIdempotency(t *testing.T) {
 	p1 := NewPlayer()
 	cache1 := NewCharacterCache(store, identity.AccountID(202), charID)
 
-	// 1. Repeat grant of non-stackable sword (102) 5 times with same requestId -> exactly 1 sword added.
+	// 1. Repeat grant of non-stackable sword (TplFrontierGreatsword) 5 times with same requestId -> exactly 1 sword added.
 	for i := range 5 {
-		rep := runGrant(p1, cache1, "gm-tx-sword-1", 102, 1, false)
+		rep := runGrant(p1, cache1, "gm-tx-sword-1", iface.TplFrontierGreatsword, 1, false)
 		if rep.Code != 0 {
 			t.Fatalf("grant non-stackable attempt %d failed: %+v", i, rep)
 		}
 	}
 	bag1 := giface.GetMust[iface.IBag](p1)
 	swordCount := 0
-	for _, it := range bag1.ListBag() {
-		if it.TemplateID == 102 {
+	for _, it := range bag1.ListBag(iface.BagAll) {
+		if it.TemplateID == iface.TplFrontierGreatsword {
 			swordCount++
 		}
 	}
@@ -155,16 +155,16 @@ func TestGMGrantItemPersistedIdempotency(t *testing.T) {
 		t.Fatalf("expected exactly 1 granted sword after 5 retries, got %d", swordCount)
 	}
 
-	// 2. Repeat grant of stackable potion (601 x3) 5 times with same requestId -> exactly count 3.
+	// 2. Repeat grant of stackable potion (TplHealthPotion x3) 5 times with same requestId -> exactly count 3.
 	for i := range 5 {
-		rep := runGrant(p1, cache1, "gm-tx-potion-1", 601, 3, false)
+		rep := runGrant(p1, cache1, "gm-tx-potion-1", iface.TplHealthPotion, 3, false)
 		if rep.Code != 0 {
 			t.Fatalf("grant stackable attempt %d failed: %+v", i, rep)
 		}
 	}
 	var potionTotal int32
-	for _, it := range bag1.ListBag() {
-		if it.TemplateID == 601 {
+	for _, it := range bag1.ListBag(iface.BagAll) {
+		if it.TemplateID == iface.TplHealthPotion {
 			potionTotal += it.Count
 		}
 	}
@@ -175,19 +175,19 @@ func TestGMGrantItemPersistedIdempotency(t *testing.T) {
 	// 3. Reload fresh PlayerActor from store and replay both requestIds -> still 0 duplicates!
 	p2 := NewPlayer()
 	cache2 := NewCharacterCache(store, identity.AccountID(202), charID)
-	if rep := runGrant(p2, cache2, "gm-tx-sword-1", 102, 1, false); rep.Code != 0 {
+	if rep := runGrant(p2, cache2, "gm-tx-sword-1", iface.TplFrontierGreatsword, 1, false); rep.Code != 0 {
 		t.Fatalf("replayed sword grant after reload failed: %+v", rep)
 	}
-	if rep := runGrant(p2, cache2, "gm-tx-potion-1", 601, 3, false); rep.Code != 0 {
+	if rep := runGrant(p2, cache2, "gm-tx-potion-1", iface.TplHealthPotion, 3, false); rep.Code != 0 {
 		t.Fatalf("replayed potion grant after reload failed: %+v", rep)
 	}
 	bag2 := giface.GetMust[iface.IBag](p2)
 	swordCount, potionTotal = 0, 0
-	for _, it := range bag2.ListBag() {
-		if it.TemplateID == 102 {
+	for _, it := range bag2.ListBag(iface.BagAll) {
+		if it.TemplateID == iface.TplFrontierGreatsword {
 			swordCount++
 		}
-		if it.TemplateID == 601 {
+		if it.TemplateID == iface.TplHealthPotion {
 			potionTotal += it.Count
 		}
 	}
@@ -196,15 +196,15 @@ func TestGMGrantItemPersistedIdempotency(t *testing.T) {
 	}
 
 	// 4. Mail fallback records grant tx -> later retry with viaMail=false cannot double-grant into bag.
-	if rep := runGrant(p2, cache2, "gm-tx-mail-1", 102, 1, true); rep.Code != 0 {
+	if rep := runGrant(p2, cache2, "gm-tx-mail-1", iface.TplFrontierGreatsword, 1, true); rep.Code != 0 {
 		t.Fatalf("mail grant failed: %+v", rep)
 	}
-	if rep := runGrant(p2, cache2, "gm-tx-mail-1", 102, 1, false); rep.Code != 0 {
+	if rep := runGrant(p2, cache2, "gm-tx-mail-1", iface.TplFrontierGreatsword, 1, false); rep.Code != 0 {
 		t.Fatalf("replayed mail grant as bag failed: %+v", rep)
 	}
 	swordCount = 0
-	for _, it := range bag2.ListBag() {
-		if it.TemplateID == 102 {
+	for _, it := range bag2.ListBag(iface.BagAll) {
+		if it.TemplateID == iface.TplFrontierGreatsword {
 			swordCount++
 		}
 	}

@@ -4,6 +4,8 @@ app = "grain_game"
 version = "0.0.1"
 # 跨区合服唯一大区编号（0..31），用于 63 位 Snowflake ItemUID 的 ZoneID 位段；不同大区必须配置不同值（支持 GRAIN_ZONE_ID 覆盖）
 zoneId = 0
+# 策划配置表 Excel 目录（支持 GRAIN_TABLE_DIR 环境变量覆盖）
+tableDir = "table"
 # 集群的 etcd 地址
 etcd = ["127.0.0.1:2379"]
 

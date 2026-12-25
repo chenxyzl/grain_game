@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -12,110 +13,143 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-const subTag = "-"
-const nestTag = "+"
-const aliseTag = "="
+const (
+	subSheetSep      = "-"
+	nestTag          = "+"
+	aliasTag         = "="
+	defaultSheetName = "Sheet1"
+	idColumnName     = "id"
+	tagJSON          = "json"
+	tagIgnore        = "-"
+	excelExt         = ".xlsx"
+	typePrefixAList  = "AList"
+	typePrefixAMap   = "AMap"
 
-type tRowData = []string
-type tTableData = []tRowData
+	rowHeaderNames   = 0
+	rowHeaderDefault = 2
+	rowHeaderLink    = 3
+	headerRows       = 6
+)
 
-type rowLoader[k comparable, T any] struct {
-	//数据相关
-	list []T     //数据 list
-	data map[k]T //数据的key/val
-	//解析相关~
-	fileFs         *excelize.File            //文件句柄 用于同表的lin和别名
-	excelName      string                    //excel名字
-	sheetName      string                    //sheet名字
-	colIdxes       map[string]int            //名字对应的索引 name->colIdx
-	colDefaultVals map[int]string            //默认值 colIdx->defaultVal
-	colAliseName   map[int]map[string]string //别名 colIdx-alise-realVal
-	colLinkTable   map[int]map[string]string //子表 colIdx-id-[]tRowData
+type colMeta struct {
+	jsonName  string
+	colIdx    int
+	fieldType reflect.Type
 }
 
-// load  unmarshal from csv
+type rowLoader[K comparable, T any] struct {
+	list []T
+	data map[K]T
+
+	fileFs         *excelize.File
+	excelName      string
+	sheetName      string
+	cols           []colMeta
+	colByTag       map[string]colMeta
+	colDefaultVals map[int]string
+	colAliasMap    map[int]map[string]string
+	colLinkTable   map[int]map[string]string
+}
+
+// load parses the primary sheet and any matching split sheets ("<sheet>-*") from an Excel workbook.
 func (l *rowLoader[K, T]) load(file string) error {
-	var err error
 	l.excelName = file
-	l.sheetName = "Sheet1"
-	var fileAndSheetName = strings.Split(file, ";")
-	if len(fileAndSheetName) > 1 {
-		l.excelName = fileAndSheetName[0]
-		l.sheetName = fileAndSheetName[1]
+	l.sheetName = defaultSheetName
+	if parts := strings.SplitN(file, fileSheetSep, 2); len(parts) == 2 {
+		l.excelName = parts[0]
+		l.sheetName = parts[1]
 	}
+	l.list = nil
+	l.data = make(map[K]T)
 
 	f, err := excelize.OpenFile(l.excelName)
 	if err != nil {
-		return errors.Join(fmt.Errorf("read file err, excel:%v", file), err)
+		return fmt.Errorf("open excel %q: %w", l.excelName, err)
 	}
 	l.fileFs = f
 	defer func() {
 		l.fileFs = nil
-		if err = f.Close(); err != nil {
-			fmt.Printf("close file err, excel:%v", l.excelName)
-		}
+		_ = f.Close()
 	}()
-	rows, err := f.GetRows(l.sheetName)
+
+	// Discover matching sheets: exact "<sheetName>" plus any split sheets "<sheetName>-*".
+	sheets := l.matchSheets(f.GetSheetList())
+	if len(sheets) == 0 {
+		return fmt.Errorf("sheet %q not found in %q", l.sheetName, l.excelName)
+	}
+	for _, sheet := range sheets {
+		if err := l.loadSheet(f, sheet); err != nil {
+			return fmt.Errorf("sheet %q in %q: %w", sheet, l.excelName, err)
+		}
+	}
+	return nil
+}
+
+func (l *rowLoader[K, T]) matchSheets(all []string) []string {
+	prefix := l.sheetName + subSheetSep
+	var matched []string
+	for _, s := range all {
+		if s == l.sheetName || strings.HasPrefix(s, prefix) {
+			matched = append(matched, s)
+		}
+	}
+	return matched
+}
+
+func (l *rowLoader[K, T]) loadSheet(f *excelize.File, sheet string) error {
+	rows, err := f.GetRows(sheet)
 	if err != nil {
-		return errors.Join(fmt.Errorf("get rows err, excel:%v|shellName:%v", l.excelName, l.sheetName), err)
+		return err
 	}
-
-	for rowIdx, row := range rows {
-		_ = rowIdx
-		switch rowIdx {
-		case 0:
-			l.parseHeader(row)
-		case 1: //name, ignore
-		case 2: //default
-			l.parseDefault(row)
-		case 3: //colLinkTable
-			l.parseLink(row)
-		case 4: //param type, ignore
-		case 5: //export type, ignore
-		default:
-			l.parseData(row)
-		}
-		for _, val := range row {
-			fmt.Println(val)
-			//
-		}
-		//todo parse row
+	if len(rows) == 0 {
+		return nil
 	}
-	return err
-}
-
-// afterLoad overwrite for data
-func (l *rowLoader[K, T]) afterLoad() error {
+	if err := l.parseHeader(rows[rowHeaderNames]); err != nil {
+		return err
+	}
+	l.colDefaultVals = make(map[int]string)
+	if len(rows) > rowHeaderDefault {
+		l.parseDefault(rows[rowHeaderDefault])
+	}
+	l.colLinkTable = make(map[int]map[string]string)
+	l.colAliasMap = make(map[int]map[string]string)
+	if len(rows) > rowHeaderLink {
+		if err := l.parseLink(rows[rowHeaderLink]); err != nil {
+			return err
+		}
+	}
+	for rowIdx := headerRows; rowIdx < len(rows); rowIdx++ {
+		row := rows[rowIdx]
+		if len(row) == 0 || strings.TrimSpace(row[0]) == "" {
+			continue
+		}
+		if err := l.parseData(sheet, rowIdx+1, row); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// check overwrite for check
-func (l *rowLoader[K, T]) check() error {
-	return nil
-}
+func (l *rowLoader[K, T]) afterLoad() error     { return nil }
+func (l *rowLoader[K, T]) check(_ *Table) error { return nil }
 
-// GetById return data by id
 func (l *rowLoader[K, T]) GetById(id K) T {
 	return l.data[id]
 }
 
-// TryGetById return data and existence flag by id
 func (l *rowLoader[K, T]) TryGetById(id K) (T, bool) {
 	v, ok := l.data[id]
 	return v, ok
 }
 
-// Len return total row count
 func (l *rowLoader[K, T]) Len() int {
 	return len(l.data)
 }
 
-// List return all rows in load order
 func (l *rowLoader[K, T]) List() []T {
 	return l.list
 }
 
-// All returns an iterator over all key/value entries
 func (l *rowLoader[K, T]) All() iter.Seq2[K, T] {
 	return func(yield func(K, T) bool) {
 		for k, v := range l.data {
@@ -126,7 +160,6 @@ func (l *rowLoader[K, T]) All() iter.Seq2[K, T] {
 	}
 }
 
-// Range for range
 func (l *rowLoader[K, T]) Range(f func(k K, v T) bool) {
 	for k, v := range l.data {
 		if !f(k, v) {
@@ -143,204 +176,290 @@ func elemType[T any]() reflect.Type {
 	return tt
 }
 
-func (l *rowLoader[K, T]) parseHeader(row []string) {
-	//check
+func (l *rowLoader[K, T]) parseHeader(row []string) error {
 	if len(row) == 0 {
-		panic(errors.New("row is empty"))
+		return errors.New("header row is empty")
 	}
-	if row[0] != "id" {
-		panic(errors.New("row[0] must named id, now is " + row[0]))
+	if strings.TrimSpace(row[0]) != idColumnName {
+		return fmt.Errorf("row[0] must be named %q, got %q", idColumnName, row[0])
+	}
+	headerIdx := make(map[string]int, len(row))
+	for i, name := range row {
+		name = strings.TrimSpace(name)
+		if name != "" {
+			headerIdx[name] = i
+		}
 	}
 
-	l.colIdxes = make(map[string]int)
+	l.cols = nil
+	l.colByTag = make(map[string]colMeta)
 	tt := elemType[T]()
-Next:
 	for i := range tt.NumField() {
 		field := tt.Field(i)
-		tag := field.Tag.Get("json")
-		for colIdx, name := range row {
-			if name == tag {
-				l.colIdxes[tag] = colIdx
-				break Next
-			}
+		tag := strings.Split(field.Tag.Get(tagJSON), ",")[0]
+		if tag == "" || tag == tagIgnore {
+			continue
 		}
-		panic(fmt.Errorf("not found index, jsosn tag name: %s", tag))
+		colIdx, ok := headerIdx[tag]
+		if !ok {
+			return fmt.Errorf("column %q (struct field %s) not found in header", tag, field.Name)
+		}
+		meta := colMeta{
+			jsonName:  tag,
+			colIdx:    colIdx,
+			fieldType: field.Type,
+		}
+		l.cols = append(l.cols, meta)
+		l.colByTag[tag] = meta
 	}
+	if _, ok := l.colByTag[idColumnName]; !ok {
+		return errors.New("struct must define a field with json:\"id\"")
+	}
+	return nil
 }
+
 func (l *rowLoader[K, T]) parseDefault(row []string) {
-	l.colDefaultVals = make(map[int]string)
-	for _, idx := range l.colIdxes {
-		l.colDefaultVals[idx] = row[idx]
+	for _, meta := range l.cols {
+		if meta.colIdx < len(row) {
+			l.colDefaultVals[meta.colIdx] = strings.TrimSpace(row[meta.colIdx])
+		}
 	}
 }
-func (l *rowLoader[K, T]) parseLink(row []string) {
-	l.colLinkTable = make(map[int]map[string]string)
-	l.colAliseName = make(map[int]map[string]string)
-	refT := elemType[T]()
-	for fieldName, idx := range l.colIdxes {
-		linkVal := row[idx]
+
+func (l *rowLoader[K, T]) parseLink(row []string) error {
+	for _, meta := range l.cols {
+		if meta.colIdx >= len(row) {
+			continue
+		}
+		linkVal := strings.TrimSpace(row[meta.colIdx])
 		if linkVal == "" {
 			continue
 		}
-		field, ok := refT.FieldByName(fieldName)
-		if !ok {
-			panic(errors.New("field not exist, field name:" + fieldName))
-		}
-		//
-		if subTables := strings.Split(linkVal, nestTag); len(subTables) == 2 { //parse nest table
-			//todo 获取field对应的类型，如果是AMap/AList则~可以
+		if subTables := strings.SplitN(linkVal, nestTag, 2); len(subTables) == 2 {
 			subRows, err := l.readSubExcelSheet(subTables[0], subTables[1])
 			if err != nil {
-				panic(err)
+				return err
 			}
-			if field.Type.Kind() != reflect.Ptr {
-				panic(errors.New("refT must be ptr"))
+			if meta.fieldType.Kind() != reflect.Ptr {
+				return fmt.Errorf("nested sub-table column %q must be pointer type", meta.jsonName)
 			}
-
-			if l.colLinkTable[idx] == nil {
-				l.colLinkTable[idx] = make(map[string]string)
+			if l.colLinkTable[meta.colIdx] == nil {
+				l.colLinkTable[meta.colIdx] = make(map[string]string)
 			}
-			if field.Type.Elem().Name() == "AList" {
-				for _, subRow := range subRows {
-					if l.colLinkTable[idx][subRow[0]] == "" {
-						l.colLinkTable[idx][subRow[0]] = "[" + subRow[1] + "]"
+			elemName := meta.fieldType.Elem().Name()
+			switch {
+			case strings.HasPrefix(elemName, typePrefixAList):
+				for i, subRow := range subRows {
+					if i == 0 || len(subRow) < 2 {
+						continue
+					}
+					k := strings.TrimSpace(subRow[0])
+					v := strings.TrimSpace(subRow[1])
+					if l.colLinkTable[meta.colIdx][k] == "" {
+						l.colLinkTable[meta.colIdx][k] = "[" + v + "]"
 					} else {
-						l.colLinkTable[idx][subRow[0]] = l.colLinkTable[idx][subRow[0]][:len(l.colLinkTable[idx][subRow[0]])-1] + ";" + subRow[1] + "]"
+						cur := l.colLinkTable[meta.colIdx][k]
+						l.colLinkTable[meta.colIdx][k] = cur[:len(cur)-1] + "," + v + "]"
 					}
 				}
-			} else if field.Type.Elem().Name() == "AMap" {
-				for _, subRow := range subRows {
-					if l.colLinkTable[idx][subRow[0]] == "" {
-						l.colLinkTable[idx][subRow[0]] = "{\"" + subRow[1] + "\":" + subRow[2] + "}"
+			case strings.HasPrefix(elemName, typePrefixAMap):
+				for i, subRow := range subRows {
+					if i == 0 || len(subRow) < 3 {
+						continue
+					}
+					k := strings.TrimSpace(subRow[0])
+					mk := strings.TrimSpace(subRow[1])
+					mv := strings.TrimSpace(subRow[2])
+					if l.colLinkTable[meta.colIdx][k] == "" {
+						l.colLinkTable[meta.colIdx][k] = "{\"" + mk + "\":" + mv + "}"
 					} else {
-						l.colLinkTable[idx][subRow[0]] = l.colLinkTable[idx][subRow[0]][:len(l.colLinkTable[idx][subRow[0]])-1] + ",\"" + subRow[1] + "\":" + subRow[2] + "}"
+						cur := l.colLinkTable[meta.colIdx][k]
+						l.colLinkTable[meta.colIdx][k] = cur[:len(cur)-1] + ",\"" + mk + "\":" + mv + "}"
 					}
 				}
-			} else {
-				panic(errors.New("refT must be gsmodel.AList or gsmodel.AMap"))
+			default:
+				return fmt.Errorf("nested sub-table column %q must be gsmodel.AList or gsmodel.AMap, got %s", meta.jsonName, elemName)
 			}
-		} else if nameAlise := strings.Split(linkVal, aliseTag); len(nameAlise) == 2 { //parse alise
-			rows, err := l.readSubExcelSheet(nameAlise[0], nameAlise[1])
+		} else if nameAlias := strings.SplitN(linkVal, aliasTag, 2); len(nameAlias) == 2 {
+			rows, err := l.readSubExcelSheet(nameAlias[0], nameAlias[1])
 			if err != nil {
-				panic(err)
+				return err
 			}
-			if l.colAliseName[idx] == nil {
-				l.colAliseName[idx] = make(map[string]string)
+			if l.colAliasMap[meta.colIdx] == nil {
+				l.colAliasMap[meta.colIdx] = make(map[string]string)
 			}
-			for i, aliseRow := range rows {
-				if i == 0 {
-					//第一行默认title
+			for i, aliasRow := range rows {
+				if i == 0 || len(aliasRow) < 2 {
 					continue
 				}
-				//
-				l.colAliseName[idx][aliseRow[0]] = nameAlise[1]
+				aliasKey := strings.TrimSpace(aliasRow[0])
+				realVal := strings.TrimSpace(aliasRow[1])
+				if aliasKey != "" {
+					l.colAliasMap[meta.colIdx][aliasKey] = realVal
+				}
 			}
 		} else {
-			panic("colLinkTable must \"|\" in table|sheet for sub table or \".\" in table.sheet for name alise")
+			return fmt.Errorf("column %q link %q must use '+' (sub-table) or '=' (alias)", meta.jsonName, linkVal)
 		}
 	}
+	return nil
 }
-func (l *rowLoader[K, T]) readSubExcelSheet(excelName, sheetName string) ([][]string, error) {
-	var subFileFs *excelize.File
-	//default excelName
-	if excelName == "" {
-		excelName = l.excelName
-	}
 
-	if excelName == l.excelName {
+func (l *rowLoader[K, T]) readSubExcelSheet(excelRef, sheetName string) ([][]string, error) {
+	excelRef = strings.TrimSpace(excelRef)
+	sheetName = strings.TrimSpace(sheetName)
+
+	var subFileFs *excelize.File
+	sameFile := excelRef == ""
+	if sameFile {
 		subFileFs = l.fileFs
 	} else {
-		f, err := excelize.OpenFile(l.excelName)
-		if err != nil {
-			return nil, errors.Join(fmt.Errorf("read sub excel/sheet err, excel:%v|sheet:%v", excelName, sheetName), err)
+		if !strings.HasSuffix(strings.ToLower(excelRef), excelExt) {
+			excelRef += excelExt
 		}
-		subFileFs = f
-	}
-	defer func() {
-		if excelName != l.excelName {
-			if err := subFileFs.Close(); err != nil {
-				fmt.Printf("close  sub excel/sheet err, excel:%v|sheet:%v", excelName, sheetName)
+		targetPath := excelRef
+		if !filepath.IsAbs(targetPath) {
+			targetPath = filepath.Join(filepath.Dir(l.excelName), targetPath)
+		}
+		if filepath.Clean(targetPath) == filepath.Clean(l.excelName) {
+			sameFile = true
+			subFileFs = l.fileFs
+		} else {
+			f, err := excelize.OpenFile(targetPath)
+			if err != nil {
+				return nil, fmt.Errorf("open linked excel %q (sheet %q): %w", targetPath, sheetName, err)
 			}
+			subFileFs = f
+			defer func() { _ = f.Close() }()
 		}
-	}()
-	rows, err := subFileFs.GetRows(l.sheetName)
+	}
+	rows, err := subFileFs.GetRows(sheetName)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("get sub excel/sheet rows err, excel:%v|sheet:%v", excelName, sheetName), err)
+		return nil, fmt.Errorf("read linked sheet %q in %q: %w", sheetName, excelRef, err)
 	}
 	return rows, nil
 }
 
-func (l *rowLoader[K, T]) parseData(row []string) {
-	var t T
-	value := reflect.ValueOf(t)
-	//get id
-	for fieldName, colIdx := range l.colIdxes {
-		field := value.FieldByName(fieldName)
-		if !field.IsValid() {
-			panic(errors.New("field not exist, field fieldName:" + fieldName))
+func (l *rowLoader[K, T]) parseData(sheet string, lineNum int, row []string) error {
+	rowObj := make(map[string]any, len(l.cols))
+	var rawID string
+	for _, meta := range l.cols {
+		var val string
+		if meta.colIdx < len(row) {
+			val = strings.TrimSpace(row[meta.colIdx])
 		}
-		val := row[colIdx]
-		//get val or default
 		if val == "" {
-			val = l.colDefaultVals[colIdx]
+			val = l.colDefaultVals[meta.colIdx]
 		}
-		//check alise
-		if aliseMap, indexAliseOK := l.colAliseName[colIdx]; indexAliseOK {
-			if aliseVal, aliseOk := aliseMap[val]; aliseOk {
-				val = aliseVal
+		if aliasMap, ok := l.colAliasMap[meta.colIdx]; ok && val != "" {
+			if realVal, hit := aliasMap[val]; hit {
+				val = realVal
 			}
 		}
-		//check link
-		if linkData, indexLinkOk := l.colLinkTable[colIdx]; indexLinkOk {
-			if subRowData, ok := linkData[row[0]]; ok {
+		if linkData, ok := l.colLinkTable[meta.colIdx]; ok {
+			if subRowData, hit := linkData[strings.TrimSpace(row[0])]; hit {
 				val = subRowData
 			}
 		}
-		//parse data
-		switch field.Kind() {
-		case reflect.String:
-			field.SetString(val)
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			var v int64
-			v, err := strconv.ParseInt(val, 0, field.Type().Bits())
-			if err != nil {
-				panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), err))
-			}
-			field.SetInt(v)
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			var v uint64
-			v, err := strconv.ParseUint(val, 0, field.Type().Bits())
-			if err != nil {
-				panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), err))
-			}
-			field.SetUint(v)
-		case reflect.Float32, reflect.Float64:
-			var v float64
-			v, err := strconv.ParseFloat(val, field.Type().Bits())
-			if err != nil {
-				panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), err))
-			}
-			field.SetFloat(v)
-		case reflect.Bool:
-			var v bool
-			v, err := strconv.ParseBool(val)
-			if err != nil {
-				panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), err))
-			}
-			field.SetBool(v)
-		case reflect.Ptr:
-			err := json.Unmarshal([]byte(val), field.Addr().Interface())
-			if err != nil {
-				panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), err))
-			}
-		case reflect.Struct:
-			panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), errors.New("must use pointer to struct")))
-		case reflect.Slice:
-			panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), errors.New("must replace with gsmodel.AList")))
-		case reflect.Map:
-			panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), errors.New("must replace with gsmodel.AMap")))
-		default:
-			panic(errors.Join(fmt.Errorf("file:%s,sheet:%s,field:%s", l.excelName, l.sheetName, fieldName), errors.New("unknown type")))
+		if meta.jsonName == idColumnName {
+			rawID = val
 		}
+		parsed, err := parseCellValue(meta.fieldType, val)
+		if err != nil {
+			return fmt.Errorf("sheet %q row %d col %q (%q): %w", sheet, lineNum, meta.jsonName, val, err)
+		}
+		if parsed != nil {
+			rowObj[meta.jsonName] = parsed
+		}
+	}
+
+	rawJSON, err := json.Marshal(rowObj)
+	if err != nil {
+		return fmt.Errorf("sheet %q row %d marshal: %w", sheet, lineNum, err)
+	}
+
+	var entry T
+	if reflect.TypeFor[T]().Kind() == reflect.Ptr {
+		ptr := reflect.New(elemType[T]())
+		if err := json.Unmarshal(rawJSON, ptr.Interface()); err != nil {
+			return fmt.Errorf("sheet %q row %d unmarshal: %w", sheet, lineNum, err)
+		}
+		entry = ptr.Interface().(T)
+	} else {
+		if err := json.Unmarshal(rawJSON, &entry); err != nil {
+			return fmt.Errorf("sheet %q row %d unmarshal: %w", sheet, lineNum, err)
+		}
+	}
+
+	key, err := parseKey[K](rawID)
+	if err != nil {
+		return fmt.Errorf("sheet %q row %d id %q: %w", sheet, lineNum, rawID, err)
+	}
+	if _, dup := l.data[key]; dup {
+		return fmt.Errorf("sheet %q row %d duplicate id %v", sheet, lineNum, key)
+	}
+	l.data[key] = entry
+	l.list = append(l.list, entry)
+	return nil
+}
+
+func parseCellValue(ft reflect.Type, val string) (any, error) {
+	switch ft.Kind() {
+	case reflect.String:
+		return val, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if val == "" {
+			return int64(0), nil
+		}
+		return strconv.ParseInt(val, 0, ft.Bits())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if val == "" {
+			return uint64(0), nil
+		}
+		return strconv.ParseUint(val, 0, ft.Bits())
+	case reflect.Float32, reflect.Float64:
+		if val == "" {
+			return float64(0), nil
+		}
+		return strconv.ParseFloat(val, ft.Bits())
+	case reflect.Bool:
+		if val == "" {
+			return false, nil
+		}
+		return strconv.ParseBool(val)
+	case reflect.Ptr:
+		if val == "" {
+			return nil, nil
+		}
+		return json.RawMessage(val), nil
+	default:
+		return nil, fmt.Errorf("unsupported column type %s", ft.String())
+	}
+}
+
+func parseKey[K comparable](raw string) (K, error) {
+	var zero K
+	kt := reflect.TypeFor[K]()
+	switch kt.Kind() {
+	case reflect.String:
+		return any(raw).(K), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v, err := strconv.ParseInt(raw, 0, kt.Bits())
+		if err != nil {
+			return zero, err
+		}
+		out := reflect.New(kt).Elem()
+		out.SetInt(v)
+		return out.Interface().(K), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		v, err := strconv.ParseUint(raw, 0, kt.Bits())
+		if err != nil {
+			return zero, err
+		}
+		out := reflect.New(kt).Elem()
+		out.SetUint(v)
+		return out.Interface().(K), nil
+	default:
+		return zero, fmt.Errorf("unsupported key type %s", kt.String())
 	}
 }

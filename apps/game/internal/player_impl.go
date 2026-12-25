@@ -366,8 +366,9 @@ func (s *Services) execPlayerAdminOp(
 			"gold":        walletMod.Balance(iface.CurrencyGold),
 			"gems":        walletMod.Balance(iface.CurrencyGems),
 			"inventory": iface.InventorySnapshot{
-				Bag:      bagMod.ListBag(),
-				Equipped: equipMod.ListEquipped(),
+				Bag:        bagMod.ListBag(iface.BagAll),
+				Equipped:   equipMod.ListEquipped(),
+				Containers: bagMod.ListContainers(),
 			},
 		}
 		if p.sessionConnGen > 0 && !p.sessionDisconnected && (p.sessionLeaseUntil.IsZero() || time.Now().UTC().Before(p.sessionLeaseUntil)) {
@@ -421,8 +422,9 @@ func (s *Services) execPlayerAdminOp(
 				"delivered":   "idempotent",
 				"idempotent":  true,
 				"inventory": iface.InventorySnapshot{
-					Bag:      bagMod.ListBag(),
-					Equipped: equipMod.ListEquipped(),
+					Bag:        bagMod.ListBag(iface.BagAll),
+					Equipped:   equipMod.ListEquipped(),
+					Containers: bagMod.ListContainers(),
 				},
 			})
 		}
@@ -475,8 +477,9 @@ func (s *Services) execPlayerAdminOp(
 			"count":       req.Count,
 			"delivered":   delivered,
 			"inventory": iface.InventorySnapshot{
-				Bag:      bagMod.ListBag(),
-				Equipped: equipMod.ListEquipped(),
+				Bag:        bagMod.ListBag(iface.BagAll),
+				Equipped:   equipMod.ListEquipped(),
+				Containers: bagMod.ListContainers(),
 			},
 		})
 
@@ -510,8 +513,9 @@ func (s *Services) execPlayerAdminOp(
 			"characterId": op.CharacterId,
 			"removed":     removed,
 			"inventory": iface.InventorySnapshot{
-				Bag:      bagMod.ListBag(),
-				Equipped: equipMod.ListEquipped(),
+				Bag:        bagMod.ListBag(iface.BagAll),
+				Equipped:   equipMod.ListEquipped(),
+				Containers: bagMod.ListContainers(),
 			},
 		})
 

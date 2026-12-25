@@ -9,6 +9,7 @@ import (
 
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
@@ -169,6 +170,26 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 	case *pbi.CombatUnitStatusReq:
 		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
 		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
+	case *pbi.CombatApplyItemEffect:
+		res, err := a.eng.ApplyItemEffect(
+			world.ID{Number: msg.Uid},
+			msg.EffectSourceId,
+			msg.HealAmount,
+			msg.BuffAttackBonus,
+			time.Duration(msg.BuffDurationSec)*time.Second,
+			time.Now().UTC(),
+		)
+		if err != nil {
+			ctx.Reply(&pbi.CombatApplyItemEffectReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.CombatApplyItemEffectReply{
+			Ok:          true,
+			Healed:      res.Healed,
+			Hp:          res.CurrentHP,
+			MaxHp:       res.MaxHP,
+			BuffApplied: res.BuffApplied,
+		})
 	case *pbi.InstanceSwitchReq:
 		worldID := msg.WorldId
 		if worldID == "" {
@@ -271,7 +292,7 @@ func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testin
 	}
 	var swordUID int64
 	for _, it := range invOut.Bag {
-		if it.TemplateId == 101 {
+		if it.TemplateId == iface.TplIronSword {
 			swordUID = it.Uid
 			break
 		}

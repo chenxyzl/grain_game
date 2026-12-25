@@ -2,6 +2,7 @@ package equip
 
 import (
 	"sort"
+	"time"
 
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
@@ -15,15 +16,11 @@ var _ iface.IEquip = (*Equip)(nil)
 // and collaborates with IBag exclusively through its interface. Lock-free inside PlayerActor.
 type Equip struct {
 	iface.BasePlayerModule[model.CharEquip]
-	bag  iface.IBag
-	attr iface.IAttr
-	ach  iface.IAchievement
+	bag iface.IBag
 }
 
 func (m *Equip) OnStarted() {
 	m.bag = giface.GetMust[iface.IBag](m.GetEntity())
-	m.attr, _ = giface.Get[iface.IAttr](m.GetEntity())
-	m.ach, _ = giface.Get[iface.IAchievement](m.GetEntity())
 }
 
 func (m *Equip) HasUID(uid identity.ItemUID) bool {
@@ -39,6 +36,27 @@ func (m *Equip) HasUID(uid identity.ItemUID) bool {
 		return true
 	})
 	return found
+}
+
+func (m *Equip) toBagItem(eq *model.CharItem) iface.BagItem {
+	tpl, _ := m.bag.Template(eq.GetTemplateId())
+	bt := iface.BagType(eq.GetBagType())
+	if !iface.IsValidBagType(bt) {
+		bt = tpl.ResolvedBagType()
+	}
+	return iface.BagItem{
+		UID:        identity.ItemUID(eq.GetUid()),
+		TemplateID: eq.GetTemplateId(),
+		Count:      eq.GetCount(),
+		BagType:    bt,
+		Category:   tpl.ResolvedCategory(),
+		SubType:    tpl.ResolvedSubType(),
+		Quality:    tpl.Quality,
+		Bound:      eq.GetBound(),
+		Locked:     eq.GetLocked(),
+		ExpireAt:   eq.GetExpireAt(),
+		ObtainTime: eq.GetObtainTime(),
+	}
 }
 
 func (m *Equip) Equip(itemUID identity.ItemUID) (iface.EquipSlot, error) {
@@ -61,8 +79,11 @@ func (m *Equip) Equip(itemUID identity.ItemUID) (iface.EquipSlot, error) {
 	if !ok {
 		return iface.SlotNone, iface.ErrItemNotFound
 	}
+	if item.IsExpired(time.Now().UTC().Unix()) {
+		return iface.SlotNone, iface.ErrItemExpired
+	}
 	tpl, ok := m.bag.Template(item.TemplateID)
-	if !ok || tpl.Slot == iface.SlotNone {
+	if !ok || !tpl.IsEquippable() {
 		return iface.SlotNone, iface.ErrItemNotEquippable
 	}
 	taken, ok := m.bag.TakeItem(itemUID)
@@ -75,13 +96,14 @@ func (m *Equip) Equip(itemUID identity.ItemUID) (iface.EquipSlot, error) {
 	ci.SetUid(int64(taken.UID))
 	ci.SetTemplateId(taken.TemplateID)
 	ci.SetCount(taken.Count)
+	ci.SetBagType(int32(taken.BagType))
+	ci.SetBound(taken.Bound || tpl.BindType == iface.BindOnEquip)
+	ci.SetLocked(taken.Locked)
+	ci.SetExpireAt(taken.ExpireAt)
+	ci.SetObtainTime(taken.ObtainTime)
 	em.Set(slotKey, ci)
 	if prev != nil {
-		_ = m.bag.PutBackItem(iface.BagItem{
-			UID:        identity.ItemUID(prev.GetUid()),
-			TemplateID: prev.GetTemplateId(),
-			Count:      prev.GetCount(),
-		})
+		_ = m.bag.PutBackItem(m.toBagItem(prev))
 	}
 	return tpl.Slot, nil
 }
@@ -93,14 +115,7 @@ func (m *Equip) Unequip(slot iface.EquipSlot) error {
 	if eq == nil {
 		return iface.ErrSlotEmpty
 	}
-	if !m.bag.HasFreeSlots(1) {
-		return iface.ErrBagFull
-	}
-	if err := m.bag.PutBackItem(iface.BagItem{
-		UID:        identity.ItemUID(eq.GetUid()),
-		TemplateID: eq.GetTemplateId(),
-		Count:      eq.GetCount(),
-	}); err != nil {
+	if err := m.bag.PutBackItem(m.toBagItem(eq)); err != nil {
 		return err
 	}
 	em.Remove(slotKey)
@@ -154,11 +169,7 @@ func (m *Equip) ListEquipped() map[iface.EquipSlot]iface.BagItem {
 	out := make(map[iface.EquipSlot]iface.BagItem, em.Len())
 	em.Range(func(slot string, eq *model.CharItem) bool {
 		if eq != nil {
-			out[iface.EquipSlot(slot)] = iface.BagItem{
-				UID:        identity.ItemUID(eq.GetUid()),
-				TemplateID: eq.GetTemplateId(),
-				Count:      eq.GetCount(),
-			}
+			out[iface.EquipSlot(slot)] = m.toBagItem(eq)
 		}
 		return true
 	})

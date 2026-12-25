@@ -4,15 +4,49 @@ option go_package = "grain_game/proto/gen/ret";
 
 import "ret/options.proto";
 
+enum ItemCategory {
+  ITEM_CATEGORY_UNSPECIFIED = 0;
+  ITEM_CATEGORY_EQUIPMENT = 1;
+  ITEM_CATEGORY_CONSUMABLE = 2;
+  ITEM_CATEGORY_MATERIAL = 3;
+  ITEM_CATEGORY_QUEST = 4;
+  ITEM_CATEGORY_CURRENCY = 5;
+}
+
+enum BagType {
+  BAG_TYPE_UNSPECIFIED = 0;
+  BAG_MAIN = 1;
+  BAG_MATERIAL = 2;
+  BAG_QUEST = 3;
+}
+
 message BagItemView {
   int64 uid = 1;
   uint64 template_id = 2;
   int32 count = 3;
   string slot = 4;
+  BagType bag_type = 5;
+  ItemCategory category = 6;
+  uint32 sub_type = 7;
+  uint32 quality = 8;
+  bool bound = 9;
+  bool locked = 10;
+  int64 expire_at = 11;
+  int64 obtain_time = 12;
+  string cooldown_group = 13;
+}
+
+message BagContainerView {
+  BagType bag_type = 1;
+  int32 used = 2;
+  int32 capacity = 3;
+  int32 max_capacity = 4;
 }
 
 message GetInventory {
-  message Request {}
+  message Request {
+    BagType bag_type = 1;
+  }
   message Reply {
     repeated BagItemView bag = 1;
     repeated BagItemView equipped = 2;
@@ -21,6 +55,8 @@ message GetInventory {
     int32 defense = 5;
     uint32 speed_cm = 6;
     uint32 weapon_model = 7;
+    repeated BagContainerView containers = 8;
+    map<string, int64> cooldowns_ms = 9;
   }
 }
 
@@ -51,6 +87,80 @@ message UnequipItem {
   }
 }
 
+message UseItem {
+  message Request {
+    int64 item_uid = 1;
+    int32 count = 2;
+    uint64 target_id = 3;
+    string param = 4;
+  }
+  message Reply {
+    int64 item_uid = 1;
+    uint64 template_id = 2;
+    int32 consumed_count = 3;
+    int32 remaining_count = 4;
+    string effect_type = 5;
+    string equipped_slot = 6;
+    int32 healed = 7;
+    int32 current_hp = 8;
+    int32 max_hp = 9;
+    bool buff_applied = 10;
+    int64 gold_delta = 11;
+    int64 gems_delta = 12;
+    uint32 unlocked_mount_id = 13;
+    BagType expanded_bag_type = 14;
+    int32 new_bag_capacity = 15;
+    repeated BagItemView granted_items = 16;
+    string cooldown_group = 17;
+    int64 cooldown_end_ms = 18;
+  }
+}
+
+message DiscardItem {
+  message Request {
+    int64 item_uid = 1;
+    int32 count = 2;
+  }
+  message Reply {
+    int64 item_uid = 1;
+    int32 removed_count = 2;
+    int32 remaining_count = 3;
+  }
+}
+
+message SplitItem {
+  message Request {
+    int64 item_uid = 1;
+    int32 split_count = 2;
+  }
+  message Reply {
+    BagItemView source = 1;
+    BagItemView created = 2;
+  }
+}
+
+message LockItem {
+  message Request {
+    int64 item_uid = 1;
+    bool locked = 2;
+  }
+  message Reply {
+    int64 item_uid = 1;
+    bool locked = 2;
+  }
+}
+
+message SortBag {
+  message Request {
+    BagType bag_type = 1;
+  }
+  message Reply {
+    repeated BagItemView bag = 1;
+    repeated BagContainerView containers = 2;
+    int32 merged_stacks = 3;
+  }
+}
+
 service InventoryService {
   option (ret.service) = { id_min: 10600, id_max: 10699 };
   rpc GetInventory(GetInventory.Request) returns (GetInventory.Reply) {
@@ -61,5 +171,20 @@ service InventoryService {
   }
   rpc UnequipItem(UnequipItem.Request) returns (UnequipItem.Reply) {
     option (ret.rpc) = { id: 10602, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc UseItem(UseItem.Request) returns (UseItem.Reply) {
+    option (ret.rpc) = { id: 10603, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc DiscardItem(DiscardItem.Request) returns (DiscardItem.Reply) {
+    option (ret.rpc) = { id: 10604, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc SplitItem(SplitItem.Request) returns (SplitItem.Reply) {
+    option (ret.rpc) = { id: 10605, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc LockItem(LockItem.Request) returns (LockItem.Reply) {
+    option (ret.rpc) = { id: 10606, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
+  }
+  rpc SortBag(SortBag.Request) returns (SortBag.Reply) {
+    option (ret.rpc) = { id: 10607, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true };
   }
 }

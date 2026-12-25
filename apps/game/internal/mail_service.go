@@ -10,7 +10,6 @@ import (
 
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/giface"
-	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/rpcx"
 	"grain_game/proto/gen/ret"
 )
@@ -486,10 +485,18 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag ifa
 	if preview.Claimed {
 		return nil, ErrMailAlreadyClaimed
 	}
-	// Pre-check bag space BEFORE marking mail claimed so bag-full never loses attachments!
+	// Pre-check exact sub-bag & stacking capacity BEFORE marking mail claimed so bag-full never loses attachments!
+	var grantBatch []iface.BagItem
 	if len(preview.Items) > 0 && bag != nil {
-		if !bag.HasFreeSlots(len(preview.Items)) {
-			return nil, iface.ErrBagFull
+		grantBatch = make([]iface.BagItem, 0, len(preview.Items))
+		for _, it := range preview.Items {
+			grantBatch = append(grantBatch, iface.BagItem{
+				TemplateID: it.TemplateID,
+				Count:      it.Count,
+			})
+		}
+		if err := bag.CanAddBatch(grantBatch); err != nil {
+			return nil, err
 		}
 	}
 	claimed, err := s.store.ClaimAttachments(ctx, uid, mailID, now)
@@ -505,14 +512,14 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag ifa
 		}
 	}
 	outItems := make([]*ret.Item, 0, len(claimed.Items))
-	for _, it := range claimed.Items {
-		if bag != nil {
-			_ = bag.AddItem(iface.BagItem{
-				UID:        idgen.NextItemUID(),
-				TemplateID: it.TemplateID,
-				Count:      it.Count,
-			})
+	if bag != nil && len(claimed.Items) > 0 {
+		batch := make([]iface.BagItem, 0, len(claimed.Items))
+		for _, it := range claimed.Items {
+			batch = append(batch, iface.BagItem{TemplateID: it.TemplateID, Count: it.Count})
 		}
+		_, _ = bag.AddItemsBatch(batch)
+	}
+	for _, it := range claimed.Items {
 		outItems = append(outItems, &ret.Item{Tid: int32(it.TemplateID), Num: int64(it.Count)})
 	}
 	return &ret.ClaimMail_Reply{

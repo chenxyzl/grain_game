@@ -13,8 +13,8 @@ import (
 
 func TestQuestKillDropRewardSaveAndIdempotentClaim(t *testing.T) {
 	templates := map[uint64]iface.ItemTemplate{
-		501: {TemplateID: 501, Name: "Wolf Pelt", MaxStack: 10},
-		601: {TemplateID: 601, Name: "Frontier Blade", Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 45, WeaponModel: 5},
+		iface.TplWolfPelt:           {TemplateID: iface.TplWolfPelt, Name: "Wolf Pelt", BagType: iface.BagMaterial, MaxStack: 10},
+		iface.TplFrontierGreatsword: {TemplateID: iface.TplFrontierGreatsword, Name: "Frontier Blade", BagType: iface.BagMain, Slot: iface.SlotWeapon, MaxStack: 1, BonusAttack: 45, WeaponModel: 5},
 	}
 	defs := map[string]iface.QuestDef{
 		"q_frontier_hunt": {
@@ -23,7 +23,7 @@ func TestQuestKillDropRewardSaveAndIdempotentClaim(t *testing.T) {
 			TargetNPCTemplate:  10,
 			RequiredKills:      2,
 			RewardGold:         500,
-			RewardItemTemplate: 601,
+			RewardItemTemplate: iface.TplFrontierGreatsword,
 			RewardItemCount:    1,
 		},
 	}
@@ -58,14 +58,14 @@ func TestQuestKillDropRewardSaveAndIdempotentClaim(t *testing.T) {
 	}
 
 	// 2. Kill #1 + duplicate replay of kill #1 -> only 1 drop, 1 kill counted!
-	dropped1, comp1 := ql.RecordKill("kill-1", 10, 501)
-	dropped1Dup, comp1Dup := ql.RecordKill("kill-1", 10, 501)
+	dropped1, comp1 := ql.RecordKill("kill-1", 10, iface.TplWolfPelt)
+	dropped1Dup, comp1Dup := ql.RecordKill("kill-1", 10, iface.TplWolfPelt)
 	if !dropped1 || dropped1Dup || len(comp1) != 0 || len(comp1Dup) != 0 {
 		t.Fatalf("kill 1 dedupe failed: d1=%v d1dup=%v c1=%v", dropped1, dropped1Dup, comp1)
 	}
 
 	// 3. Kill #2 completes quest
-	dropped2, comp2 := ql.RecordKill("kill-2", 10, 501)
+	dropped2, comp2 := ql.RecordKill("kill-2", 10, iface.TplWolfPelt)
 	if !dropped2 || len(comp2) != 1 || comp2[0] != "q_frontier_hunt" {
 		t.Fatalf("kill 2 should complete quest: d2=%v c2=%v", dropped2, comp2)
 	}

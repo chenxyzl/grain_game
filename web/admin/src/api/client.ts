@@ -109,6 +109,21 @@ export interface BagItem {
   uid: string
   templateId: number
   count: number
+  bagType?: number
+  category?: number
+  subType?: number
+  quality?: number
+  bound?: boolean
+  locked?: boolean
+  expireAt?: number
+  obtainTime?: number
+}
+
+export interface BagContainerInfo {
+  bagType: number
+  used: number
+  capacity: number
+  maxCapacity: number
 }
 
 export interface CharacterDetail extends CharacterView {
@@ -122,6 +137,7 @@ export interface CharacterDetail extends CharacterView {
   inventory?: {
     bag: BagItem[]
     equipped: Record<string, BagItem>
+    containers?: BagContainerInfo[]
   }
 }
 
@@ -260,10 +276,17 @@ export async function logoutAdmin(): Promise<void> {
 }
 
 export const ITEM_CATALOG = [
-  { templateId: 101, name: 'Iron Sword (铁剑 / 武器)' },
-  { templateId: 102, name: 'Frontier Greatsword (边境大剑 / 武器)' },
-  { templateId: 201, name: 'Scout Armor (侦察护甲 / 防具)' },
-  { templateId: 301, name: 'Ranger Boots (游侠战靴 / 鞋子)' },
-  { templateId: 501, name: 'Wolf Pelt (狼皮 / 材料)' },
-  { templateId: 601, name: 'Health Potion (生命药水 / 消耗品)' },
+  { templateId: 1010001, name: 'Iron Sword (铁剑 / 装备-武器)' },
+  { templateId: 1010002, name: 'Frontier Greatsword (边境大剑 / 装备-武器)' },
+  { templateId: 1020001, name: 'Scout Armor (侦察护甲 / 装备-防具)' },
+  { templateId: 1030001, name: 'Ranger Boots (游侠战靴 / 装备-战靴)' },
+  { templateId: 1040001, name: 'Guardian Ring (守护之戒 / 装备-饰品)' },
+  { templateId: 2010001, name: 'Health Potion (生命药水 / 消耗-药水)' },
+  { templateId: 2020001, name: 'Fury Elixir (狂怒药剂 / 消耗-药剂)' },
+  { templateId: 2030001, name: 'Gold Pouch (金币袋 / 消耗-货币袋)' },
+  { templateId: 2040001, name: 'Frontier Supply Chest (补给箱 / 消耗-宝箱)' },
+  { templateId: 2050001, name: 'Warhorse Whistle (战马契约 / 消耗-坐骑)' },
+  { templateId: 2060001, name: 'Bag Expansion Scroll (扩容卷轴 / 消耗-扩容)' },
+  { templateId: 3010001, name: 'Wolf Pelt (狼皮 / 材料)' },
+  { templateId: 4010001, name: 'Frontier Patrol Orders (巡逻密令 / 任务道具)' },
 ]

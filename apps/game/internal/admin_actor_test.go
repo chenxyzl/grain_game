@@ -89,13 +89,13 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 
 	// 2. Grant item & revoke item via PlayerActor
 	grant := call("grant_item", "req-grant-1", map[string]any{
-		"characterId": int64(charID), "templateId": 601, "count": 5, "reason": "event",
+		"characterId": int64(charID), "templateId": 2010001, "count": 5, "reason": "event",
 	})
 	if grant["delivered"] != "bag" {
 		t.Fatalf("expected bag delivery, got %+v", grant)
 	}
 	rev := call("revoke_item", "", map[string]any{
-		"characterId": int64(charID), "templateId": 601, "count": 3, "reason": "dup_fix",
+		"characterId": int64(charID), "templateId": 2010001, "count": 3, "reason": "dup_fix",
 	})
 	if rev["removed"].(float64) != 3 {
 		t.Fatalf("expected 3 items revoked, got %+v", rev)
@@ -180,8 +180,8 @@ func TestAdminHandlerRoutesSingleCharacterOpsAndFlushesOnKick(t *testing.T) {
 		body   any
 	}{
 		{"get_character", map[string]any{"characterId": int64(charID)}},
-		{"grant_item", map[string]any{"characterId": int64(charID), "templateId": 601, "count": 1}},
-		{"revoke_item", map[string]any{"characterId": int64(charID), "templateId": 601, "count": 1}},
+		{"grant_item", map[string]any{"characterId": int64(charID), "templateId": 2010001, "count": 1}},
+		{"revoke_item", map[string]any{"characterId": int64(charID), "templateId": 2010001, "count": 1}},
 		{"adjust_gold", map[string]any{"characterId": int64(charID), "delta": 100}},
 		{"delete_character", map[string]any{"characterId": int64(charID)}},
 	} {

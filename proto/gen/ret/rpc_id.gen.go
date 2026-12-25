@@ -32,6 +32,11 @@ const (
 	Rpc_GetInventory      Rpc_Id = 10600 // InventoryService.GetInventory
 	Rpc_EquipItem         Rpc_Id = 10601 // InventoryService.EquipItem
 	Rpc_UnequipItem       Rpc_Id = 10602 // InventoryService.UnequipItem
+	Rpc_UseItem           Rpc_Id = 10603 // InventoryService.UseItem
+	Rpc_DiscardItem       Rpc_Id = 10604 // InventoryService.DiscardItem
+	Rpc_SplitItem         Rpc_Id = 10605 // InventoryService.SplitItem
+	Rpc_LockItem          Rpc_Id = 10606 // InventoryService.LockItem
+	Rpc_SortBag           Rpc_Id = 10607 // InventoryService.SortBag
 	Rpc_LearnSkill        Rpc_Id = 10700 // CombatService.LearnSkill
 	Rpc_SelectTarget      Rpc_Id = 10701 // CombatService.SelectTarget
 	Rpc_CastSkill         Rpc_Id = 10702 // CombatService.CastSkill
@@ -96,6 +101,11 @@ var Rpc_Id_name = map[int32]string{
 	10600: "GetInventory",
 	10601: "EquipItem",
 	10602: "UnequipItem",
+	10603: "UseItem",
+	10604: "DiscardItem",
+	10605: "SplitItem",
+	10606: "LockItem",
+	10607: "SortBag",
 	10700: "LearnSkill",
 	10701: "SelectTarget",
 	10702: "CastSkill",
@@ -160,6 +170,11 @@ var Rpc_Id_value = map[string]int32{
 	"GetInventory":      10600,
 	"EquipItem":         10601,
 	"UnequipItem":       10602,
+	"UseItem":           10603,
+	"DiscardItem":       10604,
+	"SplitItem":         10605,
+	"LockItem":          10606,
+	"SortBag":           10607,
 	"LearnSkill":        10700,
 	"SelectTarget":      10701,
 	"CastSkill":         10702,

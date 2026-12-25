@@ -158,6 +158,40 @@ static func unequip_item_req(slot: String) -> PackedByteArray:
 		bytes_field(buf, 1, slot.to_utf8_buffer())
 	return buf
 
+static func use_item_req(item_uid: int, count := 1, target_id := 0, param := "") -> PackedByteArray:
+	var buf := PackedByteArray()
+	if item_uid > 0:
+		field(buf, 1, item_uid)
+	if count > 0:
+		field(buf, 2, count)
+	if target_id > 0:
+		field(buf, 3, target_id)
+	if not param.is_empty():
+		bytes_field(buf, 4, param.to_utf8_buffer())
+	return buf
+
+static func discard_item_req(item_uid: int, count := 0) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if item_uid > 0:
+		field(buf, 1, item_uid)
+	if count > 0:
+		field(buf, 2, count)
+	return buf
+
+static func lock_item_req(item_uid: int, locked: bool) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if item_uid > 0:
+		field(buf, 1, item_uid)
+	if locked:
+		field(buf, 2, 1)
+	return buf
+
+static func sort_bag_req(bag_type := 0) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if bag_type > 0:
+		field(buf, 1, bag_type)
+	return buf
+
 static func send_chat_req(channel: String, to_id: int, text: String) -> PackedByteArray:
 	var buf := PackedByteArray()
 	if not channel.is_empty():
@@ -172,9 +206,27 @@ static func decode_bag_item(raw: PackedByteArray) -> Dictionary:
 	var f := new().decode(raw)
 	return {
 		"uid": int(f.get(1, 0)),
-		"template_id": f.get(2, 0),
-		"count": f.get(3, 0),
+		"template_id": int(f.get(2, 0)),
+		"count": int(f.get(3, 0)),
 		"slot": decode_string(f.get(4, PackedByteArray())),
+		"bag_type": int(f.get(5, 1)),
+		"category": int(f.get(6, 0)),
+		"sub_type": int(f.get(7, 0)),
+		"quality": int(f.get(8, 1)),
+		"bound": int(f.get(9, 0)) == 1,
+		"locked": int(f.get(10, 0)) == 1,
+		"expire_at": int(f.get(11, 0)),
+		"obtain_time": int(f.get(12, 0)),
+		"cooldown_group": decode_string(f.get(13, PackedByteArray())),
+	}
+
+static func decode_bag_container(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"bag_type": int(f.get(1, 0)),
+		"used": int(f.get(2, 0)),
+		"capacity": int(f.get(3, 0)),
+		"max_capacity": int(f.get(4, 0)),
 	}
 
 static func decode_inventory_reply(payload: PackedByteArray) -> Dictionary:
@@ -185,6 +237,9 @@ static func decode_inventory_reply(payload: PackedByteArray) -> Dictionary:
 	var equipped := []
 	for raw in f.get(2, []):
 		equipped.append(decode_bag_item(raw))
+	var containers := []
+	for raw in f.get(8, []):
+		containers.append(decode_bag_container(raw))
 	return {
 		"bag": bag,
 		"equipped": equipped,
@@ -193,6 +248,27 @@ static func decode_inventory_reply(payload: PackedByteArray) -> Dictionary:
 		"defense": f.get(5, 0),
 		"speed_cm": f.get(6, 0),
 		"weapon_model": f.get(7, 0),
+		"containers": containers,
+	}
+
+static func decode_use_item_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"item_uid": int(f.get(1, 0)),
+		"template_id": int(f.get(2, 0)),
+		"consumed_count": int(f.get(3, 0)),
+		"remaining_count": int(f.get(4, 0)),
+		"effect_type": decode_string(f.get(5, PackedByteArray())),
+		"equipped_slot": decode_string(f.get(6, PackedByteArray())),
+		"healed": int(f.get(7, 0)),
+		"current_hp": int(f.get(8, 0)),
+		"max_hp": int(f.get(9, 0)),
+		"buff_applied": int(f.get(10, 0)) == 1,
+		"gold_delta": int(f.get(11, 0)),
+		"gems_delta": int(f.get(12, 0)),
+		"unlocked_mount_id": int(f.get(13, 0)),
+		"expanded_bag_type": int(f.get(14, 0)),
+		"new_bag_capacity": int(f.get(15, 0)),
 	}
 
 static func move(delta: Vector2i, input_seq := 0) -> PackedByteArray:

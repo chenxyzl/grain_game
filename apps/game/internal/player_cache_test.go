@@ -121,8 +121,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 
 	// Equip starter sword, unlock achievement, complete & claim quest, mount steed, move to (-800, 450)
 	var swordUID identity.ItemUID
-	for _, it := range bag1.ListBag() {
-		if it.TemplateID == 101 {
+	for _, it := range bag1.ListBag(iface.BagAll) {
+		if it.TemplateID == iface.TplIronSword {
 			swordUID = it.UID
 			break
 		}
@@ -139,8 +139,8 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if _, err := quest1.Accept("q_frontier_hunt"); err != nil {
 		t.Fatal(err)
 	}
-	quest1.RecordKill("kill-1", 1, 501)
-	quest1.RecordKill("kill-2", 1, 501)
+	quest1.RecordKill("kill-1", 1, iface.TplWolfPelt)
+	quest1.RecordKill("kill-2", 1, iface.TplWolfPelt)
 	if _, err := quest1.ClaimReward("q_frontier_hunt"); err != nil {
 		t.Fatal(err)
 	}

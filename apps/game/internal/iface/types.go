@@ -3,8 +3,6 @@ package iface
 import (
 	"errors"
 	"strings"
-
-	"grain_game/apps/shared/identity"
 )
 
 type EquipSlot string
@@ -24,12 +22,12 @@ const (
 	CurrencyGems CurrencyType = "gems"
 )
 
+const (
+	AchievementFirstKill  = "first_kill"
+	AchievementFirstEquip = "first_equip"
+)
+
 var (
-	ErrItemNotFound        = errors.New("item not found in bag")
-	ErrItemNotEquippable   = errors.New("item is not equippable")
-	ErrAlreadyEquipped     = errors.New("item already equipped")
-	ErrSlotEmpty           = errors.New("equipment slot is empty")
-	ErrBagFull             = errors.New("bag capacity exceeded")
 	ErrInsufficientFunds   = errors.New("insufficient currency balance")
 	ErrInvalidAmount       = errors.New("amount must be positive")
 	ErrMountNotOwned       = errors.New("mount not owned")
@@ -40,29 +38,6 @@ var (
 	ErrQuestNotCompleted   = errors.New("quest objective not completed")
 	ErrQuestAlreadyClaimed = errors.New("quest reward already claimed")
 )
-
-type ItemTemplate struct {
-	TemplateID   uint64
-	Name         string
-	Slot         EquipSlot
-	MaxStack     int32
-	BonusMaxHP   int32
-	BonusAttack  int32
-	BonusDefense int32
-	BonusSpeedCm uint32
-	WeaponModel  uint32
-}
-
-type BagItem struct {
-	UID        identity.ItemUID `json:"uid,string"`
-	TemplateID uint64           `json:"templateId"`
-	Count      int32            `json:"count"`
-}
-
-type InventorySnapshot struct {
-	Bag      []BagItem             `json:"bag"`
-	Equipped map[EquipSlot]BagItem `json:"equipped"`
-}
 
 type QuestDef struct {
 	QuestID            string
@@ -121,17 +96,6 @@ func DefaultAttrProfile() AttrProfile {
 	}
 }
 
-func DefaultItemTemplates() map[uint64]ItemTemplate {
-	return map[uint64]ItemTemplate{
-		101: {TemplateID: 101, Name: "Iron Sword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 30, WeaponModel: 2},
-		102: {TemplateID: 102, Name: "Frontier Greatsword", Slot: SlotWeapon, MaxStack: 1, BonusAttack: 75, WeaponModel: 5},
-		201: {TemplateID: 201, Name: "Scout Armor", Slot: SlotArmor, MaxStack: 1, BonusMaxHP: 300, BonusDefense: 20},
-		301: {TemplateID: 301, Name: "Ranger Boots", Slot: SlotBoots, MaxStack: 1, BonusSpeedCm: 80},
-		501: {TemplateID: 501, Name: "Wolf Pelt", MaxStack: 20},
-		601: {TemplateID: 601, Name: "Health Potion", MaxStack: 20},
-	}
-}
-
 func DefaultQuestDefs() map[string]QuestDef {
 	return map[string]QuestDef{
 		"q_frontier_hunt": {
@@ -140,7 +104,7 @@ func DefaultQuestDefs() map[string]QuestDef {
 			TargetNPCTemplate:  1,
 			RequiredKills:      2,
 			RewardGold:         500,
-			RewardItemTemplate: 102,
+			RewardItemTemplate: TplFrontierGreatsword,
 			RewardItemCount:    1,
 		},
 	}
@@ -149,13 +113,14 @@ func DefaultQuestDefs() map[string]QuestDef {
 func DefaultMountDefs() map[uint32]MountDef {
 	return map[uint32]MountDef{
 		1: {MountID: 1, Name: "Frontier Steed", SpeedBonusCm: 300},
+		2: {MountID: 2, Name: "Armored Warhorse", SpeedBonusCm: 420},
 	}
 }
 
 func DefaultAchievementDefs() map[string]AchievementDef {
 	return map[string]AchievementDef{
-		"first_kill":  {ID: "first_kill", Title: "First Blood", RewardGold: 100},
-		"first_equip": {ID: "first_equip", Title: "Armed and Ready", RewardGold: 100},
+		AchievementFirstKill:  {ID: AchievementFirstKill, Title: "First Blood", RewardGold: 100},
+		AchievementFirstEquip: {ID: AchievementFirstEquip, Title: "Armed and Ready", RewardGold: 100},
 	}
 }
 
