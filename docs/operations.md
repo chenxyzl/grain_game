@@ -307,3 +307,70 @@ GRAIN_TEST_ETCD_ENDPOINTS=127.0.0.1:2379 GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 G
 - **Kubernetes 编排与探针**：[deploy/k8s/README.md](../deploy/k8s/README.md) 说明如何填充 [namespace-config.yaml](../deploy/k8s/namespace-config.yaml) 中的外部凭据 Secret 并部署 [services.yaml](../deploy/k8s/services.yaml)（全服务 `/healthz` + `/readyz`、`PodDisruptionBudget`、`terminationGracePeriodSeconds: 45`、JSON stdout 日志及多 `GRAIN_WORLD_ID`）。
 - **TLS 证书热轮转**：Auth、Admin 与 Gate（WSS / TCP+TLS）均已接入无锁 `security.CertReloader`（每 30 秒按内容 SHA-256 哈希检测证书/私钥变更并原子切换），cert-manager 或运维更新 K8s TLS Secret 后无需重启服务即可无感生效；若文件损坏或写入中断则自动沿用旧有效证书并打错误日志。
 - **CI 质量门禁**：[.github/workflows/ci.yml](../.github/workflows/ci.yml) 在每次提交自动验证 `web/admin` 前端构建、`make model`/`make config`/`make table` 生成物零漂移（忽略 `// generate time:` 注释行）、`go build`/`go vet` 及带 `etcd` + `Redis` + `MongoDB` 的全量 `-race` 测试。
+
+## 线上 Bug 不停服修复与滚动替换流程
+
+线上排障与修复遵循 **“先止血 → 后定位 → 再修复发布 → 最后修数据与复盘”** 四步闭环。以下结论中，机制说明基于当前仓库代码（`grain v1.4.1`、`apps/game`、`apps/world`、`apps/gate`、`apps/admin`），多物理机大规模生产流量下的实际切流抖动仍需在真机集群（C04–C07/D06）现场实测校准。
+
+### 1. 第一时间止血（按故障半径分级响应）
+
+未止血前不要在故障持续扩散的情况下埋头排查，优先使用最低成本的零停服手段控制爆炸半径：
+
+| 故障类型 | 首选止血手段 | 项目对应机制 |
+|---|---|---|
+| **单功能 / 单接口漏洞或崩溃**（如刷道具/金币、特定协议异常） | **秒级热熔断单个 RPC**（零停服） | Admin 后台 `POST /api/ops/runtime-config` 下发 `disabled_rpc_ids`，Gate 无锁即时拦截并返回 `503`，其他玩法不受影响 |
+| **策划配表 / 数值 / 掉落 / 敏感词错误** | **不停服集群热更配表** | 修正 `table/*.xlsx`（必要时 `make table` 检查），经 `POST /api/ops/tables/reload` 校验 SHA-256 摘要并广播，经 `GET /api/ops/tables/versions` 确认全节点版本 ACK 一致 |
+| **热点拥挤 / Gate 直连路由异常** | **热调运行参数 / 开关回退** | 热调 `OpsRuntimeConfig`（`cellCap`/`safeCap`/`allowGuest`）；若 Gate 直连 `Avatar` 异常，可设 `GRAIN_GATE_DIRECT_MOVE=false` 重启 Gate 秒级退回 `Gate -> Player -> Avatar` |
+| **刚发版引入严重 Bug** | **按逆序回滚上一稳定镜像** | 先核查新版是否升级了 `Character.schemaVersion`（高版本文档会被老二进制 Fail-Closed 拒载）；未升 schema 可直接逆序回滚 |
+| **全服恶性刷物 / 数据持续污染 / 崩溃循环** | **切维护态 + 全服优雅清场** | 经 Admin 后台（Maker-Checker 双人审批）切目标服至 `maintenance` 并触发全服清场，立即阻断脏写扩散 |
+
+### 2. 精准定位与现场留存（不盲目重启）
+
+1. **指标与告警定位**：优先核对 Prometheus / Grafana 核心指标（`grain_rpc_requests_total`、`grain_rpc_duration_seconds`、`grain_player_save_total` 乐观锁冲突/错误、`grain_unavailable_total`、`grain_frame_seconds`）与 [alerts.yml](../deploy/monitoring/alerts.yml)。
+2. **动态提日志级别 + `TraceID` 串链路**：免重启经 `POST /api/ops/runtime-config` 将目标服务的 `logLevel` 临时切至 `debug`（排障结束立即切回 `info`），通过 W3C `TraceID`（[traceid.go](../apps/shared/traceid/traceid.go)）串联 `Gate -> Game -> World/外围服务 -> DB` 全链路日志。
+3. **抓性能与阻塞现场**：遇 CPU 飙高、卡帧、内存暴涨或 Actor 邮箱阻塞时，先经内网管理口 `GRAIN_METRICS_ADDR` 抓取 `/debug/pprof/{profile,heap,goroutine?debug=2}` 留存现场，再执行重启或驱逐。
+4. **资产流水定影响面**：若涉及物品/货币异常，检索独立轮转 JSONL 流水（[eventlog.go](../apps/shared/eventlog/eventlog.go) 的 `item.log`、`currency.log`、`audit.log`），按 `txId`、`before`/`after`/`delta` 与 `traceId` 拉出精确受影响角色清单。
+
+### 3. 基于 Grain 的“启新停老”滚动替换机制与现状边界
+
+Go 进程不支持函数级热补丁，代码类 Bug 的不停服修复依靠 **“先启动新版 Node 加入集群，再优雅停止（`SIGTERM`）老版 Node”**。底层 `grain v1.4.1` 通过以下三道机制协同工作：
+- **Rendezvous 哈希自动迁出**：新 Node 加入 etcd 成员表后，老 Node 触发 `clusterMemberChanged()`，对哈希归属已切往新 Node 的集群 Actor 自动发 `Poison` 优雅迁出；
+- **`PreStop()` 自动落盘**：老 Node 上被迁出或停机的 Actor 执行 `PreStop()`（如 `PlayerActor` 执行 `SaveAll` 全量兜底存盘）并释放 etcd 激活锁；
+- **etcd 唯一激活锁防双活**：新 Node 激活同一 Actor 时抢占 etcd 单激活锁（带指数退避重试，等老 Node 释放完成后再启动），杜绝新老节点双活脑裂。
+
+不同服务采用“启新停老”时的实际不停服能力与玩家体感如下：
+
+| 服务类型 | 启新停老是否可无感不停服 | 实际过程与限制 |
+|---|---|---|
+| **`Auth` / `Admin`** | **✅ 完全无感（零中断）** | 无状态服务（会话在 Redis、账号在 MongoDB），标准蓝绿/滚动替换即可。 |
+| **`Game`（`PlayerActor`）**、`Housing` / `Social` / `Match` / `Trade` | **✅ 基本无感（不断线、不丢档）** | 老 `PlayerActor` 自动 `Poison` + `SaveAll` 落盘，新 Node 懒加载 MongoDB 恢复；新 `PlayerActor` 初始 `sessionConnGen == 0`（[player_impl.go](../apps/game/internal/player_impl.go)），在线玩家后续 `CharacterRPC` 可直接续上不断线。迁出交接的几十～几百毫秒内，恰好发起的写请求可能收到一次短暂 `503`（重点一次即可；读请求与 `PlayerPrepare` 已带重试）。 |
+| **`Gate`** | **🟡 短暂自动无感重连** | TCP/WSS/KCP 长连接绑死在老 Gate Socket 上。先启新 Gate 注册 etcd 接新流量，再 `SIGTERM` 老 Gate 执行 `Drain()`（`/readyz` 变 `503` → 摘除 `gate_endpoints` → 广播切线重连提示 → 最多等 `10s` 待在途 RPC 完成后断连），客户端在 `30s` 重连宽限期内静默重连新 Gate 回原位，无需重登。 |
+| **`World`（`Region` / `Avatar` / `CombatActor`）** | **❌ 当前无法无感热迁移（核心短板）** | `World` 持有纯内存高频状态（50ms 帧、碰撞体、跨区租约、战斗仇恨/血量、NPC 复活定时），**当前缺少内存状态热移交协议**。若对同一分片（如东区）直接“启新停老”，新老共存瞬间哈希重分布会先丢一半区域内存，停老节点时另一半再重建一次，导致玩家两次闪断、战斗/NPC 复位。**当前临时方案**：允许 1–3s 场景抖动时按东/西区轮替重启（资产与坐标由 `Game` 保底，客户端重发 `Move`/`WatchArea` 后原地恢复），或副本采用新实例引流、老实例排空下线；**长期根治方案**：优先实施 [E02 动态网格切分与 World 状态热移交](roadmap.md#p4-前沿无缝大世界演进规划)（详见 [future-architecture.md](future-architecture.md#e02-动态网格切分dynamic-server-meshingworld-无感热移交与无位面主城疏导最高优先级)）。 |
+
+### 4. `PlayerActor` 与 `World` 侧 Actor 专项异常处理
+
+- **`PlayerActor` 异常**：
+  - **单 RPC / 事件监听器异常**：`EventBus` 已做单监听器 panic 隔离与深度守卫（默认 8）；立即经 `disabled_rpc_ids` 热熔断问题 RPC。
+  - **普通 DB 失败**：保留 `gsgen` 脏标记，`onTick`（5–8s）自动重试；高价值资产 RPC 同步报错返回。
+  - **乐观锁冲突（`errSaveVersionConflict`）**：说明当前内存 `saveVersion` 已过时，必须**立即 GM 踢下线触发 `Poison` 销毁当前 Actor**，让玩家重连从 MongoDB 重新载入最新权威档。
+  - **`onTick` 未预期 panic / 内存态疑似写坏**：⚠️ 当前 [player_life.go](../apps/game/internal/player_life.go) 捕获 panic 后仅记日志，未自动驱逐（待补齐“跳过 `SaveAll` 自动踢下线销毁”与 GM `evict_discard_memory` 能力）；线上遇单角色循环 panic 时，需先封禁/踢下线隔离，待 Hotfix 修复或清洗脏字段后再放行。
+  - **单角色邮箱卡死 / `Game` 进程崩溃**：先抓 `pprof/goroutine`；节点崩溃后由 etcd 租约摘除并在健康 `Game` 节点按需重建（高价值资产与两阶段领奖零丢失，常规坐标最多丢一个 5–8s 存盘窗口）。
+- **`World` 侧 Actor 异常**：
+  - **`AvatarActor`**：重建后 `NeedsResync()` 自动向 `PlayerActor` 拉取 `AttrPullRequest` 全量快照，`connGen` 拦截旧连接污染；卡点时踢下线重进即可由 `SafeSpawnPoint` 恢复或回退安全点。
+  - **`RegionActor`**：租约 4s 自动过期、排队 500ms 超时 / 128 上限防死锁，`PreStop()` 统一回 `errBusy`；热点卡帧先热降 `cellCap`/`safeCap` 限入，逻辑异常抓 `pprof` 后轮替重启对应侧 `World`。
+  - **`CombatActor`**：不含持久化资产；单技能漏洞热熔断 `CastSkill`，战斗状态损坏直接重启该 `World` 重建 `combat.Engine`。
+
+### 5. Hotfix 发布红线、数据修复与复盘
+
+1. **Hotfix 验证与滚动发布红线**：
+   - 从线上发布 tag 切出 `hotfix/*`，先补稳定复现测试（修前必挂、修后必过）；改动模型/协议/配表必须执行 `make model` / `make proto` / `make table` 并通过 `go build ./apps/...`、`go vet ./apps/...` 与 `go test -race -count=1 ./apps/... ./tools/rpcgen/...`。
+   - **新老版本共存期双向兼容**：Protobuf 只允许增量追加字段；破坏性文档结构变更必须拆两版发布或通过 [migration](architecture.md#i07-集群级配表热更中心与文档-schema-惰性在线迁移链) 惰性迁移。
+   - **严禁 `kill -9`，必须用 `SIGTERM` 优雅停机**（匹配 K8s `terminationGracePeriodSeconds: 45` 与 `GRAIN_SHUTDOWN_TIMEOUT=30s`），确保 `Drain()` 与 `PlayerActor.PreStop()` 的 `SaveAll` 完整执行并即时释放 etcd 锁。
+   - **按序分批滚**：先 `Auth` → 再 `Game`/`Housing`/`Social`/`Match`/`Trade` → 再分批轮替 `World` → 最后轮替 `Gate`；每批确认 `/readyz` 返回 `204` 且监控平稳后再推进下一批。
+2. **受损数据安全修复红线**：
+   - **严禁直接手工修改在线玩家的 MongoDB 角色文档**（会被 `PlayerActor` 内存刷盘覆盖或引发 `saveVersion` 乐观锁冲突）。
+   - 定向补发/追回统一经 Admin GM 后台（高危走 Maker-Checker 双人审批）并强制传 `idempotencyKey`：离线正向发奖自动走 `offline_inbox` 或系统邮件（零激活 `PlayerActor`）；扣款/回收经 `AdminActor -> PlayerAdminOp` 串行处理；全服补偿走全服广播邮件（按 `serverId` 与 `createdAt` 窗口过滤防小号薅羊毛）。
+   - 仅灾难级全库损坏走云端 MongoDB PITR 回档，回档后按需清理 Redis 派生票据/会话并重建 `arank` 榜单。
+3. **解封盯盘与复盘**：
+   - 逐步解除 `disabled_rpc_ids` 或退出 `maintenance`，用内部账号回归故障路径后持续观察监控 15–30 分钟（关注 503、`grain_player_save_total`、RPC P99、`eventlog` 流水）。
+   - 将 Hotfix 合回主干，补齐回归单测与缺失告警规则，记录时间线与根因复盘。

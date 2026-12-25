@@ -31,12 +31,20 @@ go test -race ./apps/...
 
 ## 本轮之后的工作
 
-2026-12-22 已完成 P0（A07–A14）、P1（B01–B10）、P2 开放世界家园（C01–C03）以及 P3 全部功能模块（D01–D05）的代码实现与竞态验证；剩余 **C04、C05、C06、C07 与 D06** 已交付分片/混沌/压测/告警代码与手册，当前状态为**待验证**，需要多台物理机集群与真实 Prometheus/MongoDB/Godot 环境完成现场验收：
+已完成 P0（A07–A14）、P1（B01–B10）、P2 开放世界家园（C01–C03）、P3 全部玩法模块（D01–D05）、P3.5/P3.6 与 **P3.8 生产级基础设施与大区解耦（I01–I10）** 的代码实现与竞态验证。
 
-1. **宿主机一键正式集群复测**：在 WSL 运行 `bash tools/formal-world.sh` 启动完整 8 类服务（Auth HTTPS + Gate WSS + Game + 双 World + Housing/Social/Match/Trade），用 Godot 4 和 Robot 复测 `client/wire_test.gd`、登录/选服/选角、邮箱（`M`）、F3 调试层、B 键建造、战斗/任务/坐骑。
+### 下一阶段最高优先级研发任务
+
+- **E02 动态网格切分（Dynamic Server Meshing）、World 无感热移交与无位面主城疏导**（[roadmap.md](roadmap.md#p4-前沿无缝大世界演进规划)、[future-architecture.md](future-architecture.md#e02-动态网格切分dynamic-server-meshingworld-无感热移交与无位面主城疏导最高优先级)）：补齐 [线上 Bug 不停服修复流程](operations.md#线上-bug-不停服修复与滚动替换流程) 中 `World` 无法无感滚动替换的最后一块短板，首先落地显式 `meshEpoch` 网格控制面与 `Region`/`Avatar`/`Combat` 内存状态热移交协议（`Drain→Snapshot→Restore→Cutover`），再演进动态分裂/合并与无位面主城三层疏导（无战斗高容去人碰降频 + 多主城自由传送 + 溢出时周边城镇动态开放主城业务）；**待全链路不停服修复能力完全实现并验收后，将该特性作为项目核心特点写入 [README.md](../README.md)**。
+
+### 待真机集群现场验收任务（C04–C07、D06）
+
+剩余 **C04、C05、C06、C07 与 D06** 已交付分片/混沌/压测/告警代码与手册，当前状态为**待验证**，需要多台物理机集群与真实 Prometheus/MongoDB/Godot 环境完成现场验收：
+
+1. **宿主机一键正式集群复测**：在 WSL 运行 `bash tools/formal-world.sh` 启动完整 9 类服务（Auth HTTPS + Gate WSS/TCP/KCP + Game + 双 World + Housing/Social/Match/Trade + Admin），用 Godot 4 和 Robot 复测 `client/wire_test.gd`、登录/选服/选角、邮箱（`M`）、F3 调试层、B 键建造、战斗/任务/坐骑。
 2. **多物理机演练（C04、C05）**：按[跨机演练手册](operations.md#c04-至-c07-跨物理机演练压测与热点扩缩容手册)在不同物理机部署双 World，实测跨界/断网/杀进程恢复耗时与跨机子弹/庄园故障一致性。
 3. **阶梯压测与热点扩缩容（C06、C07）**：使用 `bin/robot -ramp 100,500,2000,10000` 记录真机各档规模、P50/P95/P99、失败数及资源瓶颈，实测热点隔离迁移与回退。
-4. **发布前演练（D06）**：在集群环境用 `promtool` 与 Grafana 验证 [alerts.yml](../deploy/monitoring/alerts.yml)，执行滚动升级、`mongodump`/`mongorestore` 备份恢复并记录实测 RTO 后将 C04–C07、D06 标为已完成。
+4. **发布前演练（D06）**：在集群环境用 `promtool` 与 Grafana 验证 [alerts.yml](../deploy/monitoring/alerts.yml)，执行滚动升级、云端 MongoDB 备份/PITR 恢复并记录实测 RTO 后将 C04–C07、D06 标为已完成。
 
 ## 版本与已知限制
 
