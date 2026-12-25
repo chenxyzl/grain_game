@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -175,7 +174,14 @@ func main() {
 			WriteTimeout:      15 * time.Second,
 		}
 		if useTLS {
-			srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+			certReloader, err := security.NewCertReloader(adminCfg.TLSCert, adminCfg.TLSKey, security.DefaultCertReloadInterval, logger)
+			if err != nil {
+				panic(err)
+			}
+			tlsCtx, tlsCancel := context.WithCancel(context.Background())
+			defer tlsCancel()
+			certReloader.Start(tlsCtx)
+			srv.TLSConfig = certReloader.TLSConfig()
 		}
 
 		errCh := make(chan error, 1)
@@ -183,12 +189,13 @@ func main() {
 			logger.Warn("admin governance console starting",
 				"addr", adminCfg.Addr,
 				"tls", useTLS,
+				"tlsHotReload", useTLS,
 				"requireMfa", adminCfg.RequireMFA,
 				"approvalGoldThreshold", adminCfg.ApprovalGoldThreshold,
 			)
 			var serveErr error
 			if useTLS {
-				serveErr = srv.ListenAndServeTLS(adminCfg.TLSCert, adminCfg.TLSKey)
+				serveErr = srv.ListenAndServeTLS("", "")
 			} else {
 				serveErr = srv.ListenAndServe()
 			}

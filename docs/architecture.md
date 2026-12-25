@@ -442,3 +442,16 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - 申请单持久化于 MongoDB `admin_transfer_applications`（对活跃角色与 `orderId` 建唯一部分索引，防重复提单与付费订单重放），携带 `paymentStatus`（`free`/`unpaid`/`paid`/`refunded`）、`orderId`、`feeCents`、`currency`；未支付申请审批时强制返回 `402 Payment Required`，审批通过原子抢占 `executing` 驱动 `TransferSaga` 并记录实名审计；
   - 提供 `POST/GET /api/transfer/applications`、`POST /api/transfer/applications/{id}/cancel`、`POST /api/ops/transfer/applications/{id}/approve|reject`、`POST /api/ops/transfer/applications/batch-approve` 及内嵌 Vue 3 SPA `TransferView.vue`（含客服/代玩家提单、审批队列/批量执行、内部手动转服与官方软合服三页签）。
 - **内部手动转服、批量软合服与双人审批（[handlers_gm_ops.go](../apps/admin/internal/handlers_gm_ops.go)、[handlers_governance.go](../apps/admin/internal/handlers_governance.go)）**：Admin 新增 `POST /api/ops/transfer/character` 与 `POST /api/ops/transfer/soft-merge`（强制走 Maker-Checker 双人审批）；软合服审批通过后自动先通过 Auth 将源服切为 `maintenance`，再驱动 `TransferSaga.BatchSoftMerge` 按速控批量迁移源服全部存活角色并隔离单角色异常。
+
+## I10 容器化交付、TLS 证书热轮转与 CI 全量质量门禁
+
+- **无锁 TLS 证书零停机热轮转（[tls_reloader.go](../apps/shared/security/tls_reloader.go)、[tls_reloader_test.go](../apps/shared/security/tls_reloader_test.go)）**：
+  - `security.CertReloader` 使用 `atomic.Pointer[tls.Certificate]` 托管当前证书快照（零 `sync.Mutex`），启动时同步加载校验证书与私钥对，后台定时轮询（默认 `DefaultCertReloadInterval = 30s`）按文件字节 SHA-256 哈希比对变更，兼容 cert-manager / K8s Secret 卷挂载同秒原子软链切换（`..data`）；文件损坏或半写入时保留上一份有效证书并记录错误日志，不中断 TLS 握手。
+  - 已全量接入 [Auth HTTPS](../apps/auth/cmd/main.go)、[Admin HTTPS](../apps/admin/cmd/main.go) 与 [Gate WSS + TCP+TLS](../apps/gate/internal/gate.go)（`TLSConfig()` 强制 TLS 1.2+ 并注入 `GetCertificate`，服务优雅停机时释放轮询 context）。
+- **多阶段生产镜像与 K8s 编排（[Dockerfile](../deploy/docker/Dockerfile)、[.dockerignore](../.dockerignore)、[namespace-config.yaml](../deploy/k8s/namespace-config.yaml)、[services.yaml](../deploy/k8s/services.yaml)、[deploy/k8s/README.md](../deploy/k8s/README.md)）**：
+  - 单份参数化三阶段 `Dockerfile`（`--build-arg SERVICE=<auth|gate|game|world|housing|social|match|trade|admin>`）：`ui-builder`（Node 22 Alpine）仅在 `SERVICE=admin` 时构建 Vue 3 后台并嵌入，`go-builder`（Go 1.27 Alpine）静态编译（`CGO_ENABLED=0`），`runtime`（Alpine 3.21）以非 root 用户 `grain`（uid `10001`）运行，仅打包二进制、`config/base.toml`、`config/release.toml` 与 `table/`，严格禁止任何 `secret.toml` 或私钥进镜像。
+  - K8s 清单覆盖全部 9 类服务（含双 World 东西区 `world-s1-east`/`world-s1-west` 多 `worldId` 配置），统一配置 `readinessProbe: /readyz`、`livenessProbe: /healthz`、`PodDisruptionBudget`、`terminationGracePeriodSeconds: 45`、容器标准输出 JSON 日志及空占位 `Secret` 模板。
+- **CI 全量质量门禁（[.github/workflows/ci.yml](../.github/workflows/ci.yml)）**：
+  - 新增 `web-admin-build` 独立前端构建作业（Node 22 `npm ci && npm run build`）；
+  - `build-and-test` 作业补齐 `mongo:7` 服务容器并注入 `GRAIN_TEST_MONGO_URI`，与 `etcd`、`redis:7-alpine` 一同在每次 PR/push 跑通全量集成与 `-race` 测试；
+  - 新增生成物漂移守卫：执行 `make model`、`make config`、`make table`，结合 `git diff --exit-code --ignore-cr-at-eol -I'^// generate time: '` 与未跟踪生成文件检测，防止改模型/配表后漏提交生成物。

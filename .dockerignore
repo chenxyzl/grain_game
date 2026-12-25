@@ -1,0 +1,14 @@
+.git
+.github
+bin/
+logs/
+client/
+web/admin/node_modules/
+config/secret.toml
+config/secret.*.toml
+!config/secret.example.toml
+.env
+.env.*
+!.env.example
+*.tmp
+*.log

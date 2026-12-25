@@ -296,7 +296,14 @@ GRAIN_ADMIN_RESET_PASSWORD='NewStrong#Password2026' \
 ```
 
 ```bash
-# 全仓库构建与竞态验证（需本地 etcd + Redis，CI 已自动拉起）
+# 全仓库构建与竞态验证（需本地 etcd + Redis + MongoDB，CI 已自动拉起）
 go build ./apps/...
-GRAIN_TEST_ETCD_ENDPOINTS=127.0.0.1:2379 GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 go test -race -count=1 ./apps/...
+GRAIN_TEST_ETCD_ENDPOINTS=127.0.0.1:2379 GRAIN_TEST_REDIS_ADDR=127.0.0.1:16379 GRAIN_TEST_MONGO_URI=mongodb://127.0.0.1:27017 go test -race -count=1 ./apps/... ./tools/rpcgen/...
 ```
+
+## I10 生产容器化部署、K8s 清单与 TLS 零停机热轮转
+
+- **多阶段容器构建**：[deploy/docker/Dockerfile](../deploy/docker/Dockerfile) 支持通过 `--build-arg SERVICE=<name>` 为全部 9 类服务构建非 root（`uid=10001`）最小化生产镜像，不含任何 `secret.toml` 或私钥；`SERVICE=admin` 时自动执行前端多阶段构建。
+- **Kubernetes 编排与探针**：[deploy/k8s/README.md](../deploy/k8s/README.md) 说明如何填充 [namespace-config.yaml](../deploy/k8s/namespace-config.yaml) 中的外部凭据 Secret 并部署 [services.yaml](../deploy/k8s/services.yaml)（全服务 `/healthz` + `/readyz`、`PodDisruptionBudget`、`terminationGracePeriodSeconds: 45`、JSON stdout 日志及多 `GRAIN_WORLD_ID`）。
+- **TLS 证书热轮转**：Auth、Admin 与 Gate（WSS / TCP+TLS）均已接入无锁 `security.CertReloader`（每 30 秒按内容 SHA-256 哈希检测证书/私钥变更并原子切换），cert-manager 或运维更新 K8s TLS Secret 后无需重启服务即可无感生效；若文件损坏或写入中断则自动沿用旧有效证书并打错误日志。
+- **CI 质量门禁**：[.github/workflows/ci.yml](../.github/workflows/ci.yml) 在每次提交自动验证 `web/admin` 前端构建、`make model`/`make config`/`make table` 生成物零漂移（忽略 `// generate time:` 注释行）、`go build`/`go vet` 及带 `etcd` + `Redis` + `MongoDB` 的全量 `-race` 测试。

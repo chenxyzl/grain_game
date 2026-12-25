@@ -45,6 +45,7 @@
 | 操作 3D 客户端（聊天/邮箱/背包/TCP+TLS） | [Godot 客户端](docs/client.md) |
 | 理解空间索引、模拟、热点、迁移和协议 | [开放世界](docs/world.md) |
 | 部署、配置分层、监控、压测与排障 | [运行与验证手册](docs/operations.md) |
+| 生产容器镜像构建与 Kubernetes 编排部署 | [K8s 生产部署指南](deploy/k8s/README.md) |
 | 修改代码与配置分层协作规则 | [协作约定](AGENTS.md) |
 
 ## 配置分层原则

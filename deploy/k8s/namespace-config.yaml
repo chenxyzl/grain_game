@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grain-game
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grain-runtime-env
+  namespace: grain-game
+data:
+  GRAIN_LOG_OUTPUT: "stdout"
+  GRAIN_LOG_FORMAT: "json"
+  GRAIN_LOG_LEVEL: "info"
+  GRAIN_METRICS_ADDR: ":9090"
+  GRAIN_PPROF_ENABLED: "false"
+  GRAIN_SHUTDOWN_TIMEOUT: "30s"
+  GRAIN_TABLE_DIR: "/app/table"
+  GRAIN_CLOCK_TIMEZONE: "Asia/Shanghai"
+  GRAIN_CLOCK_DAILY_RESET_HOUR: "5"
+  GRAIN_CLOCK_WEEKLY_RESET_WEEKDAY: "1"
+  GRAIN_CLOCK_ALLOW_TIME_OFFSET: "false"
+---
+# Example Secret template ONLY — DO NOT commit real credentials.
+# Inject real values via External Secrets Operator / Vault / SealedSecrets / kubectl create secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grain-secrets
+  namespace: grain-game
+type: Opaque
+stringData:
+  GRAIN_MONGO_URI: ""
+  GRAIN_MONGO_USERNAME: ""
+  GRAIN_MONGO_PASSWORD: ""
+  GRAIN_REDIS_ADDR: ""
+  GRAIN_REDIS_USERNAME: ""
+  GRAIN_REDIS_PASSWORD: ""
+  GRAIN_AUTH_INTERNAL_TOKEN: ""
+  GRAIN_AUTH_ADMIN_TOKEN: ""
+  GRAIN_GATE_KCP_KEY: ""
+  GRAIN_ADMIN_SESSION_SECRET: ""
+  GRAIN_ADMIN_BOOTSTRAP_USERNAME: ""
+  GRAIN_ADMIN_BOOTSTRAP_PASSWORD: ""

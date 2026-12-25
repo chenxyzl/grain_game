@@ -25,6 +25,7 @@ import (
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/security"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -73,6 +74,7 @@ type GateServer struct {
 	inFlightRPCs       atomic.Int64
 	disabledRPCs       atomic.Pointer[map[int32]struct{}]
 	transportSrv       atomic.Pointer[aconn.Server]
+	tlsCancel          context.CancelFunc
 	lastStatsLog       time.Time
 	formalMu           sync.Mutex
 	formalConns        map[identity.AccountID]*activeFormalConn
@@ -129,15 +131,29 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 
 // StartServer 启动单个统一的 aconn.Server 同时承载 WS/WSS（含 /readyz）、TCP+TLS 与 KCP 协议接入。
 func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
+	tlsCfg := g.tlsConfig
+	if tlsCfg == nil && g.tlsCert != "" && g.tlsKey != "" {
+		var logger *slog.Logger
+		if g.started.Load() {
+			logger = g.Logger()
+		}
+		reloader, err := security.NewCertReloader(g.tlsCert, g.tlsKey, security.DefaultCertReloadInterval, logger)
+		if err != nil {
+			return nil, err
+		}
+		tlsCtx, tlsCancel := context.WithCancel(context.Background())
+		reloader.Start(tlsCtx)
+		g.tlsCancel = tlsCancel
+		tlsCfg = reloader.TLSConfig()
+	}
+
 	wsAddr := net.JoinHostPort(g.host, g.port)
 	wsOpts := []aconn.WSOption{
 		aconn.WithWSRoute("/readyz", g.handleReadyz),
 		aconn.WithWSUpgradeHook(g.wsUpgradeHook),
 	}
-	if g.tlsConfig != nil {
-		wsOpts = append(wsOpts, aconn.WithWSTLS(g.tlsConfig))
-	} else if g.tlsCert != "" && g.tlsKey != "" {
-		wsOpts = append(wsOpts, aconn.WithWSTLSFiles(g.tlsCert, g.tlsKey))
+	if tlsCfg != nil {
+		wsOpts = append(wsOpts, aconn.WithWSTLS(tlsCfg))
 	}
 
 	srvOpts := []aconn.ServerOption{
@@ -149,10 +165,8 @@ func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
 	}
 	if g.tcpPort != "" {
 		var tcpOpts []aconn.TCPOption
-		if g.tlsConfig != nil {
-			tcpOpts = append(tcpOpts, aconn.WithTCPTLS(g.tlsConfig))
-		} else if g.tlsCert != "" && g.tlsKey != "" {
-			tcpOpts = append(tcpOpts, aconn.WithTCPTLSFiles(g.tlsCert, g.tlsKey))
+		if tlsCfg != nil {
+			tcpOpts = append(tcpOpts, aconn.WithTCPTLS(tlsCfg))
 		}
 		srvOpts = append(srvOpts, aconn.WithTCP(net.JoinHostPort(g.host, g.tcpPort), tcpOpts...))
 	}
@@ -559,6 +573,10 @@ func (g *GateServer) PreStop() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = srv.Shutdown(shutCtx)
 		cancel()
+	}
+	if g.tlsCancel != nil {
+		g.tlsCancel()
+		g.tlsCancel = nil
 	}
 }
 

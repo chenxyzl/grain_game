@@ -6,6 +6,18 @@ on:
   pull_request:
 
 jobs:
+  web-admin-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/admin/package-lock.json
+      - name: Build Vue 3 Admin SPA
+        run: cd web/admin && npm ci && npm run build
+
   build-and-test:
     runs-on: ubuntu-latest
     services:
@@ -30,6 +42,15 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 5
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' | grep 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -46,14 +67,37 @@ jobs:
           done
           echo "etcd failed to become healthy" >&2
           exit 1
+      - name: Check generated model/config/table drift
+        run: |
+          make model
+          make config
+          make table
+          git diff --exit-code --ignore-cr-at-eol -I'^// generate time: ' -- \
+            'apps/game/internal/player_model/*.gen.go' \
+            'apps/game/internal/player_model/*.bson.go' \
+            'apps/housing/internal/housing_model/*.gen.go' \
+            'apps/housing/internal/housing_model/*.bson.go' \
+            'apps/social/internal/social_model/*.gen.go' \
+            'apps/social/internal/social_model/*.bson.go' \
+            'apps/trade/internal/trade_model/*.gen.go' \
+            'apps/trade/internal/trade_model/*.bson.go' \
+            'apps/shared/config/config.conf.gen.go' \
+            'apps/shared/table/*_table.gen.go'
+          untracked=$(git ls-files --others --exclude-standard -- 'apps/**/*.gen.go' 'apps/**/*.bson.go')
+          if [ -n "$untracked" ]; then
+            echo "Untracked generated files detected (run make model/config/table and commit):" >&2
+            echo "$untracked" >&2
+            exit 1
+          fi
       - name: Build all apps
         run: go build ./apps/...
       - name: Vet core packages
         run: go vet ./apps/auth/... ./apps/admin/... ./apps/gate/... ./apps/game/... ./apps/world/... ./apps/housing/... ./apps/social/... ./apps/match/... ./apps/trade/... ./apps/robot/... ./apps/shared/authclient/... ./apps/shared/common/... ./apps/shared/combat/... ./apps/shared/errcode/... ./apps/shared/eventlog/... ./apps/shared/gameclock/... ./apps/shared/giface/... ./apps/shared/identity/... ./apps/shared/idgen/... ./apps/shared/migration/... ./apps/shared/mongo_helper/... ./apps/shared/opsagent/... ./apps/shared/rpcmeta/... ./apps/shared/rpcx/... ./apps/shared/runner/... ./apps/shared/security/... ./apps/shared/traceid/... ./apps/shared/wordfilter/... ./apps/shared/world/... ./apps/shared/metrics/... ./tools/rpcgen/...
       - name: Validate shell scripts
         run: bash -n tools/formal-world.sh && bash -n tools/formal-baseline.sh && bash -n tools/small-world.sh && bash -n tools/baseline.sh
-      - name: Run race test suite
+      - name: Run full race test suite (etcd + Redis + MongoDB)
         env:
           GRAIN_TEST_ETCD_ENDPOINTS: 127.0.0.1:2379
           GRAIN_TEST_REDIS_ADDR: 127.0.0.1:16379
+          GRAIN_TEST_MONGO_URI: mongodb://127.0.0.1:27017
         run: go test -race -count=1 ./apps/... ./tools/rpcgen/...

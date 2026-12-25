@@ -1,0 +1,407 @@
+# Production Kubernetes Deployment, Service, and PodDisruptionBudget manifests for all 9 Grain services.
+# Highlights:
+# - Shared realm data plane: Auth, Game, Housing, Social, Match, Trade, Admin
+# - Multi-World isolation: World deployments set GRAIN_WORLD_ID (e.g. "s1", "s2") and east/west region split
+# - Zero-downtime TLS rotation: Auth, Gate, and Admin mount TLS Secrets read by security.CertReloader
+# - Graceful drain: terminationGracePeriodSeconds=45 matches GRAIN_SHUTDOWN_TIMEOUT=30s + Gate drainTimeout=10s
+# - Health & Readiness probes: /healthz and /readyz on internal port 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-auth
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-auth }
+  template:
+    metadata:
+      labels: { app: grain-auth }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: auth
+          image: registry.example.com/grain-game/auth:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          env:
+            - name: GRAIN_AUTH_ADDR
+              value: ":8443"
+            - name: GRAIN_AUTH_TLS_CERT
+              value: "/etc/grain/tls/tls.crt"
+            - name: GRAIN_AUTH_TLS_KEY
+              value: "/etc/grain/tls/tls.key"
+          ports:
+            - { name: https, containerPort: 8443 }
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/grain/tls, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: "200m", memory: "256Mi" }
+            limits: { cpu: "1000m", memory: "512Mi" }
+      volumes:
+        - name: tls
+          secret: { secretName: grain-auth-tls }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: grain-auth-pdb
+  namespace: grain-game
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: grain-auth }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grain-auth
+  namespace: grain-game
+spec:
+  selector: { app: grain-auth }
+  ports:
+    - { name: https, port: 8443, targetPort: 8443 }
+    - { name: metrics, port: 9090, targetPort: 9090 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-game
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-game }
+  template:
+    metadata:
+      labels: { app: grain-game }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: game
+          image: registry.example.com/grain-game/game:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits: { cpu: "2000m", memory: "2Gi" }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: grain-game-pdb
+  namespace: grain-game
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: grain-game }
+---
+# World s1 (East & West spatial simulation nodes). Duplicate with GRAIN_WORLD_ID=s2 to mount additional worlds.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-world-s1-east
+  namespace: grain-game
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: grain-world-s1-east }
+  template:
+    metadata:
+      labels: { app: grain-world-s1-east, worldId: s1 }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: world
+          image: registry.example.com/grain-game/world:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+          env:
+            - { name: GRAIN_WORLD_ID, value: "s1" }
+            - { name: GRAIN_REGION_SIDE, value: "east" }
+            - { name: GRAIN_STATIC_COLLISION, value: "1" }
+            - { name: GRAIN_PATROL_COUNT, value: "4" }
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits: { cpu: "2000m", memory: "2Gi" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-world-s1-west
+  namespace: grain-game
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: grain-world-s1-west }
+  template:
+    metadata:
+      labels: { app: grain-world-s1-west, worldId: s1 }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: world
+          image: registry.example.com/grain-game/world:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+          env:
+            - { name: GRAIN_WORLD_ID, value: "s1" }
+            - { name: GRAIN_REGION_SIDE, value: "west" }
+            - { name: GRAIN_STATIC_COLLISION, value: "1" }
+            - { name: GRAIN_PATROL_COUNT, value: "0" }
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits: { cpu: "2000m", memory: "2Gi" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-gate-s1
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-gate-s1 }
+  template:
+    metadata:
+      labels: { app: grain-gate-s1, worldId: s1 }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: gate
+          image: registry.example.com/grain-game/gate:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          env:
+            - { name: GRAIN_GATE_SERVER_ID, value: "s1" }
+            - { name: GRAIN_GATE_HOST, value: "0.0.0.0" }
+            - { name: GRAIN_GATE_PORT, value: "8444" }
+            - { name: GRAIN_GATE_TCP_PORT, value: "8445" }
+            - { name: GRAIN_GATE_KCP_PORT, value: "8446" }
+            - { name: GRAIN_GATE_TLS_CERT, value: "/etc/grain/tls/tls.crt" }
+            - { name: GRAIN_GATE_TLS_KEY, value: "/etc/grain/tls/tls.key" }
+            - { name: GRAIN_AUTH_URL, value: "https://grain-auth.grain-game.svc.cluster.local:8443" }
+            - { name: GRAIN_GATE_DRAIN_TIMEOUT, value: "10s" }
+          ports:
+            - { name: wss, containerPort: 8444 }
+            - { name: tcp-tls, containerPort: 8445 }
+            - { name: kcp, containerPort: 8446, protocol: UDP }
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8444, scheme: HTTPS }, initialDelaySeconds: 5, periodSeconds: 10 }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/grain/tls, readOnly: true }
+          resources:
+            requests: { cpu: "300m", memory: "256Mi" }
+            limits: { cpu: "1500m", memory: "1Gi" }
+      volumes:
+        - name: tls
+          secret: { secretName: grain-gate-tls }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: grain-gate-s1-pdb
+  namespace: grain-game
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: grain-gate-s1 }
+---
+# Shared peripheral services (sharded across cluster via I08 — horizontally scalable without "global" singletons).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-housing
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-housing }
+  template:
+    metadata:
+      labels: { app: grain-housing }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: housing
+          image: registry.example.com/grain-game/housing:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          ports: [{ name: metrics, containerPort: 9090 }]
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources: { requests: { cpu: "200m", memory: "256Mi" }, limits: { cpu: "1000m", memory: "1Gi" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-social
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-social }
+  template:
+    metadata:
+      labels: { app: grain-social }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: social
+          image: registry.example.com/grain-game/social:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          ports: [{ name: metrics, containerPort: 9090 }]
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources: { requests: { cpu: "200m", memory: "256Mi" }, limits: { cpu: "1000m", memory: "1Gi" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-match
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-match }
+  template:
+    metadata:
+      labels: { app: grain-match }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: match
+          image: registry.example.com/grain-game/match:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+          ports: [{ name: metrics, containerPort: 9090 }]
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources: { requests: { cpu: "200m", memory: "256Mi" }, limits: { cpu: "1000m", memory: "1Gi" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-trade
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-trade }
+  template:
+    metadata:
+      labels: { app: grain-trade }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: trade
+          image: registry.example.com/grain-game/trade:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          ports: [{ name: metrics, containerPort: 9090 }]
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          resources: { requests: { cpu: "200m", memory: "256Mi" }, limits: { cpu: "1000m", memory: "1Gi" } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grain-admin
+  namespace: grain-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: grain-admin }
+  template:
+    metadata:
+      labels: { app: grain-admin }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001 }
+      containers:
+        - name: admin
+          image: registry.example.com/grain-game/admin:latest
+          envFrom:
+            - configMapRef: { name: grain-runtime-env }
+            - secretRef: { name: grain-secrets }
+          env:
+            - { name: GRAIN_ADMIN_ADDR, value: ":8450" }
+            - { name: GRAIN_ADMIN_AUTH_URL, value: "https://grain-auth.grain-game.svc.cluster.local:8443" }
+            - { name: GRAIN_ADMIN_TLS_CERT, value: "/etc/grain/tls/tls.crt" }
+            - { name: GRAIN_ADMIN_TLS_KEY, value: "/etc/grain/tls/tls.key" }
+            - { name: GRAIN_ADMIN_REQUIRE_MFA, value: "true" }
+          ports:
+            - { name: https, containerPort: 8450 }
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe: { httpGet: { path: /healthz, port: 9090 }, initialDelaySeconds: 10, periodSeconds: 15 }
+          readinessProbe: { httpGet: { path: /readyz, port: 9090 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/grain/tls, readOnly: true }
+          resources:
+            requests: { cpu: "200m", memory: "256Mi" }
+            limits: { cpu: "1000m", memory: "512Mi" }
+      volumes:
+        - name: tls
+          secret: { secretName: grain-admin-tls }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: grain-admin-pdb
+  namespace: grain-game
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: grain-admin }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grain-admin
+  namespace: grain-game
+spec:
+  selector: { app: grain-admin }
+  ports:
+    - { name: https, port: 8450, targetPort: 8450 }
+    - { name: metrics, port: 9090, targetPort: 9090 }

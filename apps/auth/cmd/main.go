@@ -16,6 +16,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/security"
 )
 
 func parseServerMap(raw string) map[string]string {
@@ -99,12 +100,20 @@ func main() {
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
 		srv := internal.NewTLSHTTPServer(cfg.Addr, handler)
+		certReloader, err := security.NewCertReloader(cfg.TLSCert, cfg.TLSKey, security.DefaultCertReloadInterval, safeLog)
+		if err != nil {
+			panic(err)
+		}
+		tlsCtx, tlsCancel := context.WithCancel(context.Background())
+		defer tlsCancel()
+		certReloader.Start(tlsCtx)
+		srv.TLSConfig = certReloader.TLSConfig()
 		defer metrics.Start(nil, metrics.WithReadinessCheck("auth_deps", svc.Health), metrics.WithLogger(safeLog))()
 
 		errCh := make(chan error, 1)
 		go func() {
-			safeLog.Warn("auth HTTPS server starting", "addr", cfg.Addr)
-			if err := srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			safeLog.Warn("auth HTTPS server starting", "addr", cfg.Addr, "tlsHotReload", true)
+			if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- err
 			}
 			close(errCh)
