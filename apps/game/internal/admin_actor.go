@@ -847,7 +847,13 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 	}
 	h.leave = func(charID identity.CharacterID, connGen int64) {
 		if sys := a.System(); sys != nil && charID > 0 {
-			if ref, err := sys.ClusterRef(common.AvatarKind, FormalActorName(charID)); err == nil {
+			var worldID string
+			if a.services.charStore != nil {
+				if ch, err := a.services.charStore.FindByID(context.Background(), charID); err == nil && ch != nil {
+					worldID = ch.GetServerId()
+				}
+			}
+			if ref, err := sys.ClusterRef(common.WorldScopedKind(worldID, common.AvatarKind), FormalActorName(charID)); err == nil {
 				ref.Tell(&pbi.SceneLeave{Uid: uint64(charID), ConnGen: connGen})
 			}
 		}

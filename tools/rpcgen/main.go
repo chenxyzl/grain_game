@@ -301,12 +301,18 @@ func targetKindExpr(t ret.RouteTarget) string {
 		return "common.AvatarKind"
 	case ret.RouteTarget_ROUTE_ESTATE:
 		return "common.EstateKind"
-	case ret.RouteTarget_ROUTE_SOCIAL:
-		return "common.SocialKind"
-	case ret.RouteTarget_ROUTE_TRADE:
-		return "common.TradeKind"
-	case ret.RouteTarget_ROUTE_MATCH:
-		return "common.MatchKind"
+	case ret.RouteTarget_ROUTE_FRIEND:
+		return "common.FriendKind"
+	case ret.RouteTarget_ROUTE_PARTY:
+		return "common.PartyKind"
+	case ret.RouteTarget_ROUTE_GUILD:
+		return "common.GuildKind"
+	case ret.RouteTarget_ROUTE_MATCH_POOL:
+		return "common.MatchPoolKind"
+	case ret.RouteTarget_ROUTE_AUCTION_SHARD:
+		return "common.AuctionShardKind"
+	case ret.RouteTarget_ROUTE_TRADE_SESSION:
+		return "common.TradeSessionKind"
 	default:
 		fatalf("unsupported route target: %v", t)
 		return ""

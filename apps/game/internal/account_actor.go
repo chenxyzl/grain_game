@@ -28,6 +28,7 @@ func FormalActorName(id identity.CharacterID) string {
 
 // SpawnTarget specifies the validated initial spawn position and metadata for EnterWorld.
 type SpawnTarget struct {
+	WorldID  string
 	HasSpawn bool
 	X        int32
 	Y        int32
@@ -158,7 +159,11 @@ func (a *AccountService) SelectCharacter(ctx context.Context, call *accountRPCCa
 	if charFaction == 0 {
 		charFaction = 1
 	}
-	spawn, err := a.spawner.EnterWorld(ctx, charID, formalBaseSpeedCm, call.rpc.ConnGen, SpawnTarget{HasSpawn: true, X: safeX, Y: safeY, Faction: charFaction})
+	worldID := c.GetServerId()
+	if worldID == "" {
+		worldID = call.rpc.ServerId
+	}
+	spawn, err := a.spawner.EnterWorld(ctx, charID, formalBaseSpeedCm, call.rpc.ConnGen, SpawnTarget{WorldID: worldID, HasSpawn: true, X: safeX, Y: safeY, Faction: charFaction})
 	if err != nil {
 		if !reusedAvatar {
 			_ = a.spawner.LeaveWorld(ctx, charID, call.rpc.ConnGen)
@@ -256,6 +261,7 @@ type accountActor struct {
 	grain.BaseActor
 	services    *Services
 	online      *OnlineSessionManager
+	serverID    string
 	leaseCancel context.CancelFunc
 	graceCancel context.CancelFunc
 }
@@ -360,7 +366,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		}
 		reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		spawner := &grainWorldSpawner{actor: a}
+		spawner := &grainWorldSpawner{actor: a, worldID: msg.ServerId}
 		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.online)
 		rep := svc.HandleAccountRPC(reqCtx, msg)
 		if rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
@@ -368,6 +374,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 			switch ret.Rpc_Id(msg.GetReq().GetRpcId()) {
 			case ret.Rpc_SelectCharacter:
 				if rep.BoundCharacterId > 0 {
+					a.serverID = msg.ServerId
 					charID := identity.CharacterID(rep.BoundCharacterId)
 					st := a.online.State(accID)
 					var leaseUnix int64
@@ -391,7 +398,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 						prep.NonCombat = out.Spawn.NonCombat
 					}
 					if snap, sErr := askPlayerWithReactivationRetry[*pbi.AttrSnapshot](reqCtx, a.System(), charID, prep); sErr == nil && snap != nil {
-						if aRef, aErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
+						if aRef, aErr := a.System().ClusterRef(common.WorldScopedKind(msg.ServerId, common.AvatarKind), FormalActorName(charID)); aErr == nil {
 							_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, aRef, snap)
 						}
 					}
@@ -452,7 +459,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 	case *pbi.AccountTimerExpire:
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		spawner := &grainWorldSpawner{actor: a}
+		spawner := &grainWorldSpawner{actor: a, worldID: a.serverID}
 		released := a.online.SweepExpired(reqCtx, spawner)
 		if len(released) > 0 {
 			a.cancelTimers()
@@ -484,11 +491,16 @@ func (a *accountActor) Receive(ctx grain.Context) {
 }
 
 type grainWorldSpawner struct {
-	actor *accountActor
+	actor   *accountActor
+	worldID string
 }
 
 func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.CharacterID, speedCm uint32, connGen int64, spawn SpawnTarget) (*ret.Move_Reply, error) {
-	ref, err := g.actor.System().ClusterRef(common.AvatarKind, FormalActorName(charID))
+	worldID := spawn.WorldID
+	if worldID == "" {
+		worldID = g.worldID
+	}
+	ref, err := g.actor.System().ClusterRef(common.WorldScopedKind(worldID, common.AvatarKind), FormalActorName(charID))
 	if err != nil {
 		if logger := g.actor.Logger(); logger != nil {
 			logger.Warn("enter world cluster ref failed", "charId", charID, "err", err)
@@ -516,7 +528,7 @@ func (g *grainWorldSpawner) EnterWorld(ctx context.Context, charID identity.Char
 }
 
 func (g *grainWorldSpawner) LeaveWorld(ctx context.Context, charID identity.CharacterID, connGen int64) error {
-	ref, err := g.actor.System().ClusterRef(common.AvatarKind, FormalActorName(charID))
+	ref, err := g.actor.System().ClusterRef(common.WorldScopedKind(g.worldID, common.AvatarKind), FormalActorName(charID))
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,8 @@ package trade
 
 import (
 	"context"
+	"errors"
+	"regexp"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -12,6 +14,8 @@ import (
 // TradeStore persists trade account ledgers and auction listings via gsgen incremental updates.
 type TradeStore interface {
 	LoadAll(ctx context.Context) ([]*model.AccountLedgerDoc, []*model.ListingDoc, error)
+	LoadAccountByID(ctx context.Context, charID int64) (*model.AccountLedgerDoc, error)
+	LoadListingsByPrefix(ctx context.Context, prefix string) ([]*model.ListingDoc, error)
 	InsertAccount(ctx context.Context, doc *model.AccountLedgerDoc) error
 	SaveAccountDirty(ctx context.Context, doc *model.AccountLedgerDoc) error
 	InsertListing(ctx context.Context, doc *model.ListingDoc) error
@@ -41,6 +45,21 @@ func (s *MongoTradeStore) LoadAll(ctx context.Context) ([]*model.AccountLedgerDo
 		return nil, nil, err
 	}
 	return accs, listings, nil
+}
+
+func (s *MongoTradeStore) LoadAccountByID(ctx context.Context, charID int64) (*model.AccountLedgerDoc, error) {
+	doc, err := s.accounts.FindOne(ctx, bson.M{"_id": charID})
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	return doc, err
+}
+
+func (s *MongoTradeStore) LoadListingsByPrefix(ctx context.Context, prefix string) ([]*model.ListingDoc, error) {
+	if prefix == "" {
+		return s.listings.FindMany(ctx, bson.M{})
+	}
+	return s.listings.FindMany(ctx, bson.M{"_id": bson.M{"$regex": "^" + regexp.QuoteMeta(prefix)}})
 }
 
 func (s *MongoTradeStore) InsertAccount(ctx context.Context, doc *model.AccountLedgerDoc) error {

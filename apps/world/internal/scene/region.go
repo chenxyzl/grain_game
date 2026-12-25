@@ -16,6 +16,7 @@ const West = common.WestKind
 
 type regionActor struct {
 	grain.BaseActor
+	worldID  string
 	feed     areaFeed
 	index    *Scene
 	sweep    time.Time
@@ -38,6 +39,9 @@ func (a *regionActor) Started() error {
 	addr, err := world.ParseRegionAddress(a.Self().Name())
 	if err != nil {
 		return err
+	}
+	if a.worldID == "" && addr.WorldID != "" && addr.WorldID != "world" {
+		a.worldID = addr.WorldID
 	}
 	a.feed.key = addr.Coord
 	if sys := a.System(); sys != nil {
@@ -323,6 +327,12 @@ func restore(m map[point]occupancy, k point, cap int) {
 	}
 }
 func Options(side string, capacity int) []grain.Option {
+	return OptionsForWorld("", side, capacity)
+}
+
+// OptionsForWorld registers East/West RegionActor Kinds scoped to worldID so multiple
+// independent World deployments can coexist inside one shared Grain/etcd cluster.
+func OptionsForWorld(worldID, side string, capacity int) []grain.Option {
 	if capacity < 1 || capacity > 1000000 {
 		panic("invalid GRAIN_CELL_CAP")
 	}
@@ -331,10 +341,12 @@ func Options(side string, capacity int) []grain.Option {
 	}
 	p := policyFromEnv(capacity)
 	var opts []grain.Option
-	for _, kind := range []string{East, West} {
-		if side == "" || kind == "region_"+side {
-			opts = append(opts, grain.WithKind(kind, func() grain.Actor {
-				return &regionActor{capacity: capacity, policy: p, bodies: make(map[world.ID]*pbi.SpatialBody)}
+	for _, baseKind := range []string{East, West} {
+		if side == "" || baseKind == "region_"+side {
+			scopedKind := common.WorldScopedKind(worldID, baseKind)
+			wID := worldID
+			opts = append(opts, grain.WithKind(scopedKind, func() grain.Actor {
+				return &regionActor{worldID: wID, capacity: capacity, policy: p, bodies: make(map[world.ID]*pbi.SpatialBody)}
 			}, grain.WithIdleTimeout(2*time.Minute)))
 		}
 	}

@@ -2,6 +2,7 @@ package housing
 
 import (
 	"context"
+	"errors"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -12,6 +13,7 @@ import (
 // EstateStore persists EstateDoc records using gsgen incremental dirty updates.
 type EstateStore interface {
 	LoadAll(ctx context.Context) ([]*model.EstateDoc, error)
+	LoadByID(ctx context.Context, estateID string) (*model.EstateDoc, error)
 	Insert(ctx context.Context, doc *model.EstateDoc) error
 	SaveDirty(ctx context.Context, doc *model.EstateDoc) error
 }
@@ -29,6 +31,14 @@ func NewMongoEstateStore(db *mongo.Database) *MongoEstateStore {
 
 func (s *MongoEstateStore) LoadAll(ctx context.Context) ([]*model.EstateDoc, error) {
 	return s.col.FindMany(ctx, bson.M{})
+}
+
+func (s *MongoEstateStore) LoadByID(ctx context.Context, estateID string) (*model.EstateDoc, error) {
+	doc, err := s.col.FindOne(ctx, bson.M{"_id": estateID})
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	return doc, err
 }
 
 func (s *MongoEstateStore) Insert(ctx context.Context, doc *model.EstateDoc) error {

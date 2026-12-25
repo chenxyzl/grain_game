@@ -378,8 +378,8 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 	}
 
 	// Safe zone blocks Dawn vs Ember PvP
-	hub.SyncMovement(6001, &ret.Move_Reply{X: 0, Y: 0, NonCombat: true})
-	hub.SyncMovement(6002, &ret.Move_Reply{X: 120, Y: 0, NonCombat: false})
+	hub.SyncMovement("", 6001, &ret.Move_Reply{X: 0, Y: 0, NonCombat: true})
+	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 120, Y: 0, NonCombat: false})
 	if rep := callAs(6001, ret.Rpc_SelectTarget, &ret.SelectTarget_Request{TargetId: 6002, Npc: false}, nil); rep.Code != 0 {
 		t.Fatalf("select ember target failed: %+v", rep)
 	}
@@ -388,8 +388,8 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 	}
 
 	// Field allows Dawn vs Ember PvP
-	hub.SyncMovement(6001, &ret.Move_Reply{X: 1800, Y: 0, NonCombat: false})
-	hub.SyncMovement(6002, &ret.Move_Reply{X: 1950, Y: 0, NonCombat: false})
+	hub.SyncMovement("", 6001, &ret.Move_Reply{X: 1800, Y: 0, NonCombat: false})
+	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 1950, Y: 0, NonCombat: false})
 	// Barrier Ask ensures async position updates are processed by CombatActor before CastSkill.
 	waitCombatUnitRegistered(t, sys, 6002, false)
 	var pvpOut ret.CastSkill_Reply
@@ -488,7 +488,7 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 
 	var teleported bool
 	var tpX, tpY int32
-	hub.SetPlayerTeleporter(func(_ context.Context, _ identity.CharacterID, x, y int32, _ *pbi.AttrSnapshot) (*ret.Move_Reply, error) {
+	hub.SetPlayerTeleporter(func(_ context.Context, _ string, _ identity.CharacterID, x, y int32, _ *pbi.AttrSnapshot) (*ret.Move_Reply, error) {
 		teleported = true
 		tpX, tpY = x, y
 		return &ret.Move_Reply{X: x, Y: y, NonCombat: true}, nil
@@ -533,7 +533,7 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 	}
 
 	// 3. Register lethal boss NPC in World CombatActor, get killed by counter-attack, then Respawn teleports to (0,0)!
-	hub.SyncMovement(8001, &ret.Move_Reply{X: 4000, Y: 4000, NonCombat: false})
+	hub.SyncMovement("", 8001, &ret.Move_Reply{X: 4000, Y: 4000, NonCombat: false})
 	cRef, _ := sys.ClusterRef(common.CombatKind, combatActorName)
 	cRef.Tell(&pbi.CombatUpsertUnit{Uid: 99, Npc: true, X: 4100, Y: 4000, MaxHp: 5000, Attack: 5000, Defense: 0, Faction: 3})
 	waitCombatUnitRegistered(t, sys, 99, true)

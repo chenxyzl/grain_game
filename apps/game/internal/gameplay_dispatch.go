@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	combatActorName             = "overworld"
-	seasonRankActorName         = "global"
+	combatActorName             = common.CombatOverworldActorName
+	seasonRankActorName         = common.SeasonRankSingletonName
 	defaultMonsterNPCTemplate   = uint32(1)
 	defaultKillSeasonScoreDelta = int64(100)
 )
@@ -36,8 +36,8 @@ var (
 type GameplayHub struct {
 	sys                 *grain.System
 	mail                *MailService
-	notifyPlayerDamaged func(ctx context.Context, charID identity.CharacterID)
-	teleportPlayer      func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
+	notifyPlayerDamaged func(ctx context.Context, worldID string, charID identity.CharacterID)
+	teleportPlayer      func(ctx context.Context, worldID string, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
 }
 
 func NewGameplayHub(mail *MailService) *GameplayHub {
@@ -50,22 +50,22 @@ func (h *GameplayHub) AttachSystem(sys *grain.System) {
 }
 
 // SetPlayerDamageNotifier attaches a callback to refresh a PvP victim's Avatar HP snapshot.
-func (h *GameplayHub) SetPlayerDamageNotifier(fn func(ctx context.Context, charID identity.CharacterID)) {
+func (h *GameplayHub) SetPlayerDamageNotifier(fn func(ctx context.Context, worldID string, charID identity.CharacterID)) {
 	h.notifyPlayerDamaged = fn
 }
 
 // SetPlayerTeleporter attaches an authoritative World teleport callback used by Respawn.
-func (h *GameplayHub) SetPlayerTeleporter(fn func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)) {
+func (h *GameplayHub) SetPlayerTeleporter(fn func(ctx context.Context, worldID string, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)) {
 	h.teleportPlayer = fn
 }
 
 func (h *GameplayHub) Mail() *MailService { return h.mail }
 
-func (h *GameplayHub) combatRef() (*grain.ActorRef, bool) {
+func (h *GameplayHub) combatRef(worldID string) (*grain.ActorRef, bool) {
 	if h.sys == nil {
 		return nil, false
 	}
-	ref, err := h.sys.ClusterRef(common.CombatKind, combatActorName)
+	ref, err := h.sys.ClusterRef(common.WorldScopedKind(worldID, common.CombatKind), combatActorName)
 	return ref, err == nil
 }
 
@@ -85,7 +85,7 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 	attrMod := giface.GetMust[iface.IAttr](p)
 	snap := h.RefreshPlayerStats(p)
 
-	if ref, ok := h.combatRef(); ok {
+	if ref, ok := h.combatRef(p.ServerID()); ok {
 		ref.Tell(&pbi.CombatUpsertUnit{
 			Uid:     uint64(charID),
 			MaxHp:   snap.MaxHp,
@@ -115,7 +115,7 @@ func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
 		hp int32
 		ok bool
 	)
-	if ref, hasCluster := h.combatRef(); hasCluster {
+	if ref, hasCluster := h.combatRef(p.ServerID()); hasCluster {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if st, err := grain.Ask[*pbi.CombatUnitStatusReply](ctx, ref, &pbi.CombatUnitStatusReq{Uid: uint64(p.CharID())}); err == nil && st != nil && st.Ok {
@@ -136,11 +136,11 @@ func (h *GameplayHub) RefreshPlayerStats(p *Player) *pbi.AttrSnapshot {
 }
 
 // SyncMovement keeps World CombatActor coordinates and safe-zone state aligned with authoritative World replies.
-func (h *GameplayHub) SyncMovement(charID identity.CharacterID, mv *ret.Move_Reply) {
+func (h *GameplayHub) SyncMovement(worldID string, charID identity.CharacterID, mv *ret.Move_Reply) {
 	if mv == nil || charID <= 0 {
 		return
 	}
-	ref, ok := h.combatRef()
+	ref, ok := h.combatRef(worldID)
 	if !ok {
 		return
 	}
@@ -203,7 +203,7 @@ func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, 
 	if req.SkillId == 0 {
 		return nil, rpcx.BadRequest("skill_id required")
 	}
-	ref, ok := g.h.combatRef()
+	ref, ok := g.h.combatRef(g.p.ServerID())
 	if !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
@@ -221,7 +221,7 @@ func (g playerGameplayRPC) SelectTarget(ctx context.Context, _ *iface.ClientCall
 	if req.TargetId == 0 {
 		return nil, rpcx.BadRequest("target_id required")
 	}
-	ref, ok := g.h.combatRef()
+	ref, ok := g.h.combatRef(g.p.ServerID())
 	if !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
@@ -243,7 +243,7 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 	if mountMod.ActiveMount() != 0 && combat.IsOffensiveSkillID(req.SkillId) {
 		return nil, rpcx.Conflict("cannot attack while mounted")
 	}
-	ref, ok := g.h.combatRef()
+	ref, ok := g.h.combatRef(g.p.ServerID())
 	if !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
@@ -277,14 +277,14 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 			}
 		}
 		if !castReply.TargetNpc && castReply.Damage > 0 && g.h.notifyPlayerDamaged != nil {
-			g.h.notifyPlayerDamaged(ctx, identity.CharacterID(castReply.TargetId))
+			g.h.notifyPlayerDamaged(ctx, g.p.ServerID(), identity.CharacterID(castReply.TargetId))
 		}
 	}
 	return castReply, nil
 }
 
 func (g playerGameplayRPC) Respawn(ctx context.Context, call *iface.ClientCall, _ *ret.Respawn_Request) (*ret.Respawn_Reply, error) {
-	ref, ok := g.h.combatRef()
+	ref, ok := g.h.combatRef(g.p.ServerID())
 	if !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
@@ -305,9 +305,9 @@ func (g playerGameplayRPC) Respawn(ctx context.Context, call *iface.ClientCall, 
 	}
 	rx, ry := spawnPos.X, spawnPos.Y
 	if g.h.teleportPlayer != nil {
-		if mv, tpErr := g.h.teleportPlayer(ctx, charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
+		if mv, tpErr := g.h.teleportPlayer(ctx, g.p.ServerID(), charID, spawnPos.X, spawnPos.Y, snap); tpErr == nil && mv != nil {
 			rx, ry = mv.X, mv.Y
-			g.h.SyncMovement(charID, mv)
+			g.h.SyncMovement(g.p.ServerID(), charID, mv)
 		}
 	}
 	return &ret.Respawn_Reply{Hp: cr.Hp, MaxHp: cr.MaxHp, X: rx, Y: ry}, nil
@@ -317,13 +317,17 @@ func (g playerGameplayRPC) SwitchInstance(ctx context.Context, _ *iface.ClientCa
 	if req.MapId == "" {
 		return nil, rpcx.BadRequest("map_id required")
 	}
-	cRef, ok := g.h.combatRef()
+	cRef, ok := g.h.combatRef(g.p.ServerID())
 	if !ok {
 		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
 	}
+	worldID := g.p.ServerID()
+	if worldID == "" {
+		worldID = common.DefaultWorldID
+	}
 	ir, err := grain.Ask[*pbi.InstanceSwitchReply](ctx, cRef, &pbi.InstanceSwitchReq{
 		Uid:         uint64(g.p.CharID()),
-		WorldId:     "w1",
+		WorldId:     worldID,
 		MapId:       req.MapId,
 		FromSceneId: g.p.curSceneID,
 		ToSceneId:   req.SceneId,
@@ -360,7 +364,7 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 	charID := p.CharID()
 	if pushAttr == nil {
 		pushAttr = func(_ context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-			if ref, ok := h.combatRef(); ok {
+			if ref, ok := h.combatRef(serverID); ok {
 				ref.Tell(&pbi.CombatUpsertUnit{
 					Uid: uint64(charID), MaxHp: snap.MaxHp, Attack: snap.Attack, Defense: snap.Defense, Faction: snap.Faction, UpdateStatsOnly: true,
 				})
@@ -373,7 +377,7 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 		RefreshStats: func() *pbi.AttrSnapshot { return h.RefreshPlayerStats(p) },
 		SyncAttr:     pushAttr,
 		ApplyCombatEffect: func(ctx context.Context, req iface.CombatItemEffectRequest) (*iface.CombatItemEffectReply, error) {
-			ref, ok := h.combatRef()
+			ref, ok := h.combatRef(serverID)
 			if !ok {
 				return nil, iface.ErrCombatEffectUnavailable
 			}

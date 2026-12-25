@@ -412,3 +412,15 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 - **每节点本地运维代理与 etcd 版本 ACK（[apps/shared/opsagent](../apps/shared/opsagent/agent.go)、[admin.proto](../proto/file/inner/admin.proto)、[kind_def.go](../apps/shared/common/kind_def.go)）**：每个 Game（启用配表热更）与 World 节点启动时本地挂载无锁 `opsagent.Agent` Actor，订阅全局 `*pbi.OpsRuntimeConfig` 广播（支持 `target = game|world|gate|all`）；执行热更后将 `TableNodeAckRecord{NodeID, Role, Version, SHA256, FileCount, LoadedAtUnix, LastError}` 经 `SetNodeExtData` 写入 etcd `table_release`（随节点租约自动续期/摘除，热更失败时保留旧版本/摘要并上报 `lastError`）。
 - **Admin Ops 广播与节点版本观测（[grain_backend.go](../apps/admin/internal/grain_backend.go)、[handlers_gm_ops.go](../apps/admin/internal/handlers_gm_ops.go)、[server.go](../apps/admin/internal/server.go)）**：`GrainClusterBackend` 复用 `WatchNodeExtData` 实时汇聚全集群节点配表 ACK；新增 `POST /api/ops/tables/reload`（`ops:runtime_config`，自动补算本地摘要、经 Grain 广播并写入审计日志）、`GET /api/ops/tables/versions`（`ops:cluster_read`），并在 `POST /api/ops/runtime-config` 支持热调 `logLevel`。
 - **文档 `schemaVersion` 惰性在线迁移链（[apps/shared/migration](../apps/shared/migration/migrator.go)、[character.go](../apps/game/internal/character.go)）**：提供泛型无锁 `migration.Chain[T]`，在启动期校验 `minVersion..currentVersion` 连续步骤完整性；接入 `CharacterStore`（`ListByAccount`/`FindOwned`/`FindByID`）后，旧版本角色文档在加载时按 `v -> v+1` 顺序惰性升级并置脏，经 `Player.BindCharacter` 保留脏位随下一次增量 `SaveCharacterDirty` 原子落盘；当前版本零写无脏，高于二进制支持版本的文档（如代码回滚场景）严格 Fail-Closed 返回 `errCharacterSchema` 防止老代码覆盖新字段。
+
+## I08 多 World 寻址与外围服务去 `"global"` 单点分片
+
+- **多 `worldId` 空间隔离（[routing.go](../apps/shared/common/routing.go)、[base.toml](../config/base.toml) `[world]`、[world.proto](../proto/file/inner/world.proto)）**：
+  - `World` 节点通过 `[world].worldId`（`GRAIN_WORLD_ID` 覆盖，空值默认同 Gate 取 `app` 名）注册 `common.WorldScopedKind(worldID, baseKind)`（`<worldId>:avatar` / `npc` / `region_east` / `region_west` / `combat`），内部 `RegionActor` 全面使用 `world.RegionAddress`（`<worldId>:overworld:x:y`）并在 `RegionBatch.world_id` 携带归属世界标识；
+  - `Game`（`AccountActor`、`PlayerActor`、`GameplayHub`、`AdminActor`）按 `Character.serverId` 精准路由至对应 `World`；`Gate` 的 `/readyz` 按本节点 `serverId` 校验对应 World Kind 就绪并自动丢弃异服 `RegionBatch`，实现同一共享数据平面集群安全挂载多个并行 `World`。
+- **外围服务去 `"global"` 单点分片（[options.proto](../proto/file/ret/options.proto)、[service_route.go](../apps/gate/internal/service_route.go)）**：
+  - 彻底移除 `routes.gen.go` 中全部 `actor_name: "global"`（[routes_test.go](../apps/shared/rpcmeta/routes_test.go) 强约束），升级 `RouteTarget` 为 7 个分片目标并由 Gate 无锁 `resolveServiceRoute` 按载荷键精准分发：
+    - **Housing（`EstateKind`）**：按 `<worldId>:<plotId>` 单地皮路由至独立 `EstateActor`，通过 `EstateStore.LoadByID` 实现 O(1) 单文档惰性加载；
+    - **Social**：拆分为 `FriendKind`（`c:<charId>`，单角色好友文档 `LoadFriendByID`）、`PartyKind`（`party:<partyId>`）与 `GuildKind`（`guild:<guildId>`，`LoadGuildByID` + MongoDB `uniq_guild_name_lower` 全局唯一索引），聊天经 `SendChat.channel` + `group_id` 分流并走全局 `DirectPush`；
+    - **Match（`MatchPoolKind`）**：按玩法池路由至 `pool:<mode>`，`MatchID` 编码 `<mode>_<seq>` 供 `SettleMatch` O(1) 直达原池；
+    - **Trade**：拆分为 `AuctionShardKind`（`<scope>:shard:<N>`，挂单 ID 编码 `<scope>|s<N>|auc_<seq>`，按主键前缀范围扫描仅加载本分片挂单，原生预留按服/全大区 `scopeId`）与对称 `TradeSessionKind`（`ts:<minChar>_<maxChar>`，2 分钟空闲自动回收）。

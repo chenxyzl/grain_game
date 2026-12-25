@@ -125,6 +125,7 @@ message RegionBatch {
   int64 started = 3;
   uint64 base_version = 4;
   RegionDelta delta = 5;
+  string world_id = 6;
 }
 
 message LeaseWake {}

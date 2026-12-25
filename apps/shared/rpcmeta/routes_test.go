@@ -24,9 +24,18 @@ func TestGeneratedRoutesIntegrity(t *testing.T) {
 			t.Fatalf("rpc %s (%d) missing TargetKind", spec.Name, spec.ID)
 		}
 		switch spec.Target {
-		case ret.RouteTarget_ROUTE_ESTATE, ret.RouteTarget_ROUTE_SOCIAL, ret.RouteTarget_ROUTE_TRADE, ret.RouteTarget_ROUTE_MATCH:
-			if spec.ActorName == "" && spec.RouteKeyField == "" {
-				t.Fatalf("peripheral service rpc %s (%d) must declare actor_name or route_key_field", spec.Name, spec.ID)
+		case ret.RouteTarget_ROUTE_ESTATE,
+			ret.RouteTarget_ROUTE_FRIEND,
+			ret.RouteTarget_ROUTE_PARTY,
+			ret.RouteTarget_ROUTE_GUILD,
+			ret.RouteTarget_ROUTE_MATCH_POOL,
+			ret.RouteTarget_ROUTE_AUCTION_SHARD,
+			ret.RouteTarget_ROUTE_TRADE_SESSION:
+			if spec.ActorName == "global" {
+				t.Fatalf("peripheral service rpc %s (%d) must not use singleton actor_name \"global\"", spec.Name, spec.ID)
+			}
+			if spec.RouteKeyField == "" {
+				t.Fatalf("sharded peripheral service rpc %s (%d) must declare route_key_field", spec.Name, spec.ID)
 			}
 		}
 		got, ok := Lookup(spec.ID)

@@ -10,7 +10,7 @@ message FriendOp {
 }
 
 message SendChat {
-  message Request { string channel = 1; int64 to_id = 2; string text = 3; }
+  message Request { string channel = 1; int64 to_id = 2; string text = 3; string group_id = 4; }
   message Reply {}
 }
 
@@ -39,40 +39,40 @@ message GuildJoin {
 }
 
 message GuildManage {
-  message Request { string action = 1; int64 target_id = 2; uint32 role = 3; }
+  message Request { string action = 1; int64 target_id = 2; uint32 role = 3; string guild_id = 4; }
   message Reply {}
 }
 
 service SocialService {
   option (ret.service) = { id_min: 11200, id_max: 11299 };
   rpc AddFriend(FriendOp.Request) returns (FriendOp.Reply) {
-    option (ret.rpc) = { id: 11200, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11200, target: ROUTE_FRIEND, auth: AUTH_CHARACTER, route_key_field: "character_id" };
   }
   rpc RemoveFriend(FriendOp.Request) returns (FriendOp.Reply) {
-    option (ret.rpc) = { id: 11201, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11201, target: ROUTE_FRIEND, auth: AUTH_CHARACTER, route_key_field: "character_id" };
   }
   rpc SendChat(SendChat.Request) returns (SendChat.Reply) {
-    option (ret.rpc) = { id: 11202, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11202, target: ROUTE_FRIEND, auth: AUTH_CHARACTER, route_key_field: "channel" };
   }
   rpc ChatPush(.ret.ChatPush) returns (.ret.ChatPush) {
     option (ret.rpc) = { id: 11203, target: ROUTE_GATE, auth: AUTH_CHARACTER, is_push: true };
   }
   rpc CreateParty(PartyOp.Request) returns (PartyOp.Reply) {
-    option (ret.rpc) = { id: 11204, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11204, target: ROUTE_PARTY, auth: AUTH_CHARACTER, route_key_field: "party_id" };
   }
   rpc JoinParty(PartyOp.Request) returns (PartyOp.Reply) {
-    option (ret.rpc) = { id: 11205, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11205, target: ROUTE_PARTY, auth: AUTH_CHARACTER, route_key_field: "party_id" };
   }
   rpc LeaveParty(PartyOp.Request) returns (PartyOp.Reply) {
-    option (ret.rpc) = { id: 11206, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11206, target: ROUTE_PARTY, auth: AUTH_CHARACTER, route_key_field: "party_id" };
   }
   rpc CreateGuild(GuildCreate.Request) returns (GuildCreate.Reply) {
-    option (ret.rpc) = { id: 11207, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11207, target: ROUTE_GUILD, auth: AUTH_CHARACTER, route_key_field: "name" };
   }
   rpc JoinGuild(GuildJoin.Request) returns (GuildJoin.Reply) {
-    option (ret.rpc) = { id: 11208, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11208, target: ROUTE_GUILD, auth: AUTH_CHARACTER, route_key_field: "guild_id" };
   }
   rpc ManageGuild(GuildManage.Request) returns (GuildManage.Reply) {
-    option (ret.rpc) = { id: 11209, target: ROUTE_SOCIAL, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11209, target: ROUTE_GUILD, auth: AUTH_CHARACTER, route_key_field: "guild_id" };
   }
 }

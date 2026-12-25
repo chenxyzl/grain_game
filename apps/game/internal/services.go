@@ -259,19 +259,19 @@ func (s *Services) AttachSystem(sys *grain.System) {
 	}
 	if s.gameplay != nil {
 		s.gameplay.AttachSystem(sys)
-		s.gameplay.SetPlayerDamageNotifier(func(ctx context.Context, charID identity.CharacterID) {
+		s.gameplay.SetPlayerDamageNotifier(func(ctx context.Context, worldID string, charID identity.CharacterID) {
 			pRef, pErr := sys.ClusterRef(common.PlayerKind, FormalActorName(charID))
 			if pErr != nil {
 				return
 			}
 			if snap, sErr := grain.Ask[*pbi.AttrSnapshot](ctx, pRef, &pbi.AttrPullRequest{Uid: uint64(charID)}); sErr == nil && snap != nil {
-				if aRef, aErr := sys.ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
+				if aRef, aErr := sys.ClusterRef(common.WorldScopedKind(worldID, common.AvatarKind), FormalActorName(charID)); aErr == nil {
 					aRef.Tell(snap)
 				}
 			}
 		})
-		s.gameplay.SetPlayerTeleporter(func(ctx context.Context, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error) {
-			ref, err := sys.ClusterRef(common.AvatarKind, FormalActorName(charID))
+		s.gameplay.SetPlayerTeleporter(func(ctx context.Context, worldID string, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error) {
+			ref, err := sys.ClusterRef(common.WorldScopedKind(worldID, common.AvatarKind), FormalActorName(charID))
 			if err != nil {
 				return nil, err
 			}

@@ -17,6 +17,7 @@ import (
 // 实体身份始终由 Actor 名称权威决定（正式角色为 "c:<characterId>"，与历史游客数字 UID 隔离），绝不信任客户端载荷。
 type behavior struct {
 	grain.BaseActor
+	worldID    string
 	npc        bool
 	patrolling bool
 	scheduled  bool
@@ -40,9 +41,13 @@ func parseActorID(name string) (uint64, error) {
 	return strconv.ParseUint(raw, 10, 63)
 }
 
-func NewAvatar() grain.Actor { return &behavior{} }
-func NewNPC() grain.Actor {
-	b := &behavior{npc: true, npcHP: 240, npcMaxHP: 240}
+func NewAvatar() grain.Actor { return NewAvatarForWorld("") }
+func NewAvatarForWorld(worldID string) grain.Actor {
+	return &behavior{worldID: worldID}
+}
+func NewNPC() grain.Actor { return NewNPCForWorld("") }
+func NewNPCForWorld(worldID string) grain.Actor {
+	b := &behavior{worldID: worldID, npc: true, npcHP: 240, npcMaxHP: 240}
 	if os.Getenv("GRAIN_STATIC_COLLISION") == "1" {
 		b.statics = world.DefaultStaticMap()
 	}

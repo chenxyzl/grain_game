@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -18,6 +19,10 @@ import (
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
+		worldID := strings.TrimSpace(config.World().WorldID)
+		if worldID == "" {
+			worldID = config.Get().GetApp()
+		}
 		//system
 		opts := []grain.Option{
 			grain.WithLogger(logger),
@@ -25,9 +30,9 @@ func main() {
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
 
-			grain.WithKind(common.AvatarKind, scene.NewAvatar, grain.WithIdleTimeout(2*time.Minute)),
-			grain.WithKind(common.NPCKind, scene.NewNPC, grain.WithIdleTimeout(2*time.Minute)),
-			grain.WithKind(common.CombatKind, scene.NewCombatActor, grain.WithIdleTimeout(10*time.Minute)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(10*time.Minute)),
 		}
 		var err error
 		cap := 128
@@ -37,7 +42,7 @@ func main() {
 				panic(err)
 			}
 		}
-		opts = append(opts, scene.Options(os.Getenv("GRAIN_REGION_SIDE"), cap)...)
+		opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cap)...)
 		system, err := grain.NewSystem(config.Get().GetApp(), opts...)
 		if err != nil {
 			panic(err)
@@ -70,13 +75,13 @@ func main() {
 					case <-system.Done():
 						return
 					case <-ticker.C:
-						if err := scene.StartPatrols(system, n); err != nil {
+						if err := scene.StartPatrolsForWorld(system, worldID, n); err != nil {
 							logger.Warn("patrol refresh failed", "err", err)
 						}
 					}
 				}
 			}()
-			if e = scene.StartPatrols(system, n); e != nil {
+			if e = scene.StartPatrolsForWorld(system, worldID, n); e != nil {
 				panic(e)
 			}
 		}

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -19,16 +21,9 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-type socialActor struct {
-	grain.BaseActor
-	store social.SocialStore
-	svc   *social.SocialService
-	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
-}
-
-func (a *socialActor) Started() error {
-	svc := social.NewSocialService(func(_ string, recipient identity.CharacterID, msg social.ChatMessage) {
-		sys := a.System()
+func makeDirectPushDeliver(getSys func() *grain.System) social.DeliverFunc {
+	return func(_ string, recipient identity.CharacterID, msg social.ChatMessage) {
+		sys := getSys()
 		if sys == nil {
 			return
 		}
@@ -47,26 +42,101 @@ func (a *socialActor) Started() error {
 				Data:            raw,
 			})
 		}
-	}, nil)
+	}
+}
+
+type friendActor struct {
+	grain.BaseActor
+	store social.SocialStore
+	svc   *social.SocialService
+	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
+}
+
+func (a *friendActor) Started() error {
+	svc := social.NewSocialService(makeDirectPushDeliver(a.System), nil)
+	svc.EnableDirectPushMode()
 	if a.store != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := svc.AttachStore(ctx, a.store); err != nil && a.Logger() != nil {
-			a.Logger().Error("social store load failed", "err", err)
+		rawID := strings.TrimPrefix(a.Self().Name(), "c:")
+		if cid, err := strconv.ParseInt(rawID, 10, 64); err == nil && cid > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := svc.AttachStoreForFriend(ctx, a.store, identity.CharacterID(cid)); err != nil && a.Logger() != nil {
+				a.Logger().Error("friend store load failed", "charId", cid, "err", err)
+			}
 		}
 	}
 	a.svc = svc
 	a.rpc = social.NewRPCDispatcher(svc)
 	return nil
 }
-func (a *socialActor) PreStop() {
+
+func (a *friendActor) PreStop() {
 	if a.svc != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = a.svc.Flush(ctx)
 	}
 }
-func (a *socialActor) Receive(ctx grain.Context) {
+
+func (a *friendActor) Receive(ctx grain.Context) {
+	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
+		ctx.Reply(social.DispatchServiceRPC(a.svc, a.rpc, env))
+	}
+}
+
+type partyActor struct {
+	grain.BaseActor
+	svc *social.SocialService
+	rpc *rpcx.Dispatcher[rpcx.ServiceCall]
+}
+
+func (a *partyActor) Started() error {
+	partyID := common.ParsePartyActorName(a.Self().Name())
+	svc := social.NewSocialService(makeDirectPushDeliver(a.System), nil)
+	svc.EnableDirectPushMode()
+	a.svc = svc
+	a.rpc = social.NewRPCDispatcherForEntity(svc, partyID)
+	return nil
+}
+
+func (a *partyActor) Receive(ctx grain.Context) {
+	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
+		ctx.Reply(social.DispatchServiceRPC(a.svc, a.rpc, env))
+	}
+}
+
+type guildActor struct {
+	grain.BaseActor
+	store social.SocialStore
+	svc   *social.SocialService
+	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
+}
+
+func (a *guildActor) Started() error {
+	guildID := common.ParseGuildActorName(a.Self().Name())
+	svc := social.NewSocialService(makeDirectPushDeliver(a.System), nil)
+	svc.EnableDirectPushMode()
+	if a.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := svc.AttachStoreForGuild(ctx, a.store, guildID); err != nil && a.Logger() != nil {
+			a.Logger().Error("guild store load failed", "guildId", guildID, "err", err)
+		}
+	}
+	a.svc = svc
+	a.rpc = social.NewRPCDispatcherForEntity(svc, guildID)
+	return nil
+}
+
+func (a *guildActor) PreStop() {
+	if a.svc != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = a.svc.Flush(ctx)
+	}
+}
+
+func (a *guildActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
 		ctx.Reply(social.DispatchServiceRPC(a.svc, a.rpc, env))
 	}
@@ -98,7 +168,9 @@ func main() {
 			runner.MemberLease(),
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-			grain.WithKind(common.SocialKind, func() grain.Actor { return &socialActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.FriendKind, func() grain.Actor { return &friendActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.PartyKind, func() grain.Actor { return &partyActor{} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.GuildKind, func() grain.Actor { return &guildActor{store: store} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
 			panic(err)

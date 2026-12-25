@@ -58,24 +58,24 @@ message ApplyBlueprint {
 service HousingService {
   option (ret.service) = { id_min: 11100, id_max: 11199 };
   rpc ClaimPlot(ClaimPlot.Request) returns (ClaimPlot.Reply) {
-    option (ret.rpc) = { id: 11100, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11100, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "plot_id" };
   }
   rpc VisitEstate(VisitEstate.Request) returns (VisitEstate.Reply) {
-    option (ret.rpc) = { id: 11101, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global", retryable: true };
+    option (ret.rpc) = { id: 11101, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id", retryable: true };
   }
   rpc GrantEstateAccess(GrantEstateAccess.Request) returns (GrantEstateAccess.Reply) {
-    option (ret.rpc) = { id: 11102, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11102, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id" };
   }
   rpc PlaceStructure(PlaceStructure.Request) returns (PlaceStructure.Reply) {
-    option (ret.rpc) = { id: 11103, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11103, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id" };
   }
   rpc MoveStructure(MoveStructure.Request) returns (MoveStructure.Reply) {
-    option (ret.rpc) = { id: 11104, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11104, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id" };
   }
   rpc DemolishStructure(DemolishStructure.Request) returns (DemolishStructure.Reply) {
-    option (ret.rpc) = { id: 11105, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11105, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id" };
   }
   rpc ApplyBlueprint(ApplyBlueprint.Request) returns (ApplyBlueprint.Reply) {
-    option (ret.rpc) = { id: 11106, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11106, target: ROUTE_ESTATE, auth: AUTH_CHARACTER, route_key_field: "estate_id" };
   }
 }

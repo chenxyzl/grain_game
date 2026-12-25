@@ -59,4 +59,23 @@ func TestSocialPersistenceRestartAndIncrementalDelta(t *testing.T) {
 	if gid2 == gid {
 		t.Fatalf("guild ID collided after restart: %s", gid2)
 	}
+
+	// Verify sharded FriendActor & GuildActor hydrate ONLY their own entity document.
+	friendOnly := NewSocialService(nil, nil)
+	if err := friendOnly.AttachStoreForFriend(ctx, store, 1001); err != nil {
+		t.Fatal(err)
+	}
+	if !friendOnly.AreFriends(1001, 2002) {
+		t.Fatal("expected sharded FriendActor to hydrate char 1001 friend list")
+	}
+	guildOnly := NewSocialService(nil, nil)
+	if err := guildOnly.AttachStoreForGuild(ctx, store, gid2); err != nil {
+		t.Fatal(err)
+	}
+	if err := guildOnly.JoinGuild(gid, 5005); err != ErrNotFound {
+		t.Fatalf("sharded GuildActor(%s) must not hydrate unrelated guild %s, got %v", gid2, gid, err)
+	}
+	if err := guildOnly.JoinGuild(gid2, 5005); err != nil {
+		t.Fatalf("expected sharded GuildActor(%s) to allow join, got %v", gid2, err)
+	}
 }

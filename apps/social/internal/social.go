@@ -82,8 +82,70 @@ type SocialService struct {
 	charGuild      map[identity.CharacterID]string
 	store          SocialStore
 	deliver        DeliverFunc
+	directPushMode bool
 	seq            uint64
 	now            func() time.Time
+}
+
+// EnableDirectPushMode configures sharded social actors (FriendActor/PartyActor/GuildActor)
+// to deliver chat messages directly via global DirectPush without requiring a shared onlineGate map.
+func (s *SocialService) EnableDirectPushMode() {
+	s.directPushMode = true
+}
+
+// AttachStoreForFriend hydrates only the single character's FriendListDoc for a sharded FriendActor.
+func (s *SocialService) AttachStoreForFriend(ctx context.Context, store SocialStore, charID identity.CharacterID) error {
+	s.store = store
+	if store == nil || charID <= 0 {
+		return nil
+	}
+	doc, err := store.LoadFriendByID(ctx, int64(charID))
+	if err != nil {
+		return err
+	}
+	if doc != nil {
+		s.friendDocs[charID] = doc
+	}
+	return nil
+}
+
+// AttachStoreForGuild hydrates only the single GuildDoc for a sharded GuildActor.
+func (s *SocialService) AttachStoreForGuild(ctx context.Context, store SocialStore, guildID string) error {
+	s.store = store
+	if store == nil || strings.TrimSpace(guildID) == "" {
+		return nil
+	}
+	doc, err := store.LoadGuildByID(ctx, guildID)
+	if err != nil {
+		return err
+	}
+	if doc != nil {
+		s.hydrateGuildDoc(doc)
+	}
+	return nil
+}
+
+func (s *SocialService) hydrateGuildDoc(doc *model.GuildDoc) {
+	id := doc.GetId()
+	s.guildDocs[id] = doc
+	norm := doc.GetNameLower()
+	if norm == "" {
+		norm = wordfilter.NormalizeName(doc.GetName())
+	}
+	if norm != "" {
+		s.guildNameIndex[norm] = id
+	}
+	if dm := doc.GetMembers(); dm != nil {
+		dm.Range(func(cid int64, _ uint8) bool {
+			s.charGuild[identity.CharacterID(cid)] = id
+			return true
+		})
+	}
+	if strings.HasPrefix(id, "guild_") {
+		if n, err := strconv.ParseUint(strings.TrimPrefix(id, "guild_"), 10, 64); err == nil && n > s.seq {
+			s.seq = n
+		}
+	}
 }
 
 func NewSocialService(deliver DeliverFunc, now func() time.Time) *SocialService {
@@ -117,26 +179,7 @@ func (s *SocialService) AttachStore(ctx context.Context, store SocialStore) erro
 		s.friendDocs[identity.CharacterID(doc.GetId())] = doc
 	}
 	for _, doc := range guilds {
-		id := doc.GetId()
-		s.guildDocs[id] = doc
-		norm := doc.GetNameLower()
-		if norm == "" {
-			norm = wordfilter.NormalizeName(doc.GetName())
-		}
-		if norm != "" {
-			s.guildNameIndex[norm] = id
-		}
-		if dm := doc.GetMembers(); dm != nil {
-			dm.Range(func(cid int64, _ uint8) bool {
-				s.charGuild[identity.CharacterID(cid)] = id
-				return true
-			})
-		}
-		if strings.HasPrefix(id, "guild_") {
-			if n, err := strconv.ParseUint(strings.TrimPrefix(id, "guild_"), 10, 64); err == nil && n > s.seq {
-				s.seq = n
-			}
-		}
+		s.hydrateGuildDoc(doc)
 	}
 	return nil
 }
@@ -248,11 +291,22 @@ func (s *SocialService) AreFriends(a, b identity.CharacterID) bool {
 }
 
 func (s *SocialService) CreateParty(leader identity.CharacterID) (string, error) {
+	return s.CreatePartyWithID("", leader)
+}
+
+// CreatePartyWithID creates a party with an explicit sharded partyID (when non-empty) or generates a sequential ID.
+func (s *SocialService) CreatePartyWithID(partyID string, leader identity.CharacterID) (string, error) {
 	if _, exists := s.charParty[leader]; exists {
 		return "", ErrAlreadyInParty
 	}
-	s.seq++
-	id := fmt.Sprintf("party_%d", s.seq)
+	id := strings.TrimSpace(partyID)
+	if id == "" {
+		s.seq++
+		id = fmt.Sprintf("party_%d", s.seq)
+	}
+	if _, dup := s.parties[id]; dup {
+		return "", ErrAlreadyInParty
+	}
 	s.parties[id] = &Party{ID: id, Leader: leader, Members: map[identity.CharacterID]bool{leader: true}}
 	s.charParty[leader] = id
 	return id, nil
@@ -320,6 +374,11 @@ func validateGuildName(raw string) (string, string, error) {
 }
 
 func (s *SocialService) CreateGuild(founder identity.CharacterID, rawName string) (string, error) {
+	return s.CreateGuildWithID("", founder, rawName)
+}
+
+// CreateGuildWithID creates a guild using an explicit sharded guildID (when non-empty) or generates a sequential ID.
+func (s *SocialService) CreateGuildWithID(guildID string, founder identity.CharacterID, rawName string) (string, error) {
 	if _, exists := s.charGuild[founder]; exists {
 		return "", ErrAlreadyInGuild
 	}
@@ -330,8 +389,14 @@ func (s *SocialService) CreateGuild(founder identity.CharacterID, rawName string
 	if _, taken := s.guildNameIndex[normName]; taken {
 		return "", errcode.ErrGuildNameTaken.WithParams(name)
 	}
-	s.seq++
-	id := fmt.Sprintf("guild_%d", s.seq)
+	id := strings.TrimSpace(guildID)
+	if id == "" {
+		s.seq++
+		id = fmt.Sprintf("guild_%d", s.seq)
+	}
+	if _, dup := s.guildDocs[id]; dup {
+		return "", ErrAlreadyInGuild
+	}
 	gDoc := new(model.GuildDoc)
 	gDoc.SetId(id)
 	gDoc.SetName(name)
@@ -415,7 +480,7 @@ func (s *SocialService) KickFromGuild(actor, target identity.CharacterID) error 
 
 func (s *SocialService) SendPrivateChat(from, to identity.CharacterID, text string) error {
 	gateID, online := s.onlineGate[to]
-	if !online {
+	if !online && !s.directPushMode {
 		return ErrRecipientOffline
 	}
 	clean := wordfilter.Default().Mask(text)
@@ -434,7 +499,7 @@ func (s *SocialService) SendPartyChat(from identity.CharacterID, text string) er
 	msg := ChatMessage{Channel: ChannelParty, From: from, GroupID: pid, Text: wordfilter.Default().Mask(text), SentAt: s.now()}
 	if s.deliver != nil {
 		for cid := range p.Members {
-			if g, online := s.onlineGate[cid]; online {
+			if g, online := s.onlineGate[cid]; online || s.directPushMode {
 				s.deliver(g, cid, msg)
 			}
 		}
@@ -451,7 +516,7 @@ func (s *SocialService) SendGuildChat(from identity.CharacterID, text string) er
 	msg := ChatMessage{Channel: ChannelGuild, From: from, GroupID: gid, Text: wordfilter.Default().Mask(text), SentAt: s.now()}
 	if s.deliver != nil && gDoc != nil && gDoc.GetMembers() != nil {
 		gDoc.GetMembers().Range(func(cid int64, _ uint8) bool {
-			if gID, online := s.onlineGate[identity.CharacterID(cid)]; online {
+			if gID, online := s.onlineGate[identity.CharacterID(cid)]; online || s.directPushMode {
 				s.deliver(gID, identity.CharacterID(cid), msg)
 			}
 			return true

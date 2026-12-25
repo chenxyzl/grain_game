@@ -406,6 +406,7 @@ type SendChat_Request struct {
 	Channel       string                 `protobuf:"bytes,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	ToId          int64                  `protobuf:"varint,2,opt,name=to_id,json=toId,proto3" json:"to_id,omitempty"`
 	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	GroupId       string                 `protobuf:"bytes,4,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -457,6 +458,13 @@ func (x *SendChat_Request) GetToId() int64 {
 func (x *SendChat_Request) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+func (x *SendChat_Request) GetGroupId() string {
+	if x != nil {
+		return x.GroupId
 	}
 	return ""
 }
@@ -766,6 +774,7 @@ type GuildManage_Request struct {
 	Action        string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
 	TargetId      int64                  `protobuf:"varint,2,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
 	Role          uint32                 `protobuf:"varint,3,opt,name=role,proto3" json:"role,omitempty"`
+	GuildId       string                 `protobuf:"bytes,4,opt,name=guild_id,json=guildId,proto3" json:"guild_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -821,6 +830,13 @@ func (x *GuildManage_Request) GetRole() uint32 {
 	return 0
 }
 
+func (x *GuildManage_Request) GetGuildId() string {
+	if x != nil {
+		return x.GuildId
+	}
+	return ""
+}
+
 type GuildManage_Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -865,12 +881,13 @@ const file_ret_social_proto_rawDesc = "" +
 	"\bFriendOp\x1a&\n" +
 	"\aRequest\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\x03R\btargetId\x1a\a\n" +
-	"\x05Reply\"a\n" +
-	"\bSendChat\x1aL\n" +
+	"\x05Reply\"|\n" +
+	"\bSendChat\x1ag\n" +
 	"\aRequest\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\tR\achannel\x12\x13\n" +
 	"\x05to_id\x18\x02 \x01(\x03R\x04toId\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\x1a\a\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x19\n" +
+	"\bgroup_id\x18\x04 \x01(\tR\agroupId\x1a\a\n" +
 	"\x05Reply\"\xa3\x01\n" +
 	"\bChatPush\x12\x18\n" +
 	"\achannel\x18\x01 \x01(\tR\achannel\x12\x17\n" +
@@ -894,25 +911,26 @@ const file_ret_social_proto_rawDesc = "" +
 	"\tGuildJoin\x1a$\n" +
 	"\aRequest\x12\x19\n" +
 	"\bguild_id\x18\x01 \x01(\tR\aguildId\x1a\a\n" +
-	"\x05Reply\"j\n" +
-	"\vGuildManage\x1aR\n" +
+	"\x05Reply\"\x85\x01\n" +
+	"\vGuildManage\x1am\n" +
 	"\aRequest\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1b\n" +
 	"\ttarget_id\x18\x02 \x01(\x03R\btargetId\x12\x12\n" +
-	"\x04role\x18\x03 \x01(\rR\x04role\x1a\a\n" +
-	"\x05Reply2\xa1\x06\n" +
-	"\rSocialService\x12L\n" +
-	"\tAddFriend\x12\x15.ret.FriendOp.Request\x1a\x13.ret.FriendOp.Reply\"\x13\x8a\xb5\x18\x0f\b\xc0W\x10\x05\x18\x02:\x06global\x12O\n" +
-	"\fRemoveFriend\x12\x15.ret.FriendOp.Request\x1a\x13.ret.FriendOp.Reply\"\x13\x8a\xb5\x18\x0f\b\xc1W\x10\x05\x18\x02:\x06global\x12K\n" +
-	"\bSendChat\x12\x15.ret.SendChat.Request\x1a\x13.ret.SendChat.Reply\"\x13\x8a\xb5\x18\x0f\b\xc2W\x10\x05\x18\x02:\x06global\x125\n" +
-	"\bChatPush\x12\r.ret.ChatPush\x1a\r.ret.ChatPush\"\v\x8a\xb5\x18\a\b\xc3W\x18\x020\x01\x12L\n" +
-	"\vCreateParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x13\x8a\xb5\x18\x0f\b\xc4W\x10\x05\x18\x02:\x06global\x12J\n" +
-	"\tJoinParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x13\x8a\xb5\x18\x0f\b\xc5W\x10\x05\x18\x02:\x06global\x12K\n" +
+	"\x04role\x18\x03 \x01(\rR\x04role\x12\x19\n" +
+	"\bguild_id\x18\x04 \x01(\tR\aguildId\x1a\a\n" +
+	"\x05Reply2\xb6\x06\n" +
+	"\rSocialService\x12R\n" +
+	"\tAddFriend\x12\x15.ret.FriendOp.Request\x1a\x13.ret.FriendOp.Reply\"\x19\x8a\xb5\x18\x15\b\xc0W\x10\x05\x18\x02B\fcharacter_id\x12U\n" +
+	"\fRemoveFriend\x12\x15.ret.FriendOp.Request\x1a\x13.ret.FriendOp.Reply\"\x19\x8a\xb5\x18\x15\b\xc1W\x10\x05\x18\x02B\fcharacter_id\x12L\n" +
+	"\bSendChat\x12\x15.ret.SendChat.Request\x1a\x13.ret.SendChat.Reply\"\x14\x8a\xb5\x18\x10\b\xc2W\x10\x05\x18\x02B\achannel\x125\n" +
+	"\bChatPush\x12\r.ret.ChatPush\x1a\r.ret.ChatPush\"\v\x8a\xb5\x18\a\b\xc3W\x18\x020\x01\x12N\n" +
+	"\vCreateParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x15\x8a\xb5\x18\x11\b\xc4W\x10\x06\x18\x02B\bparty_id\x12L\n" +
+	"\tJoinParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x15\x8a\xb5\x18\x11\b\xc5W\x10\x06\x18\x02B\bparty_id\x12M\n" +
 	"\n" +
-	"LeaveParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x13\x8a\xb5\x18\x0f\b\xc6W\x10\x05\x18\x02:\x06global\x12T\n" +
-	"\vCreateGuild\x12\x18.ret.GuildCreate.Request\x1a\x16.ret.GuildCreate.Reply\"\x13\x8a\xb5\x18\x0f\b\xc7W\x10\x05\x18\x02:\x06global\x12N\n" +
-	"\tJoinGuild\x12\x16.ret.GuildJoin.Request\x1a\x14.ret.GuildJoin.Reply\"\x13\x8a\xb5\x18\x0f\b\xc8W\x10\x05\x18\x02:\x06global\x12T\n" +
-	"\vManageGuild\x12\x18.ret.GuildManage.Request\x1a\x16.ret.GuildManage.Reply\"\x13\x8a\xb5\x18\x0f\b\xc9W\x10\x05\x18\x02:\x06global\x1a\n" +
+	"LeaveParty\x12\x14.ret.PartyOp.Request\x1a\x12.ret.PartyOp.Reply\"\x15\x8a\xb5\x18\x11\b\xc6W\x10\x06\x18\x02B\bparty_id\x12R\n" +
+	"\vCreateGuild\x12\x18.ret.GuildCreate.Request\x1a\x16.ret.GuildCreate.Reply\"\x11\x8a\xb5\x18\r\b\xc7W\x10\a\x18\x02B\x04name\x12P\n" +
+	"\tJoinGuild\x12\x16.ret.GuildJoin.Request\x1a\x14.ret.GuildJoin.Reply\"\x15\x8a\xb5\x18\x11\b\xc8W\x10\a\x18\x02B\bguild_id\x12V\n" +
+	"\vManageGuild\x12\x18.ret.GuildManage.Request\x1a\x16.ret.GuildManage.Reply\"\x15\x8a\xb5\x18\x11\b\xc9W\x10\a\x18\x02B\bguild_id\x1a\n" +
 	"\x92\xb5\x18\x06\b\xc0W\x10\xa3XB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (

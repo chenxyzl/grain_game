@@ -33,6 +33,19 @@ func (s *MemoryEstateStore) LoadAll(_ context.Context) ([]*model.EstateDoc, erro
 	return out, nil
 }
 
+func (s *MemoryEstateStore) LoadByID(_ context.Context, estateID string) (*model.EstateDoc, error) {
+	b, ok := s.raw[estateID]
+	if !ok {
+		return nil, nil
+	}
+	var doc model.EstateDoc
+	if err := bson.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	doc.CleanDirty()
+	return &doc, nil
+}
+
 func (s *MemoryEstateStore) Insert(_ context.Context, doc *model.EstateDoc) error {
 	if s.FailOnSave != nil {
 		return s.FailOnSave

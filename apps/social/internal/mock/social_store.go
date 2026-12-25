@@ -46,6 +46,32 @@ func (s *MemorySocialStore) LoadAll(_ context.Context) ([]*model.FriendListDoc, 
 	return fls, guilds, nil
 }
 
+func (s *MemorySocialStore) LoadFriendByID(_ context.Context, charID int64) (*model.FriendListDoc, error) {
+	b, ok := s.friends[charID]
+	if !ok {
+		return nil, nil
+	}
+	var doc model.FriendListDoc
+	if err := bson.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	doc.CleanDirty()
+	return &doc, nil
+}
+
+func (s *MemorySocialStore) LoadGuildByID(_ context.Context, guildID string) (*model.GuildDoc, error) {
+	b, ok := s.guilds[guildID]
+	if !ok {
+		return nil, nil
+	}
+	var doc model.GuildDoc
+	if err := bson.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	doc.CleanDirty()
+	return &doc, nil
+}
+
 func (s *MemorySocialStore) InsertFriendList(_ context.Context, doc *model.FriendListDoc) error {
 	b, err := bson.Marshal(doc)
 	if err != nil {

@@ -46,6 +46,13 @@ func (a *regionActor) publish(now time.Time) {
 	}
 	d := a.delta(c)
 	metrics.Batches.Inc()
-	a.System().PublishGlobal(&pbi.RegionBatch{X: f.key.X, Y: f.key.Y, Started: f.started, BaseVersion: c.Version, Delta: d})
+	a.System().PublishGlobal(&pbi.RegionBatch{
+		X:           f.key.X,
+		Y:           f.key.Y,
+		Started:     f.started,
+		BaseVersion: c.Version,
+		Delta:       d,
+		WorldId:     a.worldID,
+	})
 	f.cursor = d.Cursor
 }

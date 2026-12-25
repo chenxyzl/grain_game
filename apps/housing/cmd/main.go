@@ -25,13 +25,16 @@ type estateActor struct {
 
 func (e *estateActor) Started() error {
 	svc := housing.NewHousingService(nil)
-	svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_1", WorldID: "w1", SceneID: "overworld", MinX: -600, MinY: 200, MaxX: 600, MaxY: 1400})
-	svc.RegisterPlot(housing.Plot{PlotID: "plot_frontier_2", WorldID: "w1", SceneID: "overworld", MinX: 800, MinY: 200, MaxX: 2000, MaxY: 1400})
+	estateID := e.Self().Name()
+	worldID, plotID := common.ParseEstateActorName(estateID)
+	if tpl, ok := housing.DefaultPlotTemplate(worldID, plotID); ok {
+		svc.RegisterPlot(tpl)
+	}
 	if e.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := svc.AttachStore(ctx, e.store); err != nil && e.Logger() != nil {
-			e.Logger().Error("housing store load failed", "err", err)
+		if err := svc.AttachStoreForEstate(ctx, e.store, estateID); err != nil && e.Logger() != nil {
+			e.Logger().Error("housing store load failed", "estateId", estateID, "err", err)
 		}
 	}
 	e.svc = svc

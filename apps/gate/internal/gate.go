@@ -178,7 +178,7 @@ func (g *GateServer) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	sys := g.system()
-	if sys == nil || !ready(sys.Members()) {
+	if sys == nil || !ready(sys.Members(), g.serverID) {
 		http.Error(w, "waiting for world", http.StatusServiceUnavailable)
 		return
 	}
@@ -565,6 +565,9 @@ func (g *GateServer) PreStop() {
 func (g *GateServer) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.RegionBatch:
+		if msg != nil && msg.WorldId != "" && g.serverID != "" && msg.WorldId != g.serverID {
+			return
+		}
 		g.cache.accept(msg, time.Now())
 	case *pbi.AreaFlush:
 		now := time.Now()
@@ -625,8 +628,14 @@ func (g *GateServer) IsRPCDisabled(rpcID int32) bool {
 	return blocked
 }
 
-func ready(nodes []grain.NodeInfo) bool {
-	for _, kind := range []string{common.PlayerKind, common.AvatarKind, common.EastKind, common.WestKind} {
+func ready(nodes []grain.NodeInfo, serverID string) bool {
+	required := []string{
+		common.PlayerKind,
+		common.WorldScopedKind(serverID, common.AvatarKind),
+		common.WorldScopedKind(serverID, common.EastKind),
+		common.WorldScopedKind(serverID, common.WestKind),
+	}
+	for _, kind := range required {
 		if !slices.ContainsFunc(nodes, func(n grain.NodeInfo) bool { return slices.Contains(n.Kinds, kind) }) {
 			return false
 		}

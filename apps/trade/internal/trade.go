@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chenxyzl/gsgen/gsmodel"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	model "grain_game/apps/trade/internal/trade_model"
 )
@@ -54,6 +55,8 @@ type TradeService struct {
 	accountDocs map[identity.CharacterID]*model.AccountLedgerDoc
 	listingDocs map[string]*model.ListingDoc
 	store       TradeStore
+	scopeID     string
+	shard       int
 	seq         uint64
 	now         func() time.Time
 }
@@ -67,6 +70,81 @@ func NewTradeService(now func() time.Time) *TradeService {
 		listingDocs: make(map[string]*model.ListingDoc),
 		now:         now,
 	}
+}
+
+// SetShardScope binds this TradeService instance to a dedicated (scopeID, shard) auction partition
+// so newly created listing IDs encode their shard route ("<scope>|s<N>|auc_<seq>").
+func (t *TradeService) SetShardScope(scopeID string, shard int) {
+	t.scopeID = strings.TrimSpace(scopeID)
+	t.shard = shard
+}
+
+func (t *TradeService) trackListingSeq(id string) {
+	seqPart := id
+	if idx := strings.LastIndex(id, "auc_"); idx >= 0 {
+		seqPart = id[idx+len("auc_"):]
+		if n, err := strconv.ParseUint(seqPart, 10, 64); err == nil && n > t.seq {
+			t.seq = n
+		}
+	}
+}
+
+// AttachStoreForAuctionShard hydrates only the listings owned by this (scopeID, shard) auction partition.
+func (t *TradeService) AttachStoreForAuctionShard(ctx context.Context, store TradeStore, scopeID string, shard int) error {
+	t.store = store
+	t.SetShardScope(scopeID, shard)
+	if store == nil {
+		return nil
+	}
+	prefix := common.FormatAuctionListingID(scopeID, shard, 0)
+	prefix = strings.TrimSuffix(prefix, "0")
+	listings, err := store.LoadListingsByPrefix(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, doc := range listings {
+		t.listingDocs[doc.GetId()] = doc
+		t.trackListingSeq(doc.GetId())
+	}
+	return nil
+}
+
+// AttachStoreForTradeSession binds store and lazily hydrates only the two participating trade accounts.
+func (t *TradeService) AttachStoreForTradeSession(ctx context.Context, store TradeStore, charA, charB identity.CharacterID) error {
+	t.store = store
+	if store == nil {
+		return nil
+	}
+	for _, cid := range []identity.CharacterID{charA, charB} {
+		if cid <= 0 {
+			continue
+		}
+		doc, err := store.LoadAccountByID(ctx, int64(cid))
+		if err != nil {
+			return err
+		}
+		if doc != nil {
+			t.accountDocs[cid] = doc
+		}
+	}
+	return nil
+}
+
+func (t *TradeService) getOrLoadAccount(id identity.CharacterID) (*model.AccountLedgerDoc, bool) {
+	if doc, ok := t.accountDocs[id]; ok {
+		return doc, true
+	}
+	if t.store == nil || id <= 0 {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	doc, err := t.store.LoadAccountByID(ctx, int64(id))
+	if err != nil || doc == nil {
+		return nil, false
+	}
+	t.accountDocs[id] = doc
+	return doc, true
 }
 
 // AttachStore binds a TradeStore and hydrates all persisted account ledgers and auction listings.
@@ -85,11 +163,7 @@ func (t *TradeService) AttachStore(ctx context.Context, store TradeStore) error 
 	for _, doc := range listings {
 		id := doc.GetId()
 		t.listingDocs[id] = doc
-		if strings.HasPrefix(id, "auc_") {
-			if n, err := strconv.ParseUint(strings.TrimPrefix(id, "auc_"), 10, 64); err == nil && n > t.seq {
-				t.seq = n
-			}
-		}
+		t.trackListingSeq(id)
 	}
 	return nil
 }
@@ -193,8 +267,8 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []identity.
 	if a == b || aGold < 0 || bGold < 0 {
 		return ErrForbidden
 	}
-	docA, okA := t.accountDocs[a]
-	docB, okB := t.accountDocs[b]
+	docA, okA := t.getOrLoadAccount(a)
+	docB, okB := t.getOrLoadAccount(b)
 	if !okA || !okB {
 		return ErrAccountNotFound
 	}
@@ -251,7 +325,7 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID identity
 	if itemUID <= 0 || priceGold <= 0 {
 		return nil, ErrForbidden
 	}
-	docAcc, ok := t.accountDocs[seller]
+	docAcc, ok := t.getOrLoadAccount(seller)
 	if !ok {
 		return nil, ErrAccountNotFound
 	}
@@ -269,6 +343,9 @@ func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID identity
 
 	t.seq++
 	id := fmt.Sprintf("auc_%d", t.seq)
+	if t.scopeID != "" {
+		id = common.FormatAuctionListingID(t.scopeID, t.shard, t.seq)
+	}
 	lDoc := new(model.ListingDoc)
 	lDoc.SetId(id)
 	lDoc.SetSeller(int64(seller))
@@ -294,7 +371,7 @@ func (t *TradeService) CancelListing(seller identity.CharacterID, listingID stri
 	if ListingStatus(lDoc.GetStatus()) != ListingOpen {
 		return ErrListingNotOpen
 	}
-	docAcc, ok := t.accountDocs[seller]
+	docAcc, ok := t.getOrLoadAccount(seller)
 	if !ok {
 		return ErrAccountNotFound
 	}
@@ -321,8 +398,8 @@ func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) erro
 	if seller == buyer {
 		return ErrForbidden
 	}
-	docBuyer, okB := t.accountDocs[buyer]
-	docSeller, okS := t.accountDocs[seller]
+	docBuyer, okB := t.getOrLoadAccount(buyer)
+	docSeller, okS := t.getOrLoadAccount(seller)
 	if !okB || !okS {
 		return ErrAccountNotFound
 	}

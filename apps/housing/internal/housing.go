@@ -11,6 +11,7 @@ import (
 
 	"github.com/chenxyzl/gsgen/gsmodel"
 	model "grain_game/apps/housing/internal/housing_model"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 )
 
@@ -117,6 +118,65 @@ func parseSeqSuffix(id, prefix string) uint64 {
 	return n
 }
 
+// DefaultPlotTemplate returns a standard open-world plot template scoped to worldID.
+func DefaultPlotTemplate(worldID, plotID string) (Plot, bool) {
+	w := strings.TrimSpace(worldID)
+	if w == "" {
+		w = common.DefaultWorldID
+	}
+	switch strings.TrimSpace(plotID) {
+	case "plot_frontier_1":
+		return Plot{PlotID: "plot_frontier_1", WorldID: w, SceneID: "overworld", MinX: -600, MinY: 200, MaxX: 600, MaxY: 1400}, true
+	case "plot_frontier_2":
+		return Plot{PlotID: "plot_frontier_2", WorldID: w, SceneID: "overworld", MinX: 800, MinY: 200, MaxX: 2000, MaxY: 1400}, true
+	default:
+		return Plot{}, false
+	}
+}
+
+func (h *HousingService) hydrateDoc(doc *model.EstateDoc) {
+	if doc == nil {
+		return
+	}
+	id := doc.GetId()
+	h.docs[id] = doc
+	h.plots[doc.GetPlotId()] = Plot{
+		PlotID:  doc.GetPlotId(),
+		WorldID: doc.GetWorldId(),
+		SceneID: doc.GetSceneId(),
+		MinX:    doc.GetPlotMinX(),
+		MinY:    doc.GetPlotMinY(),
+		MaxX:    doc.GetPlotMaxX(),
+		MaxY:    doc.GetPlotMaxY(),
+	}
+	h.plotToEstate[doc.GetPlotId()] = id
+	if pls := doc.GetPlacements(); pls != nil {
+		pls.Range(func(pid string, _ *model.PlacementDoc) bool {
+			if n := parseSeqSuffix(pid, "st_"); n > h.seq {
+				h.seq = n
+			}
+			if n := parseSeqSuffix(pid, "bp_"); n > h.seq {
+				h.seq = n
+			}
+			return true
+		})
+	}
+}
+
+// AttachStoreForEstate binds an EstateStore and hydrates only the single EstateDoc owned by this sharded EstateActor.
+func (h *HousingService) AttachStoreForEstate(ctx context.Context, store EstateStore, estateID string) error {
+	h.store = store
+	if store == nil || strings.TrimSpace(estateID) == "" {
+		return nil
+	}
+	doc, err := store.LoadByID(ctx, estateID)
+	if err != nil {
+		return err
+	}
+	h.hydrateDoc(doc)
+	return nil
+}
+
 // AttachStore binds an EstateStore and hydrates all persisted *model.EstateDoc into memory.
 func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) error {
 	h.store = store
@@ -128,32 +188,7 @@ func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) err
 		return err
 	}
 	for _, doc := range loaded {
-		id := doc.GetId()
-		h.docs[id] = doc
-		h.plots[doc.GetPlotId()] = Plot{
-			PlotID:  doc.GetPlotId(),
-			WorldID: doc.GetWorldId(),
-			SceneID: doc.GetSceneId(),
-			MinX:    doc.GetPlotMinX(),
-			MinY:    doc.GetPlotMinY(),
-			MaxX:    doc.GetPlotMaxX(),
-			MaxY:    doc.GetPlotMaxY(),
-		}
-		h.plotToEstate[doc.GetPlotId()] = id
-		if n := parseSeqSuffix(id, "estate_"); n > h.seq {
-			h.seq = n
-		}
-		if pls := doc.GetPlacements(); pls != nil {
-			pls.Range(func(pid string, _ *model.PlacementDoc) bool {
-				if n := parseSeqSuffix(pid, "st_"); n > h.seq {
-					h.seq = n
-				}
-				if n := parseSeqSuffix(pid, "bp_"); n > h.seq {
-					h.seq = n
-				}
-				return true
-			})
-		}
+		h.hydrateDoc(doc)
 	}
 	return nil
 }
@@ -265,8 +300,7 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 	if _, taken := h.plotToEstate[plotID]; taken {
 		return nil, ErrPlotAlreadyClaimed
 	}
-	h.seq++
-	estateID := fmt.Sprintf("estate_%d", h.seq)
+	estateID := common.EstateActorName(plot.WorldID, plot.PlotID)
 	doc := new(model.EstateDoc)
 	doc.SetId(estateID)
 	doc.SetPlotId(plot.PlotID)

@@ -70,4 +70,30 @@ func TestTradePersistenceRestartAndIncrementalDelta(t *testing.T) {
 	if nextListing.ListingID == listing.ListingID || nextListing.ListingID == openListing.ListingID {
 		t.Fatalf("listing ID collided after restart: %s", nextListing.ListingID)
 	}
+
+	// Verify sharded AuctionShardActor encodes scope+shard into listing ID and hydrates ONLY its shard.
+	shardStore := mock.NewMemoryTradeStore()
+	shardA := NewTradeService(func() time.Time { return now })
+	if err := shardA.AttachStoreForAuctionShard(ctx, shardStore, "s1", 2); err != nil {
+		t.Fatal(err)
+	}
+	shardA.InitAccount(1001, 500, Item{UID: 90001, TemplateID: 1010001})
+	lA, err := shardA.ListAuction(1001, 90001, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shardB := NewTradeService(func() time.Time { return now })
+	if err := shardB.AttachStoreForAuctionShard(ctx, shardStore, "s1", 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := shardB.CancelListing(1001, lA.ListingID); err != ErrListingNotFound {
+		t.Fatalf("shard 5 must not hydrate shard 2 listing %s, got %v", lA.ListingID, err)
+	}
+	shardAReloaded := NewTradeService(func() time.Time { return now })
+	if err := shardAReloaded.AttachStoreForAuctionShard(ctx, shardStore, "s1", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := shardAReloaded.CancelListing(1001, lA.ListingID); err != nil {
+		t.Fatalf("reloaded shard 2 should cancel its own listing %s, got %v", lA.ListingID, err)
+	}
 }

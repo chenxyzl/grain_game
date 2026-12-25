@@ -1151,6 +1151,7 @@ type RegionBatch struct {
 	Started       int64                  `protobuf:"varint,3,opt,name=started,proto3" json:"started,omitempty"`
 	BaseVersion   uint64                 `protobuf:"varint,4,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
 	Delta         *RegionDelta           `protobuf:"bytes,5,opt,name=delta,proto3" json:"delta,omitempty"`
+	WorldId       string                 `protobuf:"bytes,6,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1218,6 +1219,13 @@ func (x *RegionBatch) GetDelta() *RegionDelta {
 		return x.Delta
 	}
 	return nil
+}
+
+func (x *RegionBatch) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
 }
 
 type LeaseWake struct {
@@ -2375,13 +2383,14 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
 	"\x04dead\x18\x04 \x01(\bR\x04dead\"\v\n" +
-	"\tAreaFlush\"\x90\x01\n" +
+	"\tAreaFlush\"\xab\x01\n" +
 	"\vRegionBatch\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x18\n" +
 	"\astarted\x18\x03 \x01(\x03R\astarted\x12!\n" +
 	"\fbase_version\x18\x04 \x01(\x04R\vbaseVersion\x12(\n" +
-	"\x05delta\x18\x05 \x01(\v2\x12.inner.RegionDeltaR\x05delta\"\v\n" +
+	"\x05delta\x18\x05 \x01(\v2\x12.inner.RegionDeltaR\x05delta\x12\x19\n" +
+	"\bworld_id\x18\x06 \x01(\tR\aworldId\"\v\n" +
 	"\tLeaseWake\"\xa8\x02\n" +
 	"\x10CombatUpsertUnit\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +

@@ -243,6 +243,7 @@ func (x *EnqueueMatch_Reply) GetMatched() bool {
 
 type CancelMatch_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Mode          string                 `protobuf:"bytes,1,opt,name=mode,proto3" json:"mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +276,13 @@ func (x *CancelMatch_Request) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CancelMatch_Request.ProtoReflect.Descriptor instead.
 func (*CancelMatch_Request) Descriptor() ([]byte, []int) {
 	return file_ret_match_proto_rawDescGZIP(), []int{1, 0}
+}
+
+func (x *CancelMatch_Request) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
 }
 
 type CancelMatch_Reply struct {
@@ -421,20 +429,21 @@ const file_ret_match_proto_rawDesc = "" +
 	"\x05Reply\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x19\n" +
 	"\bscene_id\x18\x02 \x01(\tR\asceneId\x12\x18\n" +
-	"\amatched\x18\x03 \x01(\bR\amatched\"!\n" +
-	"\vCancelMatch\x1a\t\n" +
-	"\aRequest\x1a\a\n" +
+	"\amatched\x18\x03 \x01(\bR\amatched\"5\n" +
+	"\vCancelMatch\x1a\x1d\n" +
+	"\aRequest\x12\x12\n" +
+	"\x04mode\x18\x01 \x01(\tR\x04mode\x1a\a\n" +
 	"\x05Reply\"q\n" +
 	"\vSettleMatch\x1aA\n" +
 	"\aRequest\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x1b\n" +
 	"\twinner_id\x18\x02 \x01(\x03R\bwinnerId\x1a\x1f\n" +
 	"\x05Reply\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status2\x9f\x02\n" +
-	"\fMatchService\x12W\n" +
-	"\fEnqueueMatch\x12\x19.ret.EnqueueMatch.Request\x1a\x17.ret.EnqueueMatch.Reply\"\x13\x8a\xb5\x18\x0f\b\xa4X\x10\a\x18\x02:\x06global\x12T\n" +
-	"\vCancelMatch\x12\x18.ret.CancelMatch.Request\x1a\x16.ret.CancelMatch.Reply\"\x13\x8a\xb5\x18\x0f\b\xa5X\x10\a\x18\x02:\x06global\x12T\n" +
-	"\vSettleMatch\x12\x18.ret.SettleMatch.Request\x1a\x16.ret.SettleMatch.Reply\"\x13\x8a\xb5\x18\x0f\b\xa6X\x10\a\x18\x02:\x06global\x1a\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status2\x9d\x02\n" +
+	"\fMatchService\x12U\n" +
+	"\fEnqueueMatch\x12\x19.ret.EnqueueMatch.Request\x1a\x17.ret.EnqueueMatch.Reply\"\x11\x8a\xb5\x18\r\b\xa4X\x10\b\x18\x02B\x04mode\x12R\n" +
+	"\vCancelMatch\x12\x18.ret.CancelMatch.Request\x1a\x16.ret.CancelMatch.Reply\"\x11\x8a\xb5\x18\r\b\xa5X\x10\b\x18\x02B\x04mode\x12V\n" +
+	"\vSettleMatch\x12\x18.ret.SettleMatch.Request\x1a\x16.ret.SettleMatch.Reply\"\x15\x8a\xb5\x18\x11\b\xa6X\x10\b\x18\x02B\bmatch_id\x1a\n" +
 	"\x92\xb5\x18\x06\b\xa4X\x10\x87YB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (

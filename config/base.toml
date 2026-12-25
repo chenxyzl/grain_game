@@ -99,3 +99,7 @@ level = "info"
 format = "text"
 output = "file"
 dir = "./logs"
+
+# World 空间模拟节点配置（支持 GRAIN_WORLD_ID 覆盖；留空时默认取 app 名，同大区共享集群可挂载多个独立 worldId）
+[world]
+worldId = ""

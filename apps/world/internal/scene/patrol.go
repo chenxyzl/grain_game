@@ -13,8 +13,14 @@ import (
 
 // A repeated bootstrap is harmless: each NPC maintains a single timer chain.
 func StartPatrols(sys *grain.System, count int) error {
+	return StartPatrolsForWorld(sys, "", count)
+}
+
+// StartPatrolsForWorld starts patrol timers on NPC Actors scoped to worldID.
+func StartPatrolsForWorld(sys *grain.System, worldID string, count int) error {
+	npcKind := common.WorldScopedKind(worldID, common.NPCKind)
 	for i := 1; i <= count; i++ {
-		ref, err := sys.ClusterRef(common.NPCKind, strconv.Itoa(i))
+		ref, err := sys.ClusterRef(npcKind, strconv.Itoa(i))
 		if err != nil {
 			return err
 		}

@@ -75,4 +75,16 @@ func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 	if est2.EstateID == est.EstateID {
 		t.Fatalf("estate ID collided after restart: %s", est2.EstateID)
 	}
+
+	// Verify sharded single-estate hydration loads ONLY its own EstateDoc (O(1) per EstateActor).
+	sharded := NewHousingService(func() time.Time { return now.Add(2 * time.Minute) })
+	if err := sharded.AttachStoreForEstate(ctx, store, est.EstateID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sharded.VisitEstate(est.EstateID, 2002); err != nil {
+		t.Fatalf("expected sharded estate %s loaded, got %v", est.EstateID, err)
+	}
+	if _, err := sharded.VisitEstate(est2.EstateID, 3003); !errors.Is(err, ErrEstateNotFound) {
+		t.Fatalf("sharded EstateActor must not hydrate unrelated estate %s, got %v", est2.EstateID, err)
+	}
 }

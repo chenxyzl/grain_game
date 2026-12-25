@@ -84,7 +84,13 @@ func (p *session) handleFormal(req *ret.ReqPack, tid string) *ret.ReplyPack {
 	}
 
 	switch spec.Target {
-	case ret.RouteTarget_ROUTE_ESTATE, ret.RouteTarget_ROUTE_SOCIAL, ret.RouteTarget_ROUTE_TRADE, ret.RouteTarget_ROUTE_MATCH:
+	case ret.RouteTarget_ROUTE_ESTATE,
+		ret.RouteTarget_ROUTE_FRIEND,
+		ret.RouteTarget_ROUTE_PARTY,
+		ret.RouteTarget_ROUTE_GUILD,
+		ret.RouteTarget_ROUTE_MATCH_POOL,
+		ret.RouteTarget_ROUTE_AUCTION_SHARD,
+		ret.RouteTarget_ROUTE_TRADE_SESSION:
 		return p.forwardService(spec, charID, req, tid)
 	case ret.RouteTarget_ROUTE_AVATAR:
 		charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
@@ -130,7 +136,7 @@ func (p *session) forwardAccount(req *ret.ReqPack, tid string) *ret.ReplyPack {
 		if ref, err := p.System().ClusterRef(common.PlayerKind, charName); err == nil {
 			p.player = ref
 		}
-		if ref, err := p.System().ClusterRef(common.AvatarKind, charName); err == nil {
+		if ref, err := p.System().ClusterRef(common.WorldScopedKind(p.auth.ServerID, common.AvatarKind), charName); err == nil {
 			p.avatar = ref
 		}
 	} else if out.LeftWorld {
@@ -143,11 +149,13 @@ func (p *session) forwardAccount(req *ret.ReqPack, tid string) *ret.ReplyPack {
 
 func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack, tid string) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
-	actorName := spec.ActorName
-	if actorName == "" {
-		actorName = "global"
+	targetKind, actorName, errCode, errMsg := resolveServiceRoute(spec, charID, p.auth.ServerID, req)
+	if errCode != 0 {
+		reply.Code = errCode
+		reply.Msg = errMsg
+		return reply
 	}
-	ref, err := p.System().ClusterRef(spec.TargetKind, actorName)
+	ref, err := p.System().ClusterRef(targetKind, actorName)
 	if err != nil {
 		metrics.Failures.Inc()
 		reply.Code = 503
@@ -266,7 +274,7 @@ func (p *session) forwardDirectMove(charActorName string, req *ret.ReqPack) *ret
 			p.avatar = nil
 		}
 		if p.avatar == nil {
-			ref, err := p.System().ClusterRef(common.AvatarKind, charActorName)
+			ref, err := p.System().ClusterRef(common.WorldScopedKind(p.auth.ServerID, common.AvatarKind), charActorName)
 			if err != nil {
 				reply.Code = 503
 				continue

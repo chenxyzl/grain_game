@@ -26,37 +26,46 @@ const (
 type RouteTarget int32
 
 const (
-	RouteTarget_ROUTE_GATE    RouteTarget = 0
-	RouteTarget_ROUTE_ACCOUNT RouteTarget = 1
-	RouteTarget_ROUTE_PLAYER  RouteTarget = 2
-	RouteTarget_ROUTE_AVATAR  RouteTarget = 3
-	RouteTarget_ROUTE_ESTATE  RouteTarget = 4
-	RouteTarget_ROUTE_SOCIAL  RouteTarget = 5
-	RouteTarget_ROUTE_TRADE   RouteTarget = 6
-	RouteTarget_ROUTE_MATCH   RouteTarget = 7
+	RouteTarget_ROUTE_GATE          RouteTarget = 0
+	RouteTarget_ROUTE_ACCOUNT       RouteTarget = 1
+	RouteTarget_ROUTE_PLAYER        RouteTarget = 2
+	RouteTarget_ROUTE_AVATAR        RouteTarget = 3
+	RouteTarget_ROUTE_ESTATE        RouteTarget = 4
+	RouteTarget_ROUTE_FRIEND        RouteTarget = 5
+	RouteTarget_ROUTE_PARTY         RouteTarget = 6
+	RouteTarget_ROUTE_GUILD         RouteTarget = 7
+	RouteTarget_ROUTE_MATCH_POOL    RouteTarget = 8
+	RouteTarget_ROUTE_AUCTION_SHARD RouteTarget = 9
+	RouteTarget_ROUTE_TRADE_SESSION RouteTarget = 10
 )
 
 // Enum value maps for RouteTarget.
 var (
 	RouteTarget_name = map[int32]string{
-		0: "ROUTE_GATE",
-		1: "ROUTE_ACCOUNT",
-		2: "ROUTE_PLAYER",
-		3: "ROUTE_AVATAR",
-		4: "ROUTE_ESTATE",
-		5: "ROUTE_SOCIAL",
-		6: "ROUTE_TRADE",
-		7: "ROUTE_MATCH",
+		0:  "ROUTE_GATE",
+		1:  "ROUTE_ACCOUNT",
+		2:  "ROUTE_PLAYER",
+		3:  "ROUTE_AVATAR",
+		4:  "ROUTE_ESTATE",
+		5:  "ROUTE_FRIEND",
+		6:  "ROUTE_PARTY",
+		7:  "ROUTE_GUILD",
+		8:  "ROUTE_MATCH_POOL",
+		9:  "ROUTE_AUCTION_SHARD",
+		10: "ROUTE_TRADE_SESSION",
 	}
 	RouteTarget_value = map[string]int32{
-		"ROUTE_GATE":    0,
-		"ROUTE_ACCOUNT": 1,
-		"ROUTE_PLAYER":  2,
-		"ROUTE_AVATAR":  3,
-		"ROUTE_ESTATE":  4,
-		"ROUTE_SOCIAL":  5,
-		"ROUTE_TRADE":   6,
-		"ROUTE_MATCH":   7,
+		"ROUTE_GATE":          0,
+		"ROUTE_ACCOUNT":       1,
+		"ROUTE_PLAYER":        2,
+		"ROUTE_AVATAR":        3,
+		"ROUTE_ESTATE":        4,
+		"ROUTE_FRIEND":        5,
+		"ROUTE_PARTY":         6,
+		"ROUTE_GUILD":         7,
+		"ROUTE_MATCH_POOL":    8,
+		"ROUTE_AUCTION_SHARD": 9,
+		"ROUTE_TRADE_SESSION": 10,
 	}
 )
 
@@ -364,7 +373,7 @@ const file_ret_options_proto_rawDesc = "" +
 	"\x0froute_key_field\x18\b \x01(\tR\rrouteKeyField\"=\n" +
 	"\rServiceOption\x12\x15\n" +
 	"\x06id_min\x18\x01 \x01(\x05R\x05idMin\x12\x15\n" +
-	"\x06id_max\x18\x02 \x01(\x05R\x05idMax*\x9a\x01\n" +
+	"\x06id_max\x18\x02 \x01(\x05R\x05idMax*\xe2\x01\n" +
 	"\vRouteTarget\x12\x0e\n" +
 	"\n" +
 	"ROUTE_GATE\x10\x00\x12\x11\n" +
@@ -372,9 +381,13 @@ const file_ret_options_proto_rawDesc = "" +
 	"\fROUTE_PLAYER\x10\x02\x12\x10\n" +
 	"\fROUTE_AVATAR\x10\x03\x12\x10\n" +
 	"\fROUTE_ESTATE\x10\x04\x12\x10\n" +
-	"\fROUTE_SOCIAL\x10\x05\x12\x0f\n" +
-	"\vROUTE_TRADE\x10\x06\x12\x0f\n" +
-	"\vROUTE_MATCH\x10\a*B\n" +
+	"\fROUTE_FRIEND\x10\x05\x12\x0f\n" +
+	"\vROUTE_PARTY\x10\x06\x12\x0f\n" +
+	"\vROUTE_GUILD\x10\a\x12\x14\n" +
+	"\x10ROUTE_MATCH_POOL\x10\b\x12\x17\n" +
+	"\x13ROUTE_AUCTION_SHARD\x10\t\x12\x17\n" +
+	"\x13ROUTE_TRADE_SESSION\x10\n" +
+	"*B\n" +
 	"\tAuthScope\x12\x0f\n" +
 	"\vAUTH_PUBLIC\x10\x00\x12\x10\n" +
 	"\fAUTH_ACCOUNT\x10\x01\x12\x12\n" +

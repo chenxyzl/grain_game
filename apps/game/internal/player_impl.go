@@ -185,7 +185,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		p.TouchActive()
 		if s.gameplay != nil {
-			s.gameplay.SyncMovement(charID, sync.Move)
+			s.gameplay.SyncMovement(p.ServerID(), charID, sync.Move)
 		}
 		if !sync.Move.Blocked && !sync.Move.EntryDenied {
 			reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -240,7 +240,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		})
 		if s.gameplay != nil {
 			if prep.HasSpawn {
-				s.gameplay.SyncMovement(charID, &ret.Move_Reply{
+				s.gameplay.SyncMovement(p.ServerID(), charID, &ret.Move_Reply{
 					X:         prep.SpawnX,
 					Y:         prep.SpawnY,
 					NonCombat: prep.NonCombat,
@@ -404,7 +404,7 @@ func (s *Services) NewPlayer() grain.Actor {
 				var mv ret.Move_Reply
 				if proto.Unmarshal(rep.Data, &mv) == nil {
 					if s.gameplay != nil {
-						s.gameplay.SyncMovement(charID, &mv)
+						s.gameplay.SyncMovement(p.ServerID(), charID, &mv)
 					}
 					if !mv.Blocked && !mv.EntryDenied {
 						baseMod := giface.GetMust[iface.IBase](p)
@@ -415,7 +415,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			return rep, nil
 		}
 		pushAttr := func(pushCtx context.Context, snap *pbi.AttrSnapshot) (*pbi.AttrSyncReply, error) {
-			ref, refErr := p.System().ClusterRef(common.AvatarKind, p.Self().Name())
+			ref, refErr := p.System().ClusterRef(common.WorldScopedKind(p.ServerID(), common.AvatarKind), p.Self().Name())
 			if refErr != nil {
 				return nil, refErr
 			}
@@ -743,7 +743,7 @@ func (p *Player) moveWithSnapshot(uid uint64, connGen int64, snap *pbi.AttrSnaps
 		result.Code = 400
 		return result
 	}
-	ref, err := p.System().ClusterRef(common.AvatarKind, p.Self().Name())
+	ref, err := p.System().ClusterRef(common.WorldScopedKind(p.ServerID(), common.AvatarKind), p.Self().Name())
 	if err != nil {
 		result.Code = 503
 		return result

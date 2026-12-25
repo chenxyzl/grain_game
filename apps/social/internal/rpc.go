@@ -9,14 +9,23 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-type socialRPC struct{ svc *SocialService }
+type socialRPC struct {
+	svc      *SocialService
+	entityID string
+}
 
 var _ rpcx.SocialServiceServer[rpcx.ServiceCall] = socialRPC{}
 
-// NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the SocialActor.
+// NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by a social actor.
 func NewRPCDispatcher(svc *SocialService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+	return NewRPCDispatcherForEntity(svc, "")
+}
+
+// NewRPCDispatcherForEntity binds a sharded social actor's canonical entityID (partyID / guildID)
+// so CreateParty and CreateGuild deterministically match their routed Actor name.
+func NewRPCDispatcherForEntity(svc *SocialService, entityID string) *rpcx.Dispatcher[rpcx.ServiceCall] {
 	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
-	rpcx.BindSocialService(d, socialRPC{svc: svc})
+	rpcx.BindSocialService(d, socialRPC{svc: svc, entityID: entityID})
 	return d
 }
 
@@ -68,8 +77,12 @@ func (s socialRPC) SendChat(_ context.Context, call rpcx.ServiceCall, req *ret.S
 	return &ret.SendChat_Reply{}, nil
 }
 
-func (s socialRPC) CreateParty(_ context.Context, call rpcx.ServiceCall, _ *ret.PartyOp_Request) (*ret.PartyOp_Reply, error) {
-	pid, err := s.svc.CreateParty(call.CharacterID)
+func (s socialRPC) CreateParty(_ context.Context, call rpcx.ServiceCall, req *ret.PartyOp_Request) (*ret.PartyOp_Reply, error) {
+	targetID := s.entityID
+	if targetID == "" && req != nil {
+		targetID = req.PartyId
+	}
+	pid, err := s.svc.CreatePartyWithID(targetID, call.CharacterID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +111,7 @@ func (s socialRPC) CreateGuild(_ context.Context, call rpcx.ServiceCall, req *re
 	if req.Name == "" {
 		return nil, rpcx.BadRequest("guild name required")
 	}
-	gid, err := s.svc.CreateGuild(call.CharacterID, req.Name)
+	gid, err := s.svc.CreateGuildWithID(s.entityID, call.CharacterID, req.Name)
 	if err != nil {
 		return nil, err
 	}

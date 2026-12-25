@@ -118,6 +118,11 @@ type LogSettings struct {
 	Dir    string `json:"dir"`
 }
 
+// WorldSettings configures a World spatial simulation node's realm/world scope.
+type WorldSettings struct {
+	WorldID string `json:"worldId"`
+}
+
 type databases struct {
 	Mongo    struct{ URI, Username, Password string }
 	Redis    struct{ Addr, Username, Password string }
@@ -127,6 +132,7 @@ type databases struct {
 	EventLog EventLogSettings
 	Clock    ClockSettings
 	Log      LogSettings
+	World    WorldSettings
 }
 
 func (d *databases) applyEnv() {
@@ -180,6 +186,7 @@ func (d *databases) applyEnv() {
 		"GRAIN_LOG_FORMAT":             &d.Log.Format,
 		"GRAIN_LOG_OUTPUT":             &d.Log.Output,
 		"GRAIN_LOG_DIR":                &d.Log.Dir,
+		"GRAIN_WORLD_ID":               &d.World.WorldID,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
@@ -301,6 +308,15 @@ func Log() LogSettings {
 		return LogSettings{}
 	}
 	return s.private.Log
+}
+
+// World returns World spatial simulation settings after a successful Reload.
+func World() WorldSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return WorldSettings{}
+	}
+	return s.private.World
 }
 
 // ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.

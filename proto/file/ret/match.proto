@@ -10,7 +10,7 @@ message EnqueueMatch {
 }
 
 message CancelMatch {
-  message Request {}
+  message Request { string mode = 1; }
   message Reply {}
 }
 
@@ -22,12 +22,12 @@ message SettleMatch {
 service MatchService {
   option (ret.service) = { id_min: 11300, id_max: 11399 };
   rpc EnqueueMatch(EnqueueMatch.Request) returns (EnqueueMatch.Reply) {
-    option (ret.rpc) = { id: 11300, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11300, target: ROUTE_MATCH_POOL, auth: AUTH_CHARACTER, route_key_field: "mode" };
   }
   rpc CancelMatch(CancelMatch.Request) returns (CancelMatch.Reply) {
-    option (ret.rpc) = { id: 11301, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11301, target: ROUTE_MATCH_POOL, auth: AUTH_CHARACTER, route_key_field: "mode" };
   }
   rpc SettleMatch(SettleMatch.Request) returns (SettleMatch.Reply) {
-    option (ret.rpc) = { id: 11302, target: ROUTE_MATCH, auth: AUTH_CHARACTER, actor_name: "global" };
+    option (ret.rpc) = { id: 11302, target: ROUTE_MATCH_POOL, auth: AUTH_CHARACTER, route_key_field: "match_id" };
   }
 }

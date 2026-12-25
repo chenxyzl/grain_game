@@ -2,6 +2,7 @@ package social
 
 import (
 	"context"
+	"errors"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -15,6 +16,8 @@ const guildNameIndexName = "uniq_guild_name_lower"
 // SocialStore persists friend lists and guilds via gsgen incremental updates.
 type SocialStore interface {
 	LoadAll(ctx context.Context) ([]*model.FriendListDoc, []*model.GuildDoc, error)
+	LoadFriendByID(ctx context.Context, charID int64) (*model.FriendListDoc, error)
+	LoadGuildByID(ctx context.Context, guildID string) (*model.GuildDoc, error)
 	InsertFriendList(ctx context.Context, doc *model.FriendListDoc) error
 	SaveFriendListDirty(ctx context.Context, doc *model.FriendListDoc) error
 	InsertGuild(ctx context.Context, doc *model.GuildDoc) error
@@ -56,6 +59,22 @@ func (s *MongoSocialStore) LoadAll(ctx context.Context) ([]*model.FriendListDoc,
 		return nil, nil, err
 	}
 	return fls, guilds, nil
+}
+
+func (s *MongoSocialStore) LoadFriendByID(ctx context.Context, charID int64) (*model.FriendListDoc, error) {
+	doc, err := s.friends.FindOne(ctx, bson.M{"_id": charID})
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	return doc, err
+}
+
+func (s *MongoSocialStore) LoadGuildByID(ctx context.Context, guildID string) (*model.GuildDoc, error) {
+	doc, err := s.guilds.FindOne(ctx, bson.M{"_id": guildID})
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	return doc, err
 }
 
 func (s *MongoSocialStore) InsertFriendList(ctx context.Context, doc *model.FriendListDoc) error {

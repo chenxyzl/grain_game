@@ -169,6 +169,8 @@ type ListAuction_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ItemUid       int64                  `protobuf:"varint,1,opt,name=item_uid,json=itemUid,proto3" json:"item_uid,omitempty"`
 	PriceGold     int64                  `protobuf:"varint,2,opt,name=price_gold,json=priceGold,proto3" json:"price_gold,omitempty"`
+	ItemCategory  uint32                 `protobuf:"varint,3,opt,name=item_category,json=itemCategory,proto3" json:"item_category,omitempty"`
+	ScopeId       string                 `protobuf:"bytes,4,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -215,6 +217,20 @@ func (x *ListAuction_Request) GetPriceGold() int64 {
 		return x.PriceGold
 	}
 	return 0
+}
+
+func (x *ListAuction_Request) GetItemCategory() uint32 {
+	if x != nil {
+		return x.ItemCategory
+	}
+	return 0
+}
+
+func (x *ListAuction_Request) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
 }
 
 type ListAuction_Reply struct {
@@ -537,12 +553,14 @@ var File_ret_trade_proto protoreflect.FileDescriptor
 
 const file_ret_trade_proto_rawDesc = "" +
 	"\n" +
-	"\x0fret/trade.proto\x12\x03ret\x1a\x11ret/options.proto\"z\n" +
-	"\vListAuction\x1aC\n" +
+	"\x0fret/trade.proto\x12\x03ret\x1a\x11ret/options.proto\"\xbb\x01\n" +
+	"\vListAuction\x1a\x83\x01\n" +
 	"\aRequest\x12\x19\n" +
 	"\bitem_uid\x18\x01 \x01(\x03R\aitemUid\x12\x1d\n" +
 	"\n" +
-	"price_gold\x18\x02 \x01(\x03R\tpriceGold\x1a&\n" +
+	"price_gold\x18\x02 \x01(\x03R\tpriceGold\x12#\n" +
+	"\ritem_category\x18\x03 \x01(\rR\fitemCategory\x12\x19\n" +
+	"\bscope_id\x18\x04 \x01(\tR\ascopeId\x1a&\n" +
 	"\x05Reply\x12\x1d\n" +
 	"\n" +
 	"listing_id\x18\x01 \x01(\tR\tlistingId\"B\n" +
@@ -564,12 +582,16 @@ const file_ret_trade_proto_rawDesc = "" +
 	"\amy_gold\x18\x03 \x01(\x03R\x06myGold\x12#\n" +
 	"\rpartner_items\x18\x04 \x03(\x03R\fpartnerItems\x12!\n" +
 	"\fpartner_gold\x18\x05 \x01(\x03R\vpartnerGold\x1a\a\n" +
-	"\x05Reply2\xfe\x02\n" +
-	"\fTradeService\x12T\n" +
-	"\vListAuction\x12\x18.ret.ListAuction.Request\x1a\x16.ret.ListAuction.Reply\"\x13\x8a\xb5\x18\x0f\b\x88Y\x10\x06\x18\x02:\x06global\x12Z\n" +
-	"\rCancelAuction\x12\x1a.ret.CancelAuction.Request\x1a\x18.ret.CancelAuction.Reply\"\x13\x8a\xb5\x18\x0f\b\x89Y\x10\x06\x18\x02:\x06global\x12Z\n" +
-	"\rBuyoutAuction\x12\x1a.ret.BuyoutAuction.Request\x1a\x18.ret.BuyoutAuction.Reply\"\x13\x8a\xb5\x18\x0f\b\x8aY\x10\x06\x18\x02:\x06global\x12T\n" +
-	"\vDirectTrade\x12\x18.ret.DirectTrade.Request\x1a\x16.ret.DirectTrade.Reply\"\x13\x8a\xb5\x18\x0f\b\x8bY\x10\x06\x18\x02:\x06global\x1a\n" +
+	"\x05Reply2\x8c\x03\n" +
+	"\fTradeService\x12V\n" +
+	"\vListAuction\x12\x18.ret.ListAuction.Request\x1a\x16.ret.ListAuction.Reply\"\x15\x8a\xb5\x18\x11\b\x88Y\x10\t\x18\x02B\bitem_uid\x12^\n" +
+	"\rCancelAuction\x12\x1a.ret.CancelAuction.Request\x1a\x18.ret.CancelAuction.Reply\"\x17\x8a\xb5\x18\x13\b\x89Y\x10\t\x18\x02B\n" +
+	"listing_id\x12^\n" +
+	"\rBuyoutAuction\x12\x1a.ret.BuyoutAuction.Request\x1a\x18.ret.BuyoutAuction.Reply\"\x17\x8a\xb5\x18\x13\b\x8aY\x10\t\x18\x02B\n" +
+	"listing_id\x12X\n" +
+	"\vDirectTrade\x12\x18.ret.DirectTrade.Request\x1a\x16.ret.DirectTrade.Reply\"\x17\x8a\xb5\x18\x13\b\x8bY\x10\n" +
+	"\x18\x02B\n" +
+	"partner_id\x1a\n" +
 	"\x92\xb5\x18\x06\b\x88Y\x10\xebYB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (

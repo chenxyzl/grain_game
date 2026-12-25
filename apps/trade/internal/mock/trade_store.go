@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/bson"
 	model "grain_game/apps/trade/internal/trade_model"
@@ -44,6 +45,35 @@ func (s *MemoryTradeStore) LoadAll(_ context.Context) ([]*model.AccountLedgerDoc
 		listings = append(listings, &doc)
 	}
 	return accs, listings, nil
+}
+
+func (s *MemoryTradeStore) LoadAccountByID(_ context.Context, charID int64) (*model.AccountLedgerDoc, error) {
+	b, ok := s.accounts[charID]
+	if !ok {
+		return nil, nil
+	}
+	var doc model.AccountLedgerDoc
+	if err := bson.Unmarshal(b, &doc); err != nil {
+		return nil, err
+	}
+	doc.CleanDirty()
+	return &doc, nil
+}
+
+func (s *MemoryTradeStore) LoadListingsByPrefix(_ context.Context, prefix string) ([]*model.ListingDoc, error) {
+	out := make([]*model.ListingDoc, 0)
+	for id, b := range s.listings {
+		if prefix != "" && !strings.HasPrefix(id, prefix) {
+			continue
+		}
+		var doc model.ListingDoc
+		if err := bson.Unmarshal(b, &doc); err != nil {
+			return nil, err
+		}
+		doc.CleanDirty()
+		out = append(out, &doc)
+	}
+	return out, nil
 }
 
 func (s *MemoryTradeStore) InsertAccount(_ context.Context, doc *model.AccountLedgerDoc) error {

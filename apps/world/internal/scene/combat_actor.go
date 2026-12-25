@@ -20,6 +20,7 @@ const defaultWorldNPCRespawnDelay = 3 * time.Second
 // 彻底消除跨协程战斗锁与野 goroutine（time.AfterFunc）。
 type combatActor struct {
 	grain.BaseActor
+	worldID      string
 	eng          *combat.Engine
 	instances    *world.InstanceManager
 	respawnDelay time.Duration
@@ -27,14 +28,18 @@ type combatActor struct {
 }
 
 func NewCombatActor() grain.Actor {
-	return NewCombatActorWithRespawnDelay(defaultWorldNPCRespawnDelay)
+	return NewCombatActorForWorld("", defaultWorldNPCRespawnDelay)
 }
 
 func NewCombatActorWithRespawnDelay(delay time.Duration) grain.Actor {
+	return NewCombatActorForWorld("", delay)
+}
+
+func NewCombatActorForWorld(worldID string, delay time.Duration) grain.Actor {
 	if delay <= 0 {
 		delay = defaultWorldNPCRespawnDelay
 	}
-	return &combatActor{respawnDelay: delay}
+	return &combatActor{worldID: worldID, respawnDelay: delay}
 }
 
 func (a *combatActor) Started() error {
@@ -42,7 +47,11 @@ func (a *combatActor) Started() error {
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	a.instances.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
-	_, _ = a.instances.CreateInstance("w1", "main", "overworld")
+	wID := a.worldID
+	if wID == "" {
+		wID = common.DefaultWorldID
+	}
+	_, _ = a.instances.CreateInstance(wID, "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
 	return nil
 }
@@ -59,7 +68,7 @@ func (a *combatActor) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
 	if sys == nil {
 		return
 	}
-	if ref, err := sys.ClusterRef(common.NPCKind, strconv.FormatUint(npcID, 10)); err == nil {
+	if ref, err := sys.ClusterRef(common.WorldScopedKind(a.worldID, common.NPCKind), strconv.FormatUint(npcID, 10)); err == nil {
 		ref.Tell(&pbi.NPCSync{Uid: npcID, Hp: hp, MaxHp: maxHP, Dead: dead})
 	}
 }

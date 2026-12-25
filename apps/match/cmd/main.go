@@ -16,21 +16,23 @@ import (
 	pbi "grain_game/proto/gen/inner"
 )
 
-type matchActor struct {
+type matchPoolActor struct {
 	grain.BaseActor
-	svc *match.MatchService
-	rpc *rpcx.Dispatcher[rpcx.ServiceCall]
+	mode string
+	svc  *match.MatchService
+	rpc  *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
-func (a *matchActor) Started() error {
+func (a *matchPoolActor) Started() error {
+	a.mode = common.ParseMatchPoolActorName(a.Self().Name())
 	mgr := world.NewInstanceManager(nil)
 	mgr.RegisterMap(world.MapTemplate{MapID: "arena_1", Name: "Arena", HalfCm: 6400, MaxPlayers: 4, IsInstance: true})
 	mgr.RegisterMap(world.MapTemplate{MapID: "crypt_1", Name: "Crypt", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
-	a.svc = match.NewMatchService(mgr, "w1", 30*time.Second, nil)
+	a.svc = match.NewMatchService(mgr, common.DefaultWorldID, 30*time.Second, nil)
 	a.rpc = match.NewRPCDispatcher(a.svc)
 	return nil
 }
-func (a *matchActor) Receive(ctx grain.Context) {
+func (a *matchPoolActor) Receive(ctx grain.Context) {
 	if env, ok := ctx.Message().(*pbi.ServiceRPC); ok {
 		ctx.Reply(match.DispatchServiceRPC(a.rpc, env))
 	}
@@ -44,7 +46,7 @@ func main() {
 			runner.MemberLease(),
 			grain.WithVersion(config.Get().GetVersion()),
 			grain.WithEtcdEndpoints(config.Get().GetEtcd().ToList()...),
-			grain.WithKind(common.MatchKind, func() grain.Actor { return &matchActor{} }, grain.WithIdleTimeout(5*time.Minute)),
+			grain.WithKind(common.MatchPoolKind, func() grain.Actor { return &matchPoolActor{} }, grain.WithIdleTimeout(5*time.Minute)),
 		)
 		if err != nil {
 			panic(err)

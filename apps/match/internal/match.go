@@ -3,9 +3,9 @@ package match
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/world"
 )
@@ -121,7 +121,7 @@ func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID str
 		return nil, err
 	}
 	m.seq++
-	matchID := fmt.Sprintf("match_%d", m.seq)
+	matchID := common.FormatMatchID(string(mode), m.seq)
 	for i, cid := range players {
 		_ = inst.Enter(world.ID{Number: uint64(cid)}, world.Point{X: int32(i * 200), Y: 0}, now)
 		m.charMatch[cid] = matchID

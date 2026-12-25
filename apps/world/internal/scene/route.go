@@ -5,12 +5,15 @@ import (
 	"errors"
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 	"strings"
 	"time"
 )
+
+const defaultRegionSceneID = "overworld"
 
 var (
 	errBusy          = errors.New("region busy or expired")
@@ -75,7 +78,7 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		}
 	}()
 	token := rand.Text()
-	source, err := regionRef(b.System(), b.pos.Region())
+	source, err := regionRef(b.System(), b.worldID, b.pos.Region())
 	if err != nil {
 		retErr = err
 		return nil, err
@@ -108,7 +111,7 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	for x := lo.X; x <= hi.X; x++ {
 		for y := lo.Y; y <= hi.Y; y++ {
 			key := point{X: x, Y: y}
-			ref, err := regionRef(b.System(), key)
+			ref, err := regionRef(b.System(), b.worldID, key)
 			if err != nil {
 				retErr = err
 				return nil, err
@@ -216,7 +219,7 @@ func (b *behavior) leave(uid uint64) error {
 		return nil
 	}
 	key := b.pos.Region()
-	ref, err := regionRef(b.System(), key)
+	ref, err := regionRef(b.System(), b.worldID, key)
 	if err != nil {
 		return err
 	}
@@ -243,12 +246,17 @@ func (b *behavior) leave(uid uint64) error {
 	return nil
 }
 
-func regionRef(sys *grain.System, k point) (*grain.ActorRef, error) {
+func regionRef(sys *grain.System, worldID string, k point) (*grain.ActorRef, error) {
 	kind := East
 	if k.X < 0 {
 		kind = West
 	}
-	return sys.ClusterRef(kind, world.RegionName(k))
+	scopedKind := common.WorldScopedKind(worldID, kind)
+	actorName := world.RegionName(k)
+	if w := strings.TrimSpace(worldID); w != "" {
+		actorName = world.RegionAddress{WorldID: w, SceneID: defaultRegionSceneID, Coord: k}.String()
+	}
+	return sys.ClusterRef(scopedKind, actorName)
 }
 func (a *regionActor) refresh(r *pbi.RegionOp) error {
 	if a.ghosts == nil {
@@ -256,7 +264,7 @@ func (a *regionActor) refresh(r *pbi.RegionOp) error {
 	}
 	for _, peer := range r.Peers {
 		key := point{X: peer.X, Y: peer.Y}
-		ref, err := regionRef(a.System(), key)
+		ref, err := regionRef(a.System(), a.worldID, key)
 		if err != nil {
 			return err
 		}
