@@ -83,6 +83,7 @@ type ItemEvent struct {
 	AccountID  int64     `json:"accountId,omitempty"`
 	CharID     int64     `json:"charId"`
 	TxID       string    `json:"txId,omitempty"`
+	TraceID    string    `json:"traceId,omitempty"`
 	Event      string    `json:"event"` // "item_add" | "item_remove"
 	ItemUID    int64     `json:"itemUid,string,omitempty"`
 	TemplateID uint64    `json:"templateId"`
@@ -100,6 +101,7 @@ type CurrencyEvent struct {
 	AccountID int64     `json:"accountId,omitempty"`
 	CharID    int64     `json:"charId"`
 	TxID      string    `json:"txId,omitempty"`
+	TraceID   string    `json:"traceId,omitempty"`
 	Currency  string    `json:"currency"`
 	Delta     int64     `json:"delta"`
 	Before    int64     `json:"before"`
@@ -114,6 +116,7 @@ type BehaviorEvent struct {
 	ServerID  string         `json:"serverId,omitempty"`
 	AccountID int64          `json:"accountId,omitempty"`
 	CharID    int64          `json:"charId,omitempty"`
+	TraceID   string         `json:"traceId,omitempty"`
 	Event     string         `json:"event"`
 	Detail    string         `json:"detail,omitempty"`
 	Extra     map[string]any `json:"extra,omitempty"`

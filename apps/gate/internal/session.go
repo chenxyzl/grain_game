@@ -11,6 +11,7 @@ import (
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/rpcmeta"
+	"grain_game/apps/shared/traceid"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -46,7 +47,13 @@ func (p *session) Receive(ctx grain.Context) {
 		return
 	}
 	if p.auth != nil {
-		ctx.Reply(p.handleFormal(req))
+		start := time.Now()
+		tid := traceid.New()
+		out := p.handleFormal(req, tid)
+		dur := time.Since(start)
+		metrics.ObserveRPC("gate", req.RpcId, out.Code, dur)
+		traceid.RecordSpan(p.Logger(), "gate", strconv.FormatInt(int64(req.RpcId), 10), tid, dur, nil)
+		ctx.Reply(out)
 		return
 	}
 	if p.player == nil {
@@ -59,7 +66,7 @@ func (p *session) Receive(ctx grain.Context) {
 }
 
 // handleFormal routes verified client RPCs strictly via the rpcgen-generated rpcmeta table.
-func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
+func (p *session) handleFormal(req *ret.ReqPack, tid string) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 	spec, ok := rpcmeta.Lookup(req.RpcId)
 	if !ok || spec.IsPush {
@@ -67,7 +74,7 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 		return reply
 	}
 	if spec.Target == ret.RouteTarget_ROUTE_ACCOUNT {
-		return p.forwardAccount(req)
+		return p.forwardAccount(req, tid)
 	}
 	charID := p.auth.CharacterID()
 	if spec.Auth == ret.AuthScope_AUTH_CHARACTER && charID <= 0 {
@@ -78,22 +85,22 @@ func (p *session) handleFormal(req *ret.ReqPack) *ret.ReplyPack {
 
 	switch spec.Target {
 	case ret.RouteTarget_ROUTE_ESTATE, ret.RouteTarget_ROUTE_SOCIAL, ret.RouteTarget_ROUTE_TRADE, ret.RouteTarget_ROUTE_MATCH:
-		return p.forwardService(spec, charID, req)
+		return p.forwardService(spec, charID, req, tid)
 	case ret.RouteTarget_ROUTE_AVATAR:
 		charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
 		if p.directMove && req.RpcId == int32(ret.Rpc_Move) {
 			return p.forwardDirectMove(charActorName, req)
 		}
-		return p.forwardPlayer(spec, charID, req)
+		return p.forwardPlayer(spec, charID, req, tid)
 	case ret.RouteTarget_ROUTE_PLAYER:
-		return p.forwardPlayer(spec, charID, req)
+		return p.forwardPlayer(spec, charID, req, tid)
 	default:
 		reply.Code = 404
 		return reply
 	}
 }
 
-func (p *session) forwardAccount(req *ret.ReqPack) *ret.ReplyPack {
+func (p *session) forwardAccount(req *ret.ReqPack, tid string) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 	accRef, err := p.System().ClusterRef(common.AccountKind, strconv.FormatInt(int64(p.auth.AccountID), 10))
 	if err != nil {
@@ -110,6 +117,7 @@ func (p *session) forwardAccount(req *ret.ReqPack) *ret.ReplyPack {
 		ServerId:         p.auth.ServerID,
 		BoundCharacterId: int64(p.auth.CharacterID()),
 		Req:              req,
+		TraceId:          tid,
 	})
 	if err != nil || out == nil || out.Reply == nil {
 		metrics.Failures.Inc()
@@ -133,7 +141,7 @@ func (p *session) forwardAccount(req *ret.ReqPack) *ret.ReplyPack {
 	return out.Reply
 }
 
-func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack) *ret.ReplyPack {
+func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack, tid string) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 	actorName := spec.ActorName
 	if actorName == "" {
@@ -154,6 +162,7 @@ func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.Charact
 		ConnGen:     p.auth.ConnGen,
 		GateId:      strconv.FormatUint(p.System().NodeID(), 10),
 		Req:         req,
+		TraceId:     tid,
 	})
 	if err != nil || out == nil {
 		metrics.Failures.Inc()
@@ -163,7 +172,7 @@ func (p *session) forwardService(spec rpcmeta.RouteSpec, charID identity.Charact
 	return out
 }
 
-func (p *session) forwardPlayer(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack) *ret.ReplyPack {
+func (p *session) forwardPlayer(spec rpcmeta.RouteSpec, charID identity.CharacterID, req *ret.ReqPack, tid string) *ret.ReplyPack {
 	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
 	charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
 	if p.player == nil {
@@ -181,6 +190,7 @@ func (p *session) forwardPlayer(spec rpcmeta.RouteSpec, charID identity.Characte
 		SessionId:   string(p.auth.SessionID),
 		ConnGen:     p.auth.ConnGen,
 		Req:         req,
+		TraceId:     tid,
 	}
 	deadline, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()

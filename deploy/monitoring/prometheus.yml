@@ -13,3 +13,13 @@ scrape_configs:
         labels: {role: game}
       - targets: ['127.0.0.1:19104']
         labels: {role: housing}
+      - targets: ['127.0.0.1:19105']
+        labels: {role: auth}
+      - targets: ['127.0.0.1:19106']
+        labels: {role: social}
+      - targets: ['127.0.0.1:19107']
+        labels: {role: match}
+      - targets: ['127.0.0.1:19108']
+        labels: {role: trade}
+      - targets: ['127.0.0.1:19109']
+        labels: {role: admin}

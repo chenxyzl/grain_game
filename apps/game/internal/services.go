@@ -17,6 +17,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/mongo_helper"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -42,7 +43,9 @@ func (s *Services) MarkCharOnline(charID identity.CharacterID, leaseUntilUnix in
 	if s == nil || charID <= 0 {
 		return
 	}
-	s.onlineChars.Store(charID, leaseUntilUnix)
+	if _, loaded := s.onlineChars.Swap(charID, leaseUntilUnix); !loaded {
+		metrics.OnlinePlayers.Inc()
+	}
 }
 
 // MarkCharOffline removes a character from the lock-free node presence cache.
@@ -50,7 +53,32 @@ func (s *Services) MarkCharOffline(charID identity.CharacterID) {
 	if s == nil || charID <= 0 {
 		return
 	}
-	s.onlineChars.Delete(charID)
+	if _, loaded := s.onlineChars.LoadAndDelete(charID); loaded {
+		metrics.OnlinePlayers.Dec()
+	}
+}
+
+// Ping verifies MongoDB and Redis connectivity for /readyz readiness probes.
+func (s *Services) Ping(ctx context.Context) error {
+	if s == nil {
+		return errors.New("services not initialized")
+	}
+	if s.client != nil {
+		if err := s.client.Ping(ctx, nil); err != nil {
+			return err
+		}
+	}
+	if s.pool != nil {
+		conn, err := s.pool.GetContext(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		if _, err := conn.Do("PING"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // IsCharOnline reports whether charID is currently known to be online (lock-free O(1) read).

@@ -24,6 +24,7 @@ import (
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/runner"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -588,6 +589,11 @@ func (g *GateServer) Receive(ctx grain.Context) {
 				g.SetDisabledRPCs(msg.DisabledRpcIds)
 				if g.system() != nil {
 					g.Logger().Warn("ops runtime config updated gate disabled RPCs", "count", len(msg.DisabledRpcIds), "ids", msg.DisabledRpcIds)
+				}
+			}
+			if msg.HasLogLevel {
+				if err := runner.SetLogLevel(msg.LogLevel); err == nil && g.system() != nil {
+					g.Logger().Warn("ops runtime config updated log level", "level", runner.LogLevel())
 				}
 			}
 		}

@@ -14,6 +14,7 @@ import (
 	"grain_game/apps/auth/internal"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 )
 
@@ -98,6 +99,7 @@ func main() {
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
 		srv := internal.NewTLSHTTPServer(cfg.Addr, handler)
+		defer metrics.Start(nil, metrics.WithReadinessCheck("auth_deps", svc.Health), metrics.WithLogger(safeLog))()
 
 		errCh := make(chan error, 1)
 		go func() {

@@ -110,6 +110,14 @@ type ClockSettings struct {
 	TimeOffset         string `json:"timeOffset"`
 }
 
+// LogSettings configures runtime operational logging (dynamic level, text/json format, stdout/file output).
+type LogSettings struct {
+	Level  string `json:"level"`
+	Format string `json:"format"`
+	Output string `json:"output"`
+	Dir    string `json:"dir"`
+}
+
 type databases struct {
 	Mongo    struct{ URI, Username, Password string }
 	Redis    struct{ Addr, Username, Password string }
@@ -118,6 +126,7 @@ type databases struct {
 	Admin    AdminSettings
 	EventLog EventLogSettings
 	Clock    ClockSettings
+	Log      LogSettings
 }
 
 func (d *databases) applyEnv() {
@@ -167,6 +176,10 @@ func (d *databases) applyEnv() {
 		"GRAIN_EVENTLOG_DIR":           &d.EventLog.Dir,
 		"GRAIN_CLOCK_TIMEZONE":         &d.Clock.Timezone,
 		"GRAIN_CLOCK_TIME_OFFSET":      &d.Clock.TimeOffset,
+		"GRAIN_LOG_LEVEL":              &d.Log.Level,
+		"GRAIN_LOG_FORMAT":             &d.Log.Format,
+		"GRAIN_LOG_OUTPUT":             &d.Log.Output,
+		"GRAIN_LOG_DIR":                &d.Log.Dir,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
@@ -279,6 +292,15 @@ func Clock() ClockSettings {
 		return ClockSettings{}
 	}
 	return s.private.Clock
+}
+
+// Log returns runtime operational log settings after a successful Reload.
+func Log() LogSettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return LogSettings{}
+	}
+	return s.private.Log
 }
 
 // ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.

@@ -19,6 +19,7 @@ import (
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/security"
 )
@@ -115,6 +116,7 @@ func main() {
 			panic(err)
 		}
 		defer func() { _ = system.Shutdown(context.Background()) }()
+		defer metrics.Start(system, metrics.WithLogger(logger))()
 
 		clusterBackend := internal.NewGrainClusterBackend(system)
 		defer clusterBackend.Close()

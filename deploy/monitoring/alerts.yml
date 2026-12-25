@@ -40,3 +40,27 @@ groups:
           severity: info
         annotations:
           summary: "Sustained hotspot/cell admission denials on {{ $labels.instance }}"
+
+      - alert: GrainRPCSlowP99
+        expr: histogram_quantile(0.99, sum by (le, service, rpc_id) (rate(grain_rpc_duration_seconds_bucket[1m]))) > 0.25
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RPC {{ $labels.service }}/{{ $labels.rpc_id }} P99 exceeds 250ms"
+
+      - alert: GrainPlayerSaveErrors
+        expr: sum by (mode, status) (rate(grain_player_save_total{status!="ok"}[1m])) > 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Player save failures or version conflicts ({{ $labels.mode }}/{{ $labels.status }})"
+
+      - alert: GrainGateRateLimitSpike
+        expr: rate(grain_gate_rate_limited_total[1m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Gate per-connection rate limit rejections on {{ $labels.instance }}"

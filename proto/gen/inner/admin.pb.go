@@ -241,6 +241,8 @@ type OpsRuntimeConfig struct {
 	BroadcastNotice   string                 `protobuf:"bytes,8,opt,name=broadcast_notice,json=broadcastNotice,proto3" json:"broadcast_notice,omitempty"`
 	HasDisabledRpcIds bool                   `protobuf:"varint,9,opt,name=has_disabled_rpc_ids,json=hasDisabledRpcIds,proto3" json:"has_disabled_rpc_ids,omitempty"`
 	DisabledRpcIds    []int32                `protobuf:"varint,10,rep,packed,name=disabled_rpc_ids,json=disabledRpcIds,proto3" json:"disabled_rpc_ids,omitempty"`
+	HasLogLevel       bool                   `protobuf:"varint,11,opt,name=has_log_level,json=hasLogLevel,proto3" json:"has_log_level,omitempty"`
+	LogLevel          string                 `protobuf:"bytes,12,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -345,6 +347,20 @@ func (x *OpsRuntimeConfig) GetDisabledRpcIds() []int32 {
 	return nil
 }
 
+func (x *OpsRuntimeConfig) GetHasLogLevel() bool {
+	if x != nil {
+		return x.HasLogLevel
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetLogLevel() string {
+	if x != nil {
+		return x.LogLevel
+	}
+	return ""
+}
+
 var File_inner_admin_proto protoreflect.FileDescriptor
 
 const file_inner_admin_proto_rawDesc = "" +
@@ -367,7 +383,7 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\boperator\x18\x03 \x01(\tR\boperator\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x12\x18\n" +
-	"\apayload\x18\x05 \x01(\fR\apayload\"\xf3\x02\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\"\xb4\x03\n" +
 	"\x10OpsRuntimeConfig\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12&\n" +
 	"\x0fhas_allow_guest\x18\x02 \x01(\bR\rhasAllowGuest\x12\x1f\n" +
@@ -382,7 +398,9 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\x10broadcast_notice\x18\b \x01(\tR\x0fbroadcastNotice\x12/\n" +
 	"\x14has_disabled_rpc_ids\x18\t \x01(\bR\x11hasDisabledRpcIds\x12(\n" +
 	"\x10disabled_rpc_ids\x18\n" +
-	" \x03(\x05R\x0edisabledRpcIdsB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	" \x03(\x05R\x0edisabledRpcIds\x12\"\n" +
+	"\rhas_log_level\x18\v \x01(\bR\vhasLogLevel\x12\x1b\n" +
+	"\tlog_level\x18\f \x01(\tR\blogLevelB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_admin_proto_rawDescOnce sync.Once

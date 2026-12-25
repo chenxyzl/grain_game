@@ -20,6 +20,7 @@ import (
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/rpcmeta"
 	"grain_game/apps/shared/rpcx"
+	"grain_game/apps/shared/traceid"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -429,6 +430,10 @@ func (s *Services) NewPlayer() grain.Actor {
 			call = s.gameplay.NewClientCall(p, p.ServerID(), pushAttr)
 		} else {
 			call = &iface.ClientCall{ServerID: p.ServerID(), SyncAttr: pushAttr}
+		}
+		call.TraceID = env.TraceId
+		if env.TraceId != "" {
+			reqCtx = traceid.WithContext(reqCtx, env.TraceId)
 		}
 		rep := p.DispatchClientRPC(reqCtx, call, env.Req)
 		if rep != nil && rep.Code == 0 {

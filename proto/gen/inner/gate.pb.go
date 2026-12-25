@@ -294,6 +294,7 @@ type AccountRPC struct {
 	ServerId         string                 `protobuf:"bytes,4,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
 	BoundCharacterId int64                  `protobuf:"varint,5,opt,name=bound_character_id,json=boundCharacterId,proto3" json:"bound_character_id,omitempty"`
 	Req              *ret.ReqPack           `protobuf:"bytes,6,opt,name=req,proto3" json:"req,omitempty"`
+	TraceId          string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -370,6 +371,13 @@ func (x *AccountRPC) GetReq() *ret.ReqPack {
 	return nil
 }
 
+func (x *AccountRPC) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
 type AccountRPCReply struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Reply            *ret.ReplyPack         `protobuf:"bytes,1,opt,name=reply,proto3" json:"reply,omitempty"`
@@ -437,6 +445,7 @@ type CharacterRPC struct {
 	SessionId     string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	ConnGen       int64                  `protobuf:"varint,4,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
 	Req           *ret.ReqPack           `protobuf:"bytes,5,opt,name=req,proto3" json:"req,omitempty"`
+	TraceId       string                 `protobuf:"bytes,6,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -506,6 +515,13 @@ func (x *CharacterRPC) GetReq() *ret.ReqPack {
 	return nil
 }
 
+func (x *CharacterRPC) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
 // Generic verified envelope for Gate -> Housing / Social / Match / Trade actors.
 type ServiceRPC struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -515,6 +531,7 @@ type ServiceRPC struct {
 	ConnGen       int64                  `protobuf:"varint,4,opt,name=conn_gen,json=connGen,proto3" json:"conn_gen,omitempty"`
 	GateId        string                 `protobuf:"bytes,5,opt,name=gate_id,json=gateId,proto3" json:"gate_id,omitempty"`
 	Req           *ret.ReqPack           `protobuf:"bytes,6,opt,name=req,proto3" json:"req,omitempty"`
+	TraceId       string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -589,6 +606,13 @@ func (x *ServiceRPC) GetReq() *ret.ReqPack {
 		return x.Req
 	}
 	return nil
+}
+
+func (x *ServiceRPC) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
 }
 
 // Server-to-client push routed via Grain EventStream to the recipient's Gate.
@@ -682,7 +706,7 @@ const file_inner_gate_proto_rawDesc = "" +
 	"\x11SessionLeaseReply\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12&\n" +
 	"\x0fexpires_at_unix\x18\x02 \x01(\x03R\rexpiresAtUnix\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xd0\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xeb\x01\n" +
 	"\n" +
 	"AccountRPC\x12\x1d\n" +
 	"\n" +
@@ -692,12 +716,13 @@ const file_inner_gate_proto_rawDesc = "" +
 	"\bconn_gen\x18\x03 \x01(\x03R\aconnGen\x12\x1b\n" +
 	"\tserver_id\x18\x04 \x01(\tR\bserverId\x12,\n" +
 	"\x12bound_character_id\x18\x05 \x01(\x03R\x10boundCharacterId\x12\x1e\n" +
-	"\x03req\x18\x06 \x01(\v2\f.ret.ReqPackR\x03req\"\x84\x01\n" +
+	"\x03req\x18\x06 \x01(\v2\f.ret.ReqPackR\x03req\x12\x19\n" +
+	"\btrace_id\x18\a \x01(\tR\atraceId\"\x84\x01\n" +
 	"\x0fAccountRPCReply\x12$\n" +
 	"\x05reply\x18\x01 \x01(\v2\x0e.ret.ReplyPackR\x05reply\x12,\n" +
 	"\x12bound_character_id\x18\x02 \x01(\x03R\x10boundCharacterId\x12\x1d\n" +
 	"\n" +
-	"left_world\x18\x03 \x01(\bR\tleftWorld\"\xaa\x01\n" +
+	"left_world\x18\x03 \x01(\bR\tleftWorld\"\xc5\x01\n" +
 	"\fCharacterRPC\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\x03R\taccountId\x12!\n" +
@@ -705,7 +730,8 @@ const file_inner_gate_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x19\n" +
 	"\bconn_gen\x18\x04 \x01(\x03R\aconnGen\x12\x1e\n" +
-	"\x03req\x18\x05 \x01(\v2\f.ret.ReqPackR\x03req\"\xc1\x01\n" +
+	"\x03req\x18\x05 \x01(\v2\f.ret.ReqPackR\x03req\x12\x19\n" +
+	"\btrace_id\x18\x06 \x01(\tR\atraceId\"\xdc\x01\n" +
 	"\n" +
 	"ServiceRPC\x12\x1d\n" +
 	"\n" +
@@ -715,7 +741,8 @@ const file_inner_gate_proto_rawDesc = "" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12\x19\n" +
 	"\bconn_gen\x18\x04 \x01(\x03R\aconnGen\x12\x17\n" +
 	"\agate_id\x18\x05 \x01(\tR\x06gateId\x12\x1e\n" +
-	"\x03req\x18\x06 \x01(\v2\f.ret.ReqPackR\x03req\"c\n" +
+	"\x03req\x18\x06 \x01(\v2\f.ret.ReqPackR\x03req\x12\x19\n" +
+	"\btrace_id\x18\a \x01(\tR\atraceId\"c\n" +
 	"\n" +
 	"DirectPush\x12*\n" +
 	"\x11recipient_char_id\x18\x01 \x01(\x03R\x0frecipientCharId\x12\x15\n" +

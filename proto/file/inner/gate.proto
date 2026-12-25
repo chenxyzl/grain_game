@@ -40,6 +40,7 @@ message AccountRPC {
   string server_id = 4;
   int64 bound_character_id = 5;
   ret.ReqPack req = 6;
+  string trace_id = 7;
 }
 
 message AccountRPCReply {
@@ -54,6 +55,7 @@ message CharacterRPC {
   string session_id = 3;
   int64 conn_gen = 4;
   ret.ReqPack req = 5;
+  string trace_id = 6;
 }
 
 // Generic verified envelope for Gate -> Housing / Social / Match / Trade actors.
@@ -64,6 +66,7 @@ message ServiceRPC {
   int64 conn_gen = 4;
   string gate_id = 5;
   ret.ReqPack req = 6;
+  string trace_id = 7;
 }
 
 // Server-to-client push routed via Grain EventStream to the recipient's Gate.

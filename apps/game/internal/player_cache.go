@@ -2,11 +2,14 @@ package internal
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"go.mongodb.org/mongo-driver/mongo"
 	"grain_game/apps/game/internal/iface"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/metrics"
 )
 
 // SaveMode aliases iface.SaveMode for convenience inside apps/game/internal.
@@ -117,14 +120,30 @@ func (c *CharacterCache) Save(ctx context.Context, mode SaveMode) error {
 		return nil
 	}
 	if mode == SaveAll {
+		start := time.Now()
 		_, err := c.store.SaveCharacterFull(ctx, c.char, c.char.GetSaveVersion())
+		recordCharacterSaveMetrics(metrics.SaveModeLabelAll, err, time.Since(start))
 		return err
 	}
 	if !c.char.IsDirty() {
 		return nil
 	}
+	start := time.Now()
 	_, err := c.store.SaveCharacterDirty(ctx, c.char, c.char.GetSaveVersion())
+	recordCharacterSaveMetrics(metrics.SaveModeLabelDirty, err, time.Since(start))
 	return err
+}
+
+func recordCharacterSaveMetrics(modeLabel string, err error, dur time.Duration) {
+	metrics.ObserveDB("mongo", "character_save_"+modeLabel, err, dur)
+	switch {
+	case err == nil:
+		metrics.RecordPlayerSave(modeLabel, metrics.SaveStatusOK)
+	case errors.Is(err, errSaveVersionConflict):
+		metrics.RecordPlayerSave(modeLabel, metrics.SaveStatusConflict)
+	default:
+		metrics.RecordPlayerSave(modeLabel, metrics.SaveStatusError)
+	}
 }
 
 func (c *CharacterCache) IsDirty() bool {

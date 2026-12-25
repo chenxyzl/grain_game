@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/traceid"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -45,6 +48,7 @@ type ServiceCall struct {
 	SessionID   identity.SessionID
 	ConnGen     int64
 	GateID      string
+	TraceID     string
 }
 
 type rawHandler[C any] func(ctx context.Context, call C, raw []byte) (proto.Message, error)
@@ -53,11 +57,19 @@ type rawHandler[C any] func(ctx context.Context, call C, raw []byte) (proto.Mess
 // Handlers are registered at init/startup time and dispatched serially inside the owning actor
 // (or read-only across goroutines after freeze), requiring no mutexes.
 type Dispatcher[C any] struct {
-	handlers map[ret.Rpc_Id]rawHandler[C]
+	serviceName string
+	handlers    map[ret.Rpc_Id]rawHandler[C]
 }
 
 func NewDispatcher[C any]() *Dispatcher[C] {
-	return &Dispatcher[C]{handlers: make(map[ret.Rpc_Id]rawHandler[C])}
+	return &Dispatcher[C]{serviceName: "game", handlers: make(map[ret.Rpc_Id]rawHandler[C])}
+}
+
+// SetServiceName labels Prometheus RPC metrics emitted by this Dispatcher (call at init time).
+func (d *Dispatcher[C]) SetServiceName(name string) {
+	if d != nil && name != "" {
+		d.serviceName = name
+	}
 }
 
 func (d *Dispatcher[C]) register(id ret.Rpc_Id, h rawHandler[C]) {
@@ -126,6 +138,11 @@ func (d *Dispatcher[C]) Dispatch(ctx context.Context, call C, req *ret.ReqPack) 
 		reply.Code = 404
 		return reply
 	}
+	start := time.Now()
+	svcName := d.serviceName
+	if svcName == "" {
+		svcName = "rpc"
+	}
 	out, err := h(ctx, call, req.Data)
 	if err != nil {
 		if bizErr, ok := errcode.As(err); ok {
@@ -134,26 +151,31 @@ func (d *Dispatcher[C]) Dispatch(ctx context.Context, call C, req *ret.ReqPack) 
 			if len(bizErr.Params) > 0 {
 				reply.ErrParams = append([]string(nil), bizErr.Params...)
 			}
+			metrics.ObserveRPC(svcName, req.RpcId, reply.Code, time.Since(start))
 			return reply
 		}
 		var rpcErr *Error
 		if errors.As(err, &rpcErr) {
 			reply.Code = rpcErr.Code
 			reply.Msg = rpcErr.Msg
+			metrics.ObserveRPC(svcName, req.RpcId, reply.Code, time.Since(start))
 			return reply
 		}
 		reply.Code = 409
 		reply.Msg = err.Error()
+		metrics.ObserveRPC(svcName, req.RpcId, reply.Code, time.Since(start))
 		return reply
 	}
 	if !isNilMessage(out) {
 		raw, mErr := proto.Marshal(out)
 		if mErr != nil {
 			reply.Code = 500
+			metrics.ObserveRPC(svcName, req.RpcId, reply.Code, time.Since(start))
 			return reply
 		}
 		reply.Data = raw
 	}
+	metrics.ObserveRPC(svcName, req.RpcId, reply.Code, time.Since(start))
 	return reply
 }
 
@@ -177,6 +199,10 @@ func DispatchServiceRPC(
 		SessionID:   identity.SessionID(env.SessionId),
 		ConnGen:     env.ConnGen,
 		GateID:      env.GateId,
+		TraceID:     env.TraceId,
+	}
+	if env.TraceId != "" {
+		ctx = traceid.WithContext(ctx, env.TraceId)
 	}
 	if onVerified != nil {
 		onVerified(call)

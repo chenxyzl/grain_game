@@ -40,4 +40,6 @@ message OpsRuntimeConfig {
   string broadcast_notice = 8;
   bool has_disabled_rpc_ids = 9;
   repeated int32 disabled_rpc_ids = 10;
+  bool has_log_level = 11;
+  string log_level = 12;
 }

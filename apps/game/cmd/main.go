@@ -88,7 +88,7 @@ func main() {
 		} else {
 			system.Logger().Warn("failed to bootstrap cluster scheduler", "err", err)
 		}
-		defer metrics.Start(system)()
+		defer metrics.Start(system, metrics.WithReadinessCheck("mongo_redis", services.Ping))()
 		//wait ctrl+c
 		if err = runner.WaitStop(system); err != nil {
 			system.Logger().Error("system stopped with error", "err", err)

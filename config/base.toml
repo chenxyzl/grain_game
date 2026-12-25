@@ -92,3 +92,10 @@ dailyResetMinute = 0
 weeklyResetWeekday = 1
 allowTimeOffset = false
 timeOffset = "0s"
+
+# 进程运行时日志配置（支持动态日志级别、容器 stdout JSON 输出或目录轮转文件）
+[log]
+level = "info"
+format = "text"
+output = "file"
+dir = "./logs"
