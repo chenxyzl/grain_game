@@ -15,7 +15,9 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/wordfilter"
 )
 
 func newTestGameplayHub() *GameplayHub {
@@ -60,6 +62,7 @@ func cloneChar(c *model.Character) *model.Character {
 		if b := c.GetBase(); b != nil {
 			cb := cp.EnsureBase()
 			cb.SetName(b.GetName())
+			cb.SetNameLower(b.GetNameLower())
 			cb.SetFaction(b.GetFaction())
 			cb.SetMapId(b.GetMapId())
 			cb.SetSceneId(b.GetSceneId())
@@ -121,6 +124,21 @@ func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identi
 			return cloneChar(existing), nil
 		}
 	}
+	normName := wordfilter.NormalizeName(name)
+	for _, existing := range m.byID {
+		if existing.GetDeleted() {
+			continue
+		}
+		if b := existing.GetBase(); b != nil {
+			existingNorm := b.GetNameLower()
+			if existingNorm == "" {
+				existingNorm = wordfilter.NormalizeName(b.GetName())
+			}
+			if existingNorm == normName {
+				return nil, errcode.ErrCharNameTaken.WithParams(name)
+			}
+		}
+	}
 	count := 0
 	for _, c := range m.byID {
 		if identity.AccountID(c.GetOwner()) == owner && !c.GetDeleted() {
@@ -152,6 +170,7 @@ func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identi
 		c.SetRequestId(requestID)
 		base := c.EnsureBase()
 		base.SetName(name)
+		base.SetNameLower(normName)
 		base.SetFaction(faction)
 		base.SetMapId(DefaultMapID)
 		base.SetSceneId(DefaultSceneID)

@@ -15,14 +15,17 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/mongo_helper"
+	"grain_game/apps/shared/wordfilter"
 )
 
 const (
 	characterSchema         = 1
 	maxCharactersPerAccount = 8
+	charNameIndexName       = "uniq_char_name_lower"
 )
 
 var (
@@ -68,6 +71,9 @@ func validateCharacterName(raw string) (string, error) {
 			return "", errInvalidCharName
 		}
 	}
+	if wordfilter.Default().Contains(name) {
+		return "", errcode.ErrCharNameSensitive
+	}
 	return name, nil
 }
 
@@ -83,6 +89,16 @@ func ensureCharacterIndexes(ctx context.Context, col *mongo.Collection) error {
 				SetUnique(true).
 				SetName("uniq_char_account_request").
 				SetPartialFilterExpression(bson.M{"requestId": bson.M{"$exists": true, "$gt": ""}}),
+		},
+		{
+			Keys: bson.D{{Key: "base.nameLower", Value: 1}},
+			Options: options.Index().
+				SetUnique(true).
+				SetName(charNameIndexName).
+				SetPartialFilterExpression(bson.M{
+					"deleted":        bson.M{"$ne": true},
+					"base.nameLower": bson.M{"$exists": true, "$gt": ""},
+				}),
 		},
 	})
 	return err
@@ -183,6 +199,7 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 		c.SetCreatedAt(now.UTC().Unix())
 		base := c.EnsureBase()
 		base.SetName(name)
+		base.SetNameLower(wordfilter.NormalizeName(name))
 		base.SetFaction(faction)
 		base.SetMapId(DefaultMapID)
 		base.SetSceneId(DefaultSceneID)
@@ -196,6 +213,9 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 		}
 		_, err := mongo_helper.WrapCollection[model.Character](m.col).InsertOne(ctx, c)
 		if mongo.IsDuplicateKeyError(err) {
+			if strings.Contains(err.Error(), charNameIndexName) {
+				return nil, errcode.ErrCharNameTaken.WithParams(name)
+			}
 			if requestID != "" {
 				existing, findErr := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"accountId": owner, "requestId": requestID})
 				if findErr == nil {

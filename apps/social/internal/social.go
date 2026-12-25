@@ -9,10 +9,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/chenxyzl/gsgen/gsmodel"
+	"go.mongodb.org/mongo-driver/mongo"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/wordfilter"
 	model "grain_game/apps/social/internal/social_model"
+)
+
+const (
+	minGuildNameRunes = 2
+	maxGuildNameRunes = 24
 )
 
 var (
@@ -65,14 +75,15 @@ type DeliverFunc func(gateID string, recipient identity.CharacterID, msg ChatMes
 type SocialService struct {
 	onlineGate map[identity.CharacterID]string
 	friendDocs map[identity.CharacterID]*model.FriendListDoc
-	parties    map[string]*Party
-	charParty  map[identity.CharacterID]string
-	guildDocs  map[string]*model.GuildDoc
-	charGuild  map[identity.CharacterID]string
-	store      SocialStore
-	deliver    DeliverFunc
-	seq        uint64
-	now        func() time.Time
+	parties        map[string]*Party
+	charParty      map[identity.CharacterID]string
+	guildDocs      map[string]*model.GuildDoc
+	guildNameIndex map[string]string
+	charGuild      map[identity.CharacterID]string
+	store          SocialStore
+	deliver        DeliverFunc
+	seq            uint64
+	now            func() time.Time
 }
 
 func NewSocialService(deliver DeliverFunc, now func() time.Time) *SocialService {
@@ -80,14 +91,15 @@ func NewSocialService(deliver DeliverFunc, now func() time.Time) *SocialService 
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &SocialService{
-		onlineGate: make(map[identity.CharacterID]string),
-		friendDocs: make(map[identity.CharacterID]*model.FriendListDoc),
-		parties:    make(map[string]*Party),
-		charParty:  make(map[identity.CharacterID]string),
-		guildDocs:  make(map[string]*model.GuildDoc),
-		charGuild:  make(map[identity.CharacterID]string),
-		deliver:    deliver,
-		now:        now,
+		onlineGate:     make(map[identity.CharacterID]string),
+		friendDocs:     make(map[identity.CharacterID]*model.FriendListDoc),
+		parties:        make(map[string]*Party),
+		charParty:      make(map[identity.CharacterID]string),
+		guildDocs:      make(map[string]*model.GuildDoc),
+		guildNameIndex: make(map[string]string),
+		charGuild:      make(map[identity.CharacterID]string),
+		deliver:        deliver,
+		now:            now,
 	}
 }
 
@@ -107,6 +119,13 @@ func (s *SocialService) AttachStore(ctx context.Context, store SocialStore) erro
 	for _, doc := range guilds {
 		id := doc.GetId()
 		s.guildDocs[id] = doc
+		norm := doc.GetNameLower()
+		if norm == "" {
+			norm = wordfilter.NormalizeName(doc.GetName())
+		}
+		if norm != "" {
+			s.guildNameIndex[norm] = id
+		}
 		if dm := doc.GetMembers(); dm != nil {
 			dm.Range(func(cid int64, _ uint8) bool {
 				s.charGuild[identity.CharacterID(cid)] = id
@@ -283,21 +302,57 @@ func (s *SocialService) PartyLeader(partyID string) (identity.CharacterID, bool)
 	return p.Leader, true
 }
 
-func (s *SocialService) CreateGuild(founder identity.CharacterID, name string) (string, error) {
+func validateGuildName(raw string) (string, string, error) {
+	name := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(name)
+	if n < minGuildNameRunes || n > maxGuildNameRunes {
+		return "", "", errcode.ErrGuildNameInvalid
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", "", errcode.ErrGuildNameInvalid
+		}
+	}
+	if wordfilter.Default().Contains(name) {
+		return "", "", errcode.ErrGuildNameSensitive
+	}
+	return name, wordfilter.NormalizeName(name), nil
+}
+
+func (s *SocialService) CreateGuild(founder identity.CharacterID, rawName string) (string, error) {
 	if _, exists := s.charGuild[founder]; exists {
 		return "", ErrAlreadyInGuild
+	}
+	name, normName, err := validateGuildName(rawName)
+	if err != nil {
+		return "", err
+	}
+	if _, taken := s.guildNameIndex[normName]; taken {
+		return "", errcode.ErrGuildNameTaken.WithParams(name)
 	}
 	s.seq++
 	id := fmt.Sprintf("guild_%d", s.seq)
 	gDoc := new(model.GuildDoc)
 	gDoc.SetId(id)
 	gDoc.SetName(name)
+	gDoc.SetNameLower(normName)
 	dm := gsmodel.NewDMap[int64, uint8]()
 	dm.Set(int64(founder), uint8(RoleLeader))
 	gDoc.SetMembers(dm)
+	if s.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		insErr := s.store.InsertGuild(ctx, gDoc)
+		cancel()
+		if insErr != nil {
+			if mongo.IsDuplicateKeyError(insErr) {
+				return "", errcode.ErrGuildNameTaken.WithParams(name)
+			}
+			return "", insErr
+		}
+	}
 	s.guildDocs[id] = gDoc
+	s.guildNameIndex[normName] = id
 	s.charGuild[founder] = id
-	s.persistGuild(gDoc, true)
 	return id, nil
 }
 
@@ -363,8 +418,9 @@ func (s *SocialService) SendPrivateChat(from, to identity.CharacterID, text stri
 	if !online {
 		return ErrRecipientOffline
 	}
+	clean := wordfilter.Default().Mask(text)
 	if s.deliver != nil {
-		s.deliver(gateID, to, ChatMessage{Channel: ChannelPrivate, From: from, To: to, Text: text, SentAt: s.now()})
+		s.deliver(gateID, to, ChatMessage{Channel: ChannelPrivate, From: from, To: to, Text: clean, SentAt: s.now()})
 	}
 	return nil
 }
@@ -375,7 +431,7 @@ func (s *SocialService) SendPartyChat(from identity.CharacterID, text string) er
 		return ErrNotInParty
 	}
 	p := s.parties[pid]
-	msg := ChatMessage{Channel: ChannelParty, From: from, GroupID: pid, Text: text, SentAt: s.now()}
+	msg := ChatMessage{Channel: ChannelParty, From: from, GroupID: pid, Text: wordfilter.Default().Mask(text), SentAt: s.now()}
 	if s.deliver != nil {
 		for cid := range p.Members {
 			if g, online := s.onlineGate[cid]; online {
@@ -392,7 +448,7 @@ func (s *SocialService) SendGuildChat(from identity.CharacterID, text string) er
 		return ErrNotInGuild
 	}
 	gDoc := s.guildDocs[gid]
-	msg := ChatMessage{Channel: ChannelGuild, From: from, GroupID: gid, Text: text, SentAt: s.now()}
+	msg := ChatMessage{Channel: ChannelGuild, From: from, GroupID: gid, Text: wordfilter.Default().Mask(text), SentAt: s.now()}
 	if s.deliver != nil && gDoc != nil && gDoc.GetMembers() != nil {
 		gDoc.GetMembers().Range(func(cid int64, _ uint8) bool {
 			if gID, online := s.onlineGate[identity.CharacterID(cid)]; online {

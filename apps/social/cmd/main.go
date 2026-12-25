@@ -83,7 +83,14 @@ func main() {
 		var store social.SocialStore
 		if client != nil {
 			defer func() { _ = client.Disconnect(context.Background()) }()
-			store = social.NewMongoSocialStore(db)
+			mongoStore := social.NewMongoSocialStore(db)
+			idxCtx, idxCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			idxErr := mongoStore.EnsureIndexes(idxCtx)
+			idxCancel()
+			if idxErr != nil {
+				panic(idxErr)
+			}
+			store = mongoStore
 		}
 		system, err := grain.NewSystem(
 			config.Get().GetApp(),

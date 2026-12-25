@@ -11,6 +11,7 @@ import (
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/rpcx"
+	"grain_game/apps/shared/wordfilter"
 	"grain_game/proto/gen/ret"
 )
 
@@ -307,6 +308,8 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 	if err != nil {
 		return nil, err
 	}
+	cleanTitle = wordfilter.Default().Mask(cleanTitle)
+	cleanContent = wordfilter.Default().Mask(cleanContent)
 	now := s.opts.Now()
 	if senderMail != nil && !senderMail.CheckSendRate(now, s.opts.PlayerRateMax, s.opts.PlayerRateWin) {
 		return nil, ErrMailRateLimited

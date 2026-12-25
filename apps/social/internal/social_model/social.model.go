@@ -12,5 +12,6 @@ type GuildDoc struct {
 	gsmodel.DirtyModel `bson:"-"`
 	id                 string                      `bson:"_id"`
 	name               string                      `bson:"name"`
+	nameLower          string                      `bson:"nameLower,omitempty"`
 	members            *gsmodel.DMap[int64, uint8] `bson:"members,omitempty"`
 }

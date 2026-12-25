@@ -28,6 +28,16 @@ const (
 	CodeAssetBagFullOverflowDeny int32 = 100012
 	CodeAssetDropNotFound        int32 = 100013
 
+	// Character / Account (101000..101099)
+	CodeCharNameInvalid   int32 = 101001
+	CodeCharNameSensitive int32 = 101002
+	CodeCharNameTaken     int32 = 101003
+
+	// Social / Guild (112000..112099)
+	CodeGuildNameInvalid   int32 = 112001
+	CodeGuildNameSensitive int32 = 112002
+	CodeGuildNameTaken     int32 = 112003
+
 	// Inventory / Bag / Equip (106000..106099)
 	CodeItemNotFound      int32 = 106001
 	CodeItemLocked        int32 = 106002
@@ -137,6 +147,13 @@ var (
 	ErrAssetInsufficient        = New(CodeAssetInsufficient, "err.asset.insufficient", "insufficient assets")
 	ErrAssetBagFullOverflowDeny = New(CodeAssetBagFullOverflowDeny, "err.asset.bag_full", "inventory capacity exceeded")
 	ErrAssetDropNotFound        = New(CodeAssetDropNotFound, "err.asset.drop_not_found", "drop bundle not found")
+
+	ErrCharNameInvalid    = New(CodeCharNameInvalid, "err.character.name_invalid", "character name must be 2-24 visible characters")
+	ErrCharNameSensitive  = New(CodeCharNameSensitive, "err.character.name_sensitive", "character name contains prohibited words")
+	ErrCharNameTaken      = New(CodeCharNameTaken, "err.character.name_taken", "character name is already taken")
+	ErrGuildNameInvalid   = New(CodeGuildNameInvalid, "err.guild.name_invalid", "guild name must be 2-24 visible characters")
+	ErrGuildNameSensitive = New(CodeGuildNameSensitive, "err.guild.name_sensitive", "guild name contains prohibited words")
+	ErrGuildNameTaken     = New(CodeGuildNameTaken, "err.guild.name_taken", "guild name is already taken")
 
 	ErrItemNotFound      = New(CodeItemNotFound, "err.inventory.item_not_found", "item not found")
 	ErrItemLocked        = New(CodeItemLocked, "err.inventory.item_locked", "item is locked")

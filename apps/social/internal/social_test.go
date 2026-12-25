@@ -2,9 +2,11 @@ package social
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
 )
 
@@ -87,5 +89,35 @@ func TestD02SocialCrossGateDeliveryPartyLeaveAndGuildPermissions(t *testing.T) {
 	}
 	if err := svc.KickFromGuild(p2, p3); !errors.Is(err, ErrPermissionDenied) {
 		t.Fatalf("demoted p2 must not kick p3: %v", err)
+	}
+}
+
+func TestI04SocialWordFilterAndGuildNameUniqueness(t *testing.T) {
+	var delivered []ChatMessage
+	svc := NewSocialService(func(_ string, _ identity.CharacterID, msg ChatMessage) {
+		delivered = append(delivered, msg)
+	}, nil)
+	svc.BindOnline(1, "gate-1")
+	svc.BindOnline(2, "gate-1")
+
+	// 1. Sensitive guild name blocked with ErrGuildNameSensitive.
+	if _, err := svc.CreateGuild(1, "GM_Admin_Squad"); !errors.Is(err, errcode.ErrGuildNameSensitive) {
+		t.Fatalf("expected ErrGuildNameSensitive, got %v", err)
+	}
+
+	// 2. Guild name uniqueness ignores case and full-width ASCII.
+	if _, err := svc.CreateGuild(1, "Dawn Knights"); err != nil {
+		t.Fatalf("first CreateGuild failed: %v", err)
+	}
+	if _, err := svc.CreateGuild(2, "ｄａｗｎ knights"); !errors.Is(err, errcode.ErrGuildNameTaken) {
+		t.Fatalf("expected ErrGuildNameTaken for normalized duplicate, got %v", err)
+	}
+
+	// 3. Chat messages mask sensitive words while preserving clean text.
+	if err := svc.SendPrivateChat(1, 2, "Try this b.a.d_word tool!"); err != nil {
+		t.Fatalf("SendPrivateChat failed: %v", err)
+	}
+	if len(delivered) != 1 || strings.Contains(strings.ToLower(delivered[0].Text), "bad") || !strings.Contains(delivered[0].Text, "*") {
+		t.Fatalf("expected chat message masked, got %+v", delivered)
 	}
 }

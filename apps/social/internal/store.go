@@ -5,9 +5,12 @@ import (
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 	"grain_game/apps/shared/mongo_helper"
 	model "grain_game/apps/social/internal/social_model"
 )
+
+const guildNameIndexName = "uniq_guild_name_lower"
 
 // SocialStore persists friend lists and guilds via gsgen incremental updates.
 type SocialStore interface {
@@ -29,6 +32,18 @@ func NewMongoSocialStore(db *mongo.Database) *MongoSocialStore {
 		friends: mongo_helper.WrapCollection[model.FriendListDoc](db.Collection("social_friend")),
 		guilds:  mongo_helper.WrapCollection[model.GuildDoc](db.Collection("social_guild")),
 	}
+}
+
+// EnsureIndexes creates the unique partial index on normalized guild nameLower.
+func (s *MongoSocialStore) EnsureIndexes(ctx context.Context) error {
+	_, err := s.guilds.Raw().Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "nameLower", Value: 1}},
+		Options: options.Index().
+			SetUnique(true).
+			SetName(guildNameIndexName).
+			SetPartialFilterExpression(bson.M{"nameLower": bson.M{"$exists": true, "$gt": ""}}),
+	})
+	return err
 }
 
 func (s *MongoSocialStore) LoadAll(ctx context.Context) ([]*model.FriendListDoc, []*model.GuildDoc, error) {

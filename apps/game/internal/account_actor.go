@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/rpcx"
 	pbi "grain_game/proto/gen/inner"
@@ -101,6 +102,8 @@ func (a *AccountService) CreateCharacter(ctx context.Context, call *accountRPCCa
 		switch {
 		case errors.Is(err, errInvalidCharName):
 			return nil, rpcx.BadRequest("character name must be 2-24 visible characters")
+		case errors.Is(err, errcode.ErrCharNameSensitive), errors.Is(err, errcode.ErrCharNameTaken):
+			return nil, err
 		case errors.Is(err, errInvalidFaction):
 			return nil, rpcx.BadRequest("faction must be 1 (Dawn) or 2 (Ember)")
 		case errors.Is(err, errRequestIDConflict):

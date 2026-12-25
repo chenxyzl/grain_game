@@ -27,6 +27,7 @@ type CharQuest struct {
 type CharBase struct {
 	gsmodel.DirtyModel  `bson:"-"`
 	name                string `bson:"name"`
+	nameLower           string `bson:"nameLower,omitempty"`
 	faction             uint32 `bson:"faction,omitempty"`
 	mapId               string `bson:"mapId,omitempty"`
 	sceneId             string `bson:"sceneId,omitempty"`
