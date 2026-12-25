@@ -29,6 +29,8 @@ var (
 	EntryDenied  = counter("entry_denied", "Movements rejected by cell capacity or closed hotspot")
 	Hotspots     = counter("hotspot_activations", "Hotspot admission checks triggered")
 	Migrations   = counter("region_migrations", "Cross-region entity migrations committed")
+	RateLimited  = counter("gate_rate_limited", "Gate client RPCs rejected by per-connection token bucket")
+	ConnRejected = counter("gate_conn_rejected", "Gate connections rejected due to capacity cap or draining")
 	Connections  = promauto.NewGauge(prometheus.GaugeOpts{Name: "grain_connections", Help: "Open connections"})
 	Frame       = promauto.NewHistogram(prometheus.HistogramOpts{Name: "grain_frame_seconds", Help: "Region frame mailbox processing, excluding deferred border work", Buckets: []float64{.0001, .001, .005, .01, .02, .05, .1, .5}})
 )

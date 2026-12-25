@@ -385,3 +385,119 @@ func (m *MemoryTicketStore) ConsumeTicket(_ context.Context, ticketHash string, 
 }
 
 func (m *MemoryTicketStore) Close() error { return nil }
+
+// MemoryLoginQueue provides an in-memory FIFO LoginQueue for unit tests only.
+type MemoryLoginQueue struct {
+	mu       sync.Mutex
+	waiting  map[string][]identity.AccountID
+	admitted map[string]map[identity.AccountID]time.Time
+	active   map[string]int
+}
+
+func NewMemoryLoginQueue() *MemoryLoginQueue {
+	return &MemoryLoginQueue{
+		waiting:  make(map[string][]identity.AccountID),
+		admitted: make(map[string]map[identity.AccountID]time.Time),
+		active:   make(map[string]int),
+	}
+}
+
+func (q *MemoryLoginQueue) Enqueue(_ context.Context, serverID string, accountID identity.AccountID, capacity int, _ time.Duration, now time.Time) (QueueStatus, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if exp, ok := q.admitted[serverID][accountID]; ok && now.Before(exp) {
+		return QueueStatus{ServerID: serverID, Admitted: true, Total: len(q.waiting[serverID])}, nil
+	}
+	list := q.waiting[serverID]
+	for i, id := range list {
+		if id == accountID {
+			return QueueStatus{ServerID: serverID, Queued: true, Position: i + 1, Ahead: i, Total: len(list)}, nil
+		}
+	}
+	if capacity > 0 && len(list) >= capacity {
+		return QueueStatus{ServerID: serverID, Total: len(list)}, ErrQueueFull
+	}
+	list = append(list, accountID)
+	q.waiting[serverID] = list
+	return QueueStatus{ServerID: serverID, Queued: true, Position: len(list), Ahead: len(list) - 1, Total: len(list)}, nil
+}
+
+func (q *MemoryLoginQueue) Status(_ context.Context, serverID string, accountID identity.AccountID, now time.Time) (QueueStatus, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	list := q.waiting[serverID]
+	if exp, ok := q.admitted[serverID][accountID]; ok && now.Before(exp) {
+		return QueueStatus{ServerID: serverID, Admitted: true, Total: len(list)}, nil
+	}
+	for i, id := range list {
+		if id == accountID {
+			return QueueStatus{ServerID: serverID, Queued: true, Position: i + 1, Ahead: i, Total: len(list)}, nil
+		}
+	}
+	return QueueStatus{ServerID: serverID, Total: len(list)}, nil
+}
+
+func (q *MemoryLoginQueue) Leave(_ context.Context, serverID string, accountID identity.AccountID) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	list := q.waiting[serverID]
+	for i, id := range list {
+		if id == accountID {
+			q.waiting[serverID] = append(list[:i], list[i+1:]...)
+			break
+		}
+	}
+	return nil
+}
+
+func (q *MemoryLoginQueue) AdmitNext(_ context.Context, serverID string, slots int, admitTTL time.Duration, now time.Time) ([]identity.AccountID, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if slots <= 0 {
+		return nil, nil
+	}
+	if admitTTL <= 0 {
+		admitTTL = defaultQueueAdmitTTL
+	}
+	list := q.waiting[serverID]
+	if len(list) == 0 {
+		return nil, nil
+	}
+	if slots > len(list) {
+		slots = len(list)
+	}
+	admitted := append([]identity.AccountID(nil), list[:slots]...)
+	q.waiting[serverID] = list[slots:]
+	if q.admitted[serverID] == nil {
+		q.admitted[serverID] = make(map[identity.AccountID]time.Time)
+	}
+	exp := now.Add(admitTTL)
+	for _, id := range admitted {
+		q.admitted[serverID][id] = exp
+	}
+	return admitted, nil
+}
+
+func (q *MemoryLoginQueue) ConsumeAdmission(_ context.Context, serverID string, accountID identity.AccountID, now time.Time) (bool, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	exp, ok := q.admitted[serverID][accountID]
+	if !ok {
+		return false, nil
+	}
+	delete(q.admitted[serverID], accountID)
+	return now.Before(exp), nil
+}
+
+func (q *MemoryLoginQueue) ActiveCount(_ context.Context, serverID string) (int, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.active[serverID], nil
+}
+
+func (q *MemoryLoginQueue) SetActiveCount(_ context.Context, serverID string, count int) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.active[serverID] = count
+	return nil
+}

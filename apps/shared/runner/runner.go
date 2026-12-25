@@ -61,12 +61,43 @@ func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 	}
 }
 
+const defaultShutdownTimeout = 30 * time.Second
+
+func shutdownTimeout() time.Duration {
+	if raw := os.Getenv("GRAIN_SHUTDOWN_TIMEOUT"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			return d
+		}
+	}
+	return defaultShutdownTimeout
+}
+
 func WaitStop(system *grain.System) error {
+	return WaitStopWithTimeout(system, shutdownTimeout())
+}
+
+// WaitStopWithTimeout waits for SIGINT/SIGTERM or system termination, then performs a bounded
+// graceful Shutdown so hung actors or dependencies never force an unbounded stall before SIGKILL.
+func WaitStopWithTimeout(system *grain.System, timeout time.Duration) error {
 	signals, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	select {
 	case <-signals.Done():
 	case <-system.Done():
 	}
-	return system.Shutdown(context.Background())
+	if timeout <= 0 {
+		timeout = defaultShutdownTimeout
+	}
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), timeout)
+	defer shutCancel()
+	err := system.Shutdown(shutCtx)
+	if err != nil && system.Logger() != nil {
+		system.Logger().Error("bounded graceful shutdown incomplete",
+			"timeout", timeout,
+			"remainingActors", system.ActorCount(),
+			"pendingAsks", system.PendingAskCount(),
+			"err", err,
+		)
+	}
+	return err
 }

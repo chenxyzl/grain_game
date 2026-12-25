@@ -18,11 +18,21 @@ import (
 
 	"github.com/chenxyzl/aconn"
 	"github.com/chenxyzl/grain"
+	"google.golang.org/protobuf/proto"
 	"grain_game/apps/gate/internal/constant"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/metrics"
 	pbi "grain_game/proto/gen/inner"
+	"grain_game/proto/gen/ret"
+)
+
+const (
+	defaultGateDrainTimeout = 10 * time.Second
+	drainPollInterval       = 20 * time.Millisecond
+	drainNoticeChannel      = "system"
+	drainNoticeText         = "server draining for maintenance, please reconnect"
 )
 
 var _ grain.Actor = (*GateServer)(nil)
@@ -51,9 +61,15 @@ type GateServer struct {
 	statsLogInterval   time.Duration
 	serverID           string
 	handshakeTimeout   time.Duration
+	drainTimeout       time.Duration
+	maxConnections     int64
+	rateLimit          RateLimitPolicy
 	allowGuest         atomic.Bool
 	directMove         bool
 	started            atomic.Bool
+	draining           atomic.Bool
+	activeConns        atomic.Int64
+	inFlightRPCs       atomic.Int64
 	disabledRPCs       atomic.Pointer[map[int32]struct{}]
 	transportSrv       atomic.Pointer[aconn.Server]
 	lastStatsLog       time.Time
@@ -79,6 +95,10 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 	if statsInterval <= 0 {
 		statsInterval = 30 * time.Second
 	}
+	drainTimeout := opts.DrainTimeout
+	if drainTimeout <= 0 {
+		drainTimeout = defaultGateDrainTimeout
+	}
 	g := &GateServer{
 		path:               path,
 		host:               host,
@@ -97,6 +117,9 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 		statsLogInterval:   statsInterval,
 		serverID:           opts.ServerID,
 		handshakeTimeout:   timeout,
+		drainTimeout:       drainTimeout,
+		maxConnections:     int64(opts.MaxConnections),
+		rateLimit:          opts.RateLimit,
 		directMove:         opts.DirectMove,
 	}
 	g.allowGuest.Store(opts.AllowGuest)
@@ -149,6 +172,10 @@ func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
 }
 
 func (g *GateServer) handleReadyz(w http.ResponseWriter, _ *http.Request) {
+	if g.draining.Load() {
+		http.Error(w, "gate draining", http.StatusServiceUnavailable)
+		return
+	}
 	sys := g.system()
 	if sys == nil || !ready(sys.Members()) {
 		http.Error(w, "waiting for world", http.StatusServiceUnavailable)
@@ -157,12 +184,81 @@ func (g *GateServer) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (g *GateServer) acquireConnSlot() bool {
+	if g.draining.Load() {
+		metrics.ConnRejected.Inc()
+		return false
+	}
+	if g.maxConnections <= 0 {
+		g.activeConns.Add(1)
+		return true
+	}
+	for {
+		cur := g.activeConns.Load()
+		if cur >= g.maxConnections {
+			metrics.ConnRejected.Inc()
+			return false
+		}
+		if g.activeConns.CompareAndSwap(cur, cur+1) {
+			return true
+		}
+	}
+}
+
+func (g *GateServer) releaseConnSlot() {
+	g.activeConns.Add(-1)
+}
+
+// IsDraining reports whether this Gate is currently draining connections before shutdown.
+func (g *GateServer) IsDraining() bool {
+	return g.draining.Load()
+}
+
+// Drain executes the ordered graceful shutdown sequence:
+//  1. Mark draining (/readyz -> 503, reject new connections);
+//  2. Clear etcd gate_endpoints advertisement so Auth stops routing new players here;
+//  3. Notify connected players to reconnect;
+//  4. Wait up to drainTimeout for all in-flight RPCs to complete before closing sockets.
+func (g *GateServer) Drain(ctx context.Context) {
+	if !g.draining.CompareAndSwap(false, true) {
+		return
+	}
+	if sys := g.system(); sys != nil {
+		clearCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_ = sys.SetNodeExtData(clearCtx, common.GateEndpointsExtKey, "")
+		cancel()
+	}
+	if raw, err := proto.Marshal(&ret.ChatPush{
+		Channel:    drainNoticeChannel,
+		Text:       drainNoticeText,
+		SentAtUnix: time.Now().UTC().Unix(),
+	}); err == nil {
+		g.DeliverDirectPush(&pbi.DirectPush{
+			RecipientCharId: 0,
+			RpcId:           int32(ret.Rpc_ChatPush),
+			Data:            raw,
+		})
+	}
+	deadline := time.Now().Add(g.drainTimeout)
+	for g.inFlightRPCs.Load() > 0 && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(drainPollInterval):
+		}
+	}
+}
+
 type guestUpgrade struct {
 	uid    string
 	player *grain.ActorRef
 }
 
 func (g *GateServer) wsUpgradeHook(r *http.Request) (any, int, error) {
+	if g.draining.Load() {
+		metrics.ConnRejected.Inc()
+		return nil, http.StatusServiceUnavailable, errors.New("gate draining")
+	}
 	// Tickets must never be passed in URL query strings.
 	if r.URL.Query().Has("ticket") {
 		return nil, http.StatusBadRequest, errors.New("ticket must be sent in WebSocket first frame")
@@ -451,6 +547,9 @@ func (g *GateServer) Started() error {
 }
 
 func (g *GateServer) PreStop() {
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), g.drainTimeout)
+	g.Drain(drainCtx)
+	drainCancel()
 	g.System().Unsubscribe(g.Self(), &pbi.RegionBatch{})
 	g.System().Unsubscribe(g.Self(), &pbi.SessionKick{})
 	g.System().Unsubscribe(g.Self(), &pbi.DirectPush{})

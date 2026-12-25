@@ -65,6 +65,9 @@ func (h *HTTPServer) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/login", h.handleLogin)
 	mux.HandleFunc("POST /v1/logout", h.handleLogout)
 	mux.HandleFunc("GET /v1/session", h.handleSession)
+	mux.HandleFunc("POST /v1/queue", h.handleQueueEnqueue)
+	mux.HandleFunc("GET /v1/queue", h.handleQueueStatus)
+	mux.HandleFunc("DELETE /v1/queue", h.handleQueueLeave)
 	mux.HandleFunc("POST /v1/tickets", h.handleIssueTicket)
 	mux.HandleFunc("POST /v1/internal/tickets/consume", h.requireInternal(h.handleConsumeTicket))
 	mux.HandleFunc("GET /v1/admin/accounts", h.requireAdmin(h.handleAdminLookupAccount))
@@ -119,6 +122,41 @@ func (h *HTTPServer) handleRegister(w http.ResponseWriter, r *http.Request) {
 		"accountId": acc.ID,
 		"username":  acc.Username,
 	})
+}
+
+func (h *HTTPServer) handleQueueEnqueue(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ServerID string `json:"serverId"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON request")
+		return
+	}
+	st, err := h.svc.EnqueueServer(r.Context(), bearerToken(r), req.ServerID)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (h *HTTPServer) handleQueueStatus(w http.ResponseWriter, r *http.Request) {
+	serverID := strings.TrimSpace(r.URL.Query().Get("serverId"))
+	st, err := h.svc.QueueStatusFor(r.Context(), bearerToken(r), serverID)
+	if err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (h *HTTPServer) handleQueueLeave(w http.ResponseWriter, r *http.Request) {
+	serverID := strings.TrimSpace(r.URL.Query().Get("serverId"))
+	if err := h.svc.LeaveQueue(r.Context(), bearerToken(r), serverID); err != nil {
+		h.writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *HTTPServer) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -419,11 +457,27 @@ func (h *HTTPServer) writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_server_state", "status must be online, busy, or maintenance")
 	case errors.Is(err, ErrServerNotFound):
 		writeError(w, http.StatusBadRequest, "server_not_found", "unknown target server")
+	case errors.Is(err, ErrQueueFull):
+		writeError(w, http.StatusServiceUnavailable, "queue_full", "login queue is full")
+	case errors.Is(err, ErrQueueUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "queue_unavailable", "login queue unavailable")
 	case errors.Is(err, ErrAccountNotFound):
 		writeError(w, http.StatusNotFound, "account_not_found", "account not found")
 	case errors.Is(err, ErrStoreUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "auth dependency unavailable")
 	default:
+		var qErr QueueRequiredError
+		if errors.As(err, &qErr) {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"code":     "server_queue_required",
+				"message":  qErr.Error(),
+				"serverId": qErr.Status.ServerID,
+				"position": qErr.Status.Position,
+				"ahead":    qErr.Status.Ahead,
+				"total":    qErr.Status.Total,
+			})
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 	}
 }

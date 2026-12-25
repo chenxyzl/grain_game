@@ -46,6 +46,10 @@ type ServiceOptions struct {
 	Argon2            security.Argon2Params
 	Tickets           TicketStore
 	Directory         GateDirectory // Gate discovery source (etcd or static)
+	Queue             LoginQueue    // Optional FIFO login queue when QueueMaxOnline > 0
+	QueueMaxOnline    int
+	QueueCapacity     int
+	QueueTTL          time.Duration
 	Now               func() time.Time
 	Logger            *slog.Logger
 }
@@ -56,6 +60,12 @@ func (o ServiceOptions) withDefaults() ServiceOptions {
 	}
 	if o.TicketTTL <= 0 {
 		o.TicketTTL = 30 * time.Second
+	}
+	if o.QueueCapacity <= 0 {
+		o.QueueCapacity = defaultQueueCapacity
+	}
+	if o.QueueTTL <= 0 {
+		o.QueueTTL = defaultQueueTTL
 	}
 	if o.LoginIPLimit <= 0 {
 		o.LoginIPLimit = 20
@@ -254,6 +264,28 @@ func (s *Service) IssueTicket(ctx context.Context, rawSessionToken, serverID, re
 	if err != nil {
 		return nil, err
 	}
+	// If Login Queue admission control is enabled and server is at capacity, require an active
+	// FIFO admission pass; otherwise enqueue the account cleanly and return QueueRequiredError.
+	if s.opts.Queue != nil && s.opts.QueueMaxOnline > 0 {
+		now := s.opts.Now()
+		admitted, err := s.opts.Queue.ConsumeAdmission(ctx, serverID, info.AccountID, now)
+		if err != nil {
+			return nil, ErrStoreUnavailable
+		}
+		if !admitted {
+			active, err := s.opts.Queue.ActiveCount(ctx, serverID)
+			if err != nil {
+				return nil, ErrStoreUnavailable
+			}
+			if active >= s.opts.QueueMaxOnline {
+				st, qErr := s.opts.Queue.Enqueue(ctx, serverID, info.AccountID, s.opts.QueueCapacity, s.opts.QueueTTL, now)
+				if qErr != nil {
+					return nil, qErr
+				}
+				return nil, QueueRequiredError{Status: st}
+			}
+		}
+	}
 	acc, err := s.store.GetAccountByID(ctx, info.AccountID)
 	if err != nil {
 		return nil, err
@@ -368,6 +400,54 @@ func validatePassword(password string) error {
 		return ErrInvalidPassword
 	}
 	return nil
+}
+
+// EnqueueServer places an authenticated account into the FIFO login queue for serverID.
+func (s *Service) EnqueueServer(ctx context.Context, rawSessionToken, serverID string) (QueueStatus, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return QueueStatus{}, ErrServerNotFound
+	}
+	info, err := s.ValidateSession(ctx, rawSessionToken)
+	if err != nil {
+		return QueueStatus{}, err
+	}
+	if s.opts.Queue == nil {
+		return QueueStatus{ServerID: serverID, Admitted: true}, nil
+	}
+	return s.opts.Queue.Enqueue(ctx, serverID, info.AccountID, s.opts.QueueCapacity, s.opts.QueueTTL, s.opts.Now())
+}
+
+// QueueStatusFor returns the caller's current FIFO queue position for serverID.
+func (s *Service) QueueStatusFor(ctx context.Context, rawSessionToken, serverID string) (QueueStatus, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return QueueStatus{}, ErrServerNotFound
+	}
+	info, err := s.ValidateSession(ctx, rawSessionToken)
+	if err != nil {
+		return QueueStatus{}, err
+	}
+	if s.opts.Queue == nil {
+		return QueueStatus{ServerID: serverID, Admitted: true}, nil
+	}
+	return s.opts.Queue.Status(ctx, serverID, info.AccountID, s.opts.Now())
+}
+
+// LeaveQueue removes the caller from serverID's FIFO waiting queue.
+func (s *Service) LeaveQueue(ctx context.Context, rawSessionToken, serverID string) error {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return ErrServerNotFound
+	}
+	info, err := s.ValidateSession(ctx, rawSessionToken)
+	if err != nil {
+		return err
+	}
+	if s.opts.Queue == nil {
+		return nil
+	}
+	return s.opts.Queue.Leave(ctx, serverID, info.AccountID)
 }
 
 func (s *Service) checkRate(ctx context.Context, key string, limit int, now time.Time) error {

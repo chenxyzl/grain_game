@@ -20,15 +20,24 @@ import (
 var (
 	errGateAuthUnavailable = errors.New("auth verifier unavailable")
 	errGateConnRejected    = errors.New("connection rejected")
+	errGateOverloaded      = errors.New("gate connection limit reached or draining")
+	errGateRateFlood       = errors.New("connection closed due to rate limit flood")
 )
 
-// formalConnState 维护正式登录连接的握手超时器、已认证会话、租约复核与 AOI 订阅清理句柄。
+const (
+	codeRateLimitExceeded = 429
+	msgRateLimitExceeded  = "rate limit exceeded"
+)
+
+// formalConnState 维护正式登录连接的握手超时器、已认证会话、限流器、租约复核与 AOI 订阅清理句柄。
 type formalConnState struct {
-	sock        *socket
-	verified    *VerifiedSession
-	sess        *grain.ActorRef
-	authed      atomic.Bool
-	rejected    bool
+	sock      *socket
+	verified  *VerifiedSession
+	sess      *grain.ActorRef
+	limiter   *connRateLimiter
+	authed    atomic.Bool
+	rejected  bool
+	slotHeld  bool
 	hsTimer   *time.Timer
 	stopLease context.CancelFunc
 	stopWatch func()
@@ -42,10 +51,12 @@ func (st *formalConnState) stopArea() {
 }
 
 type guestConnState struct {
-	uid         string
-	sock        *socket
-	sess        *grain.ActorRef
+	uid       string
+	sock      *socket
+	sess      *grain.ActorRef
+	limiter   *connRateLimiter
 	joined    bool
+	slotHeld  bool
 	stopWatch func()
 }
 
@@ -67,27 +78,40 @@ func (g *GateServer) ConnectionHandler() aconn.Handler {
 
 // onConnOpen 在新连接建立时初始化状态：正式连接必须启动握手超时定时器，超时未完成首帧票据认证则强制断连。
 func (g *GateServer) onConnOpen(c aconn.Conn) error {
+	if !g.acquireConnSlot() {
+		return errGateOverloaded
+	}
+	now := time.Now()
 	if gu, ok := c.UserData().(guestUpgrade); ok {
 		sys := g.system()
 		if sys == nil {
+			g.releaseConnSlot()
 			return errGateAuthUnavailable
 		}
 		sess, err := sys.Spawn(func() grain.Actor { return &session{player: gu.player, isDisabled: g.IsRPCDisabled} }, grain.WithKindName(common.SessionKind))
 		if err != nil {
+			g.releaseConnSlot()
 			return err
 		}
 		c.SetUserData(&guestConnState{
-			uid:  gu.uid,
-			sock: &socket{conn: c},
-			sess: sess,
+			uid:      gu.uid,
+			sock:     &socket{conn: c},
+			sess:     sess,
+			limiter:  newConnRateLimiter(g.rateLimit, now),
+			slotHeld: true,
 		})
 		metrics.Connections.Inc()
 		return nil
 	}
 	if g.verifier == nil {
+		g.releaseConnSlot()
 		return errGateAuthUnavailable
 	}
-	st := &formalConnState{sock: &socket{conn: c}}
+	st := &formalConnState{
+		sock:     &socket{conn: c},
+		limiter:  newConnRateLimiter(g.rateLimit, now),
+		slotHeld: true,
+	}
 	timeout := g.handshakeTimeout
 	if timeout <= 0 {
 		timeout = defaultHandshakeTimeout
@@ -124,6 +148,14 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 	if err := proto.Unmarshal(data, req); err != nil {
 		return err
 	}
+	if allowed, kick := st.limiter.Allow(req.RpcId, time.Now()); !allowed {
+		metrics.RateLimited.Inc()
+		_ = st.sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: codeRateLimitExceeded, Msg: msgRateLimitExceeded})
+		if kick {
+			return errGateRateFlood
+		}
+		return nil
+	}
 	if req.RpcId == int32(ret.Rpc_WatchArea) {
 		opt := new(ret.WatchArea_Request)
 		ack := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
@@ -144,9 +176,11 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 		}
 		return nil
 	}
+	g.inFlightRPCs.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	reply, err := grain.Ask[*ret.ReplyPack](ctx, st.sess, req)
 	cancel()
+	g.inFlightRPCs.Add(-1)
 	if err != nil {
 		return err
 	}
@@ -195,6 +229,17 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 	if err := proto.Unmarshal(data, req); err != nil {
 		return err
 	}
+	if allowed, kick := st.limiter.Allow(req.RpcId, time.Now()); !allowed {
+		metrics.RateLimited.Inc()
+		_ = st.sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: codeRateLimitExceeded, Msg: msgRateLimitExceeded})
+		if kick {
+			if g.system() != nil {
+				g.Logger().Warn("gate connection closed due to rate limit flood", "accountId", st.verified.AccountID, "rpcId", req.RpcId)
+			}
+			return errGateRateFlood
+		}
+		return nil
+	}
 	if req.RpcId == int32(ret.Rpc_AuthHandshake) {
 		return st.sock.send(&ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId, Code: 400, Msg: "already authenticated"})
 	}
@@ -226,9 +271,11 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 		st.stopArea()
 		g.unbindCharSocket(st.verified.CharacterID(), st.sock)
 	}
+	g.inFlightRPCs.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	reply, err := grain.Ask[*ret.ReplyPack](ctx, st.sess, req)
 	cancel()
+	g.inFlightRPCs.Add(-1)
 	if err != nil {
 		return err
 	}
@@ -241,9 +288,12 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 }
 
 func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
-	defer metrics.Connections.Dec()
 	switch st := c.UserData().(type) {
 	case *guestConnState:
+		if st.slotHeld {
+			g.releaseConnSlot()
+			metrics.Connections.Dec()
+		}
 		st.stopArea()
 		if st.sess != nil {
 			if sys := g.system(); sys != nil {
@@ -251,6 +301,10 @@ func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
 			}
 		}
 	case *formalConnState:
+		if st.slotHeld {
+			g.releaseConnSlot()
+			metrics.Connections.Dec()
+		}
 		if st.hsTimer != nil {
 			st.hsTimer.Stop()
 		}

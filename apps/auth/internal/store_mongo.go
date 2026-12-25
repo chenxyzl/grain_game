@@ -269,25 +269,26 @@ func (s *MongoStore) Close() error {
 }
 
 // OpenStores connects to MongoDB and Redis using private configuration.
-func OpenStores() (*MongoStore, *security.RedisRateLimiter, *RedisTicketStore, error) {
+func OpenStores() (*MongoStore, *security.RedisRateLimiter, *RedisTicketStore, *RedisLoginQueue, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	client, db, err := mongo_helper.Connect(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	store, err := NewMongoStore(ctx, client, db.Name())
 	if err != nil {
 		_ = client.Disconnect(context.Background())
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	pool, err := security.OpenRedisPool()
 	if err != nil {
 		_ = store.Close()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	app := config.Get().GetApp()
 	limiter := security.NewRedisRateLimiter(pool, app+":auth:rl", ErrStoreUnavailable, true)
 	tickets := NewRedisTicketStore(pool, app+":auth:ticket")
-	return store, limiter, tickets, nil
+	queue := NewRedisLoginQueue(pool, app+":auth")
+	return store, limiter, tickets, queue, nil
 }

@@ -22,8 +22,11 @@ type AuthSettings struct {
 	Servers       string `json:"servers"`
 	TLSCert       string `json:"tlsCert"`
 	TLSKey        string `json:"tlsKey"`
-	AdminToken    string `json:"adminToken"`
-	InternalToken string `json:"internalToken"`
+	AdminToken     string `json:"adminToken"`
+	InternalToken  string `json:"internalToken"`
+	QueueMaxOnline int    `json:"queueMaxOnline"`
+	QueueCapacity  int    `json:"queueCapacity"`
+	QueueTTL       string `json:"queueTTL"`
 }
 
 // String redacts secrets so accidental logging never leaks credentials.
@@ -48,9 +51,14 @@ type GateSettings struct {
 	AuthCACert       string `json:"authCaCert"`
 	AllowGuest       *bool  `json:"allowGuest"`
 	DirectMove       *bool  `json:"directMove"`
-	HandshakeTimeout string `json:"handshakeTimeout"`
-	LeaseInterval    string `json:"leaseInterval"`
-	StatsInterval    string `json:"statsInterval"`
+	HandshakeTimeout    string `json:"handshakeTimeout"`
+	LeaseInterval       string `json:"leaseInterval"`
+	StatsInterval       string `json:"statsInterval"`
+	MaxConnections      int    `json:"maxConnections"`
+	RateLimitRPS        int    `json:"rateLimitRPS"`
+	RateLimitBurst      int    `json:"rateLimitBurst"`
+	RateLimitMaxStrikes int    `json:"rateLimitMaxStrikes"`
+	DrainTimeout        string `json:"drainTimeout"`
 }
 
 // String redacts secrets so accidental logging never leaks KCP keys.
@@ -128,6 +136,7 @@ func (d *databases) applyEnv() {
 		"GRAIN_AUTH_TLS_KEY":           &d.Auth.TLSKey,
 		"GRAIN_AUTH_ADMIN_TOKEN":       &d.Auth.AdminToken,
 		"GRAIN_AUTH_INTERNAL_TOKEN":    &d.Auth.InternalToken,
+		"GRAIN_AUTH_QUEUE_TTL":         &d.Auth.QueueTTL,
 		"GRAIN_GATE_HOST":              &d.Gate.Host,
 		"GRAIN_GATE_PUBLIC_HOST":       &d.Gate.PublicHost,
 		"GRAIN_GATE_PORT":              &d.Gate.Port,
@@ -143,6 +152,7 @@ func (d *databases) applyEnv() {
 		"GRAIN_GATE_HANDSHAKE_TIMEOUT": &d.Gate.HandshakeTimeout,
 		"GRAIN_GATE_LEASE_INTERVAL":    &d.Gate.LeaseInterval,
 		"GRAIN_GATE_STATS_INTERVAL":    &d.Gate.StatsInterval,
+		"GRAIN_GATE_DRAIN_TIMEOUT":     &d.Gate.DrainTimeout,
 		"GRAIN_ADMIN_ADDR":               &d.Admin.Addr,
 		"GRAIN_ADMIN_AUTH_URL":           &d.Admin.AuthURL,
 		"GRAIN_ADMIN_AUTH_CA_CERT":       &d.Admin.AuthCACert,
@@ -169,6 +179,12 @@ func (d *databases) applyEnv() {
 		"GRAIN_CLOCK_DAILY_RESET_HOUR":     &d.Clock.DailyResetHour,
 		"GRAIN_CLOCK_DAILY_RESET_MINUTE":   &d.Clock.DailyResetMinute,
 		"GRAIN_CLOCK_WEEKLY_RESET_WEEKDAY": &d.Clock.WeeklyResetWeekday,
+		"GRAIN_GATE_MAX_CONNECTIONS":       &d.Gate.MaxConnections,
+		"GRAIN_GATE_RATE_LIMIT_RPS":        &d.Gate.RateLimitRPS,
+		"GRAIN_GATE_RATE_LIMIT_BURST":      &d.Gate.RateLimitBurst,
+		"GRAIN_GATE_RATE_LIMIT_STRIKES":    &d.Gate.RateLimitMaxStrikes,
+		"GRAIN_AUTH_QUEUE_MAX_ONLINE":      &d.Auth.QueueMaxOnline,
+		"GRAIN_AUTH_QUEUE_CAPACITY":        &d.Auth.QueueCapacity,
 	} {
 		if raw, ok := os.LookupEnv(name); ok {
 			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {

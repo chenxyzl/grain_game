@@ -44,7 +44,7 @@ func main() {
 		if cfg.TLSCert == "" || cfg.TLSKey == "" {
 			panic("auth TLS certificate and key are required (auth.tlsCert / auth.tlsKey or GRAIN_AUTH_TLS_CERT / GRAIN_AUTH_TLS_KEY)")
 		}
-		store, limiter, tickets, err := internal.OpenStores()
+		store, limiter, tickets, redisQueue, err := internal.OpenStores()
 		if err != nil {
 			panic(err)
 		}
@@ -77,10 +77,24 @@ func main() {
 		}
 		defer dir.Close()
 
+		var queueTTL time.Duration
+		if cfg.QueueTTL != "" {
+			if d, err := time.ParseDuration(cfg.QueueTTL); err == nil && d > 0 {
+				queueTTL = d
+			}
+		}
+		var loginQueue internal.LoginQueue
+		if cfg.QueueMaxOnline > 0 {
+			loginQueue = redisQueue
+		}
 		svc := internal.NewService(store, limiter, internal.ServiceOptions{
-			Tickets:   tickets,
-			Directory: dir,
-			Logger:    safeLog,
+			Tickets:        tickets,
+			Directory:      dir,
+			Queue:          loginQueue,
+			QueueMaxOnline: cfg.QueueMaxOnline,
+			QueueCapacity:  cfg.QueueCapacity,
+			QueueTTL:       queueTTL,
+			Logger:         safeLog,
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
 		srv := internal.NewTLSHTTPServer(cfg.Addr, handler)

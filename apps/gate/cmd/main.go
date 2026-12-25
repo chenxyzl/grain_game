@@ -76,14 +76,25 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 		directMove = *gateCfg.DirectMove
 	}
 	opts := internal.GateOptions{
-		TLSCert:    gateCfg.TLSCert,
-		TLSKey:     gateCfg.TLSKey,
-		PublicHost: gateCfg.PublicHost,
-		TCPPort:    gateCfg.TCPPort,
-		KCPPort:    gateCfg.KCPPort,
-		KCPKey:     gateCfg.KCPKey,
-		ServerID:   serverID,
-		DirectMove: directMove,
+		TLSCert:        gateCfg.TLSCert,
+		TLSKey:         gateCfg.TLSKey,
+		PublicHost:     gateCfg.PublicHost,
+		TCPPort:        gateCfg.TCPPort,
+		KCPPort:        gateCfg.KCPPort,
+		KCPKey:         gateCfg.KCPKey,
+		ServerID:       serverID,
+		DirectMove:     directMove,
+		MaxConnections: gateCfg.MaxConnections,
+		RateLimit: internal.RateLimitPolicy{
+			RPS:        gateCfg.RateLimitRPS,
+			Burst:      gateCfg.RateLimitBurst,
+			MaxStrikes: gateCfg.RateLimitMaxStrikes,
+		},
+	}
+	if gateCfg.DrainTimeout != "" {
+		if d, err := time.ParseDuration(gateCfg.DrainTimeout); err == nil && d > 0 {
+			opts.DrainTimeout = d
+		}
 	}
 	if gateCfg.KCPFEC != "" {
 		if dStr, pStr, ok := strings.Cut(gateCfg.KCPFEC, ","); ok {

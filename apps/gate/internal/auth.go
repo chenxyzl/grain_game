@@ -34,10 +34,13 @@ type GateOptions struct {
 	Verifier           TicketVerifier
 	LeaseCheckInterval time.Duration
 	StatsLogInterval   time.Duration
-	ServerID           string
-	HandshakeTimeout   time.Duration
-	AllowGuest         bool
-	DirectMove         bool
+	ServerID            string
+	HandshakeTimeout    time.Duration
+	AllowGuest          bool
+	DirectMove          bool
+	MaxConnections      int
+	RateLimit           RateLimitPolicy
+	DrainTimeout        time.Duration
 }
 
 // VerifiedSession holds server-verified identity bound to an authenticated Gate connection.
