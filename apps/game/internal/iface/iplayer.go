@@ -27,6 +27,7 @@ type IPlayer interface {
 	CharID() identity.CharacterID
 	AccountID() identity.AccountID
 	ServerID() string
+	CreatedAt() time.Time
 	MarkDeleted(now time.Time) bool
 	Save(ctx context.Context, mode SaveMode) error
 	ClientDispatcher() *rpcx.Dispatcher[*ClientCall]

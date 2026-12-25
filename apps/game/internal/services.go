@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/chenxyzl/arank"
@@ -20,14 +21,56 @@ import (
 )
 
 type Services struct {
-	client     *mongo.Client
-	pool       *redis.Pool
-	board      *arank.Service
-	players    *mongo.Collection // legacy guests only
-	characters *mongo.Collection
-	charStore  CharacterStore
-	gameplay   *GameplayHub
-	publish    func(msg proto.Message)
+	client       *mongo.Client
+	pool         *redis.Pool
+	board        *arank.Service
+	players      *mongo.Collection // legacy guests only
+	characters   *mongo.Collection
+	charStore    CharacterStore
+	gameplay     *GameplayHub
+	offlineInbox *OfflineInboxService
+	onlineChars  sync.Map // identity.CharacterID -> int64 (leaseUntilUnix; 0 means unbounded until offline)
+	publish      func(msg proto.Message)
+}
+
+// MarkCharOnline records a character's active online lease in the lock-free node presence cache.
+func (s *Services) MarkCharOnline(charID identity.CharacterID, leaseUntilUnix int64) {
+	if s == nil || charID <= 0 {
+		return
+	}
+	s.onlineChars.Store(charID, leaseUntilUnix)
+}
+
+// MarkCharOffline removes a character from the lock-free node presence cache.
+func (s *Services) MarkCharOffline(charID identity.CharacterID) {
+	if s == nil || charID <= 0 {
+		return
+	}
+	s.onlineChars.Delete(charID)
+}
+
+// IsCharOnline reports whether charID is currently known to be online (lock-free O(1) read).
+func (s *Services) IsCharOnline(charID identity.CharacterID) bool {
+	if s == nil || charID <= 0 {
+		return false
+	}
+	raw, ok := s.onlineChars.Load(charID)
+	if !ok {
+		return false
+	}
+	leaseUntil, _ := raw.(int64)
+	if leaseUntil > 0 && time.Now().UTC().Unix() >= leaseUntil {
+		s.onlineChars.Delete(charID)
+		return false
+	}
+	return true
+}
+
+func (s *Services) mailService() *MailService {
+	if s == nil || s.gameplay == nil {
+		return nil
+	}
+	return s.gameplay.Mail()
 }
 
 func OpenServices() (*Services, error) {
@@ -70,7 +113,21 @@ func OpenServices() (*Services, error) {
 		s.Close()
 		return nil, err
 	}
+	inboxStore, err := NewMongoOfflineInboxStore(ctx, client.Database(app))
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	offlineInbox, err := NewOfflineInboxService(inboxStore, OfflineInboxOptions{})
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.offlineInbox = offlineInbox
 	mailSvc := NewMailService(mailStore, MailServiceOptions{
+		IsRecipientOnline: func(toUID uint64) bool {
+			return s.IsCharOnline(identity.CharacterID(toUID))
+		},
 		OnNewMail: func(toUID uint64, notify *ret.NewMailNotify) {
 			if s.publish == nil {
 				return

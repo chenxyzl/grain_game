@@ -89,6 +89,7 @@ type Character struct {
 	serverId           string            `bson:"serverId,omitempty"`
 	requestId          string            `bson:"requestId,omitempty"`
 	saveVersion        int64             `bson:"saveVersion"`
+	createdAt          int64             `bson:"createdAt,omitempty"`
 	deleted            bool              `bson:"deleted,omitempty"`
 	deletedAt          int64             `bson:"deletedAt,omitempty"`
 	starterInit        bool              `bson:"starterInit,omitempty"`

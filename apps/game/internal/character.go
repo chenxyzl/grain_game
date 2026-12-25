@@ -177,6 +177,7 @@ func (m *MongoCharacterStore) CreateWithFaction(ctx context.Context, owner ident
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
 		c.SetSaveVersion(1)
+		c.SetCreatedAt(time.Now().UTC().Unix())
 		base := c.EnsureBase()
 		base.SetName(name)
 		base.SetFaction(faction)

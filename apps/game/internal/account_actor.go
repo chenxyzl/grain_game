@@ -319,16 +319,25 @@ func (a *accountActor) scheduleGraceTimer(accID identity.AccountID, connGen int6
 	}
 }
 
-func (a *accountActor) notifyAdminPresence(accID identity.AccountID, st *AccountOnlineState, offline bool) {
+func (a *accountActor) notifyAdminPresence(accID identity.AccountID, charID identity.CharacterID, st *AccountOnlineState, offline bool) {
+	if offline {
+		a.services.MarkCharOffline(charID)
+	} else if st != nil {
+		a.services.MarkCharOnline(st.CharacterID, st.LeaseUntil.Unix())
+	}
 	sys := a.System()
 	if sys == nil {
 		return
 	}
-	ref, err := sys.ClusterRef(common.AdminKind, "global")
+	ref, err := sys.ClusterRef(common.AdminKind, common.AdminSingletonName)
 	if err != nil {
 		return
 	}
-	upd := &pbi.OnlinePresenceUpdate{AccountId: int64(accID), Offline: offline}
+	upd := &pbi.OnlinePresenceUpdate{
+		AccountId:   int64(accID),
+		CharacterId: int64(charID),
+		Offline:     offline,
+	}
 	if st != nil {
 		upd.CharacterId = int64(st.CharacterID)
 		upd.SessionId = string(st.SessionID)
@@ -363,7 +372,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 						leaseUnix = st.LeaseUntil.Unix()
 					}
 					a.scheduleLeaseTimer(accID, msg.ConnGen)
-					a.notifyAdminPresence(accID, st, false)
+					a.notifyAdminPresence(accID, charID, st, false)
 					prep := &pbi.PlayerPrepare{
 						AccountId:      msg.AccountId,
 						CharacterId:    rep.BoundCharacterId,
@@ -378,23 +387,21 @@ func (a *accountActor) Receive(ctx grain.Context) {
 						prep.SpawnY = out.Spawn.Y
 						prep.NonCombat = out.Spawn.NonCombat
 					}
-					if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
-						if snap, sErr := a.AskContext[*pbi.AttrSnapshot](reqCtx, pRef, prep); sErr == nil && snap != nil {
-							if aRef, aErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
-								_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, aRef, snap)
-							}
+					if snap, sErr := askPlayerWithReactivationRetry[*pbi.AttrSnapshot](reqCtx, a.System(), charID, prep); sErr == nil && snap != nil {
+						if aRef, aErr := a.System().ClusterRef(common.AvatarKind, FormalActorName(charID)); aErr == nil {
+							_, _ = a.AskContext[*pbi.AttrSyncReply](reqCtx, aRef, snap)
 						}
 					}
 				}
 			case ret.Rpc_LeaveWorld:
 				if rep.LeftWorld && msg.BoundCharacterId > 0 {
 					a.cancelTimers()
-					a.notifyAdminPresence(accID, nil, true)
 					charID := identity.CharacterID(msg.BoundCharacterId)
+					a.notifyAdminPresence(accID, charID, nil, true)
 					if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
 						_, _ = a.AskContext[*pbi.PlayerFlushReply](reqCtx, pRef, &pbi.PlayerFlush{
 							CharacterId: msg.BoundCharacterId,
-							Reason:      "leave_world",
+							Reason:      FlushReasonLeaveWorld,
 						})
 					}
 				}
@@ -427,7 +434,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 			return
 		}
 		a.scheduleLeaseTimer(accID, msg.ConnGen)
-		a.notifyAdminPresence(accID, a.online.State(accID), false)
+		a.notifyAdminPresence(accID, charID, a.online.State(accID), false)
 		if charID > 0 {
 			if pRef, pErr := a.System().ClusterRef(common.PlayerKind, FormalActorName(charID)); pErr == nil {
 				pRef.Tell(&pbi.PlayerSessionSync{
@@ -446,12 +453,12 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		released := a.online.SweepExpired(reqCtx, spawner)
 		if len(released) > 0 {
 			a.cancelTimers()
-			a.notifyAdminPresence(identity.AccountID(msg.AccountId), nil, true)
 			for _, cid := range released {
+				a.notifyAdminPresence(identity.AccountID(msg.AccountId), cid, nil, true)
 				if pRef, err := a.System().ClusterRef(common.PlayerKind, FormalActorName(cid)); err == nil {
 					_, _ = a.AskContext[*pbi.PlayerFlushReply](reqCtx, pRef, &pbi.PlayerFlush{
 						CharacterId: int64(cid),
-						Reason:      "session_expired",
+						Reason:      FlushReasonSessionExpired,
 					})
 				}
 			}
@@ -461,7 +468,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		accID := identity.AccountID(msg.AccountId)
 		a.cancelTimers()
 		if st, ok := a.online.ForceEvict(accID); ok {
-			a.notifyAdminPresence(accID, nil, true)
+			a.notifyAdminPresence(accID, st.CharacterID, nil, true)
 			ctx.Reply(&pbi.AccountForceEvictReply{
 				Evicted:     true,
 				CharacterId: int64(st.CharacterID),

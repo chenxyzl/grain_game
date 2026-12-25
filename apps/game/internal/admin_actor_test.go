@@ -34,7 +34,7 @@ func TestGameAdminHandlerLifecycleItemsMailAndOps(t *testing.T) {
 	}
 	charID := identity.CharacterID(ch.GetId())
 
-	adminRef, err := sys.ClusterRef(common.AdminKind, "singleton")
+	adminRef, err := sys.ClusterRef(common.AdminKind, common.AdminSingletonName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestAdminHandlerRoutesSingleCharacterOpsAndFlushesOnKick(t *testing.T) {
 
 	var routedActions []string
 	var flushedChars []identity.CharacterID
-	h := NewAdminHandler(store, online, nil)
+	h := NewAdminHandler(store, online, nil, nil)
 	h.execPlayerOp = func(_ context.Context, target identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply {
 		if target != charID || op.CharacterId != int64(charID) {
 			t.Fatalf("unexpected route target: target=%d op=%+v", target, op)

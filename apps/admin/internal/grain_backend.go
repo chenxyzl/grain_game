@@ -72,7 +72,7 @@ func (b *GrainClusterBackend) GameAdminCall(ctx context.Context, cmd *pbi.AdminC
 	if b.sys == nil {
 		return nil, errors.New("grain system unavailable")
 	}
-	ref, err := b.sys.ClusterRef(common.AdminKind, "singleton")
+	ref, err := b.sys.ClusterRef(common.AdminKind, common.AdminSingletonName)
 	if err != nil {
 		return nil, err
 	}

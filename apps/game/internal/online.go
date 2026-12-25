@@ -246,6 +246,33 @@ func (m *OnlineSessionManager) ListActive() []AccountOnlineState {
 	return out
 }
 
+// FindByCharacter returns the active (non-expired) online session binding for charID, if any.
+func (m *OnlineSessionManager) FindByCharacter(charID identity.CharacterID) (AccountOnlineState, bool) {
+	if charID <= 0 {
+		return AccountOnlineState{}, false
+	}
+	now := m.opts.Now()
+	for _, st := range m.states {
+		if st == nil || st.CharacterID != charID {
+			continue
+		}
+		if st.GraceUntil != nil && !now.Before(*st.GraceUntil) {
+			continue
+		}
+		if st.DisconnectedAt == nil && !st.LeaseUntil.IsZero() && !now.Before(st.LeaseUntil) {
+			continue
+		}
+		return *st, true
+	}
+	return AccountOnlineState{}, false
+}
+
+// IsCharacterOnline reports whether charID currently holds an active online session or reconnect grace window.
+func (m *OnlineSessionManager) IsCharacterOnline(charID identity.CharacterID) bool {
+	_, ok := m.FindByCharacter(charID)
+	return ok
+}
+
 func (m *OnlineSessionManager) ForceEvict(accountID identity.AccountID) (AccountOnlineState, bool) {
 	cur, ok := m.states[accountID]
 	if !ok || cur == nil {

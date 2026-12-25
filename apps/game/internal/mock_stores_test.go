@@ -53,6 +53,7 @@ func cloneChar(c *model.Character) *model.Character {
 		cp.SetServerId(c.GetServerId())
 		cp.SetRequestId(c.GetRequestId())
 		cp.SetSaveVersion(c.GetSaveVersion())
+		cp.SetCreatedAt(c.GetCreatedAt())
 		cp.SetDeleted(c.GetDeleted())
 		cp.SetDeletedAt(c.GetDeletedAt())
 		cp.SetStarterInit(c.GetStarterInit())
@@ -146,6 +147,7 @@ func (m *MemoryCharacterStore) CreateWithFaction(_ context.Context, owner identi
 		c.SetOwner(int64(owner))
 		c.SetSchema(characterSchema)
 		c.SetSaveVersion(1)
+		c.SetCreatedAt(time.Now().UTC().Unix())
 		c.SetServerId(serverID)
 		c.SetRequestId(requestID)
 		base := c.EnsureBase()
@@ -262,13 +264,14 @@ func (m *MemoryCharacterStore) SaveCharacterFull(_ context.Context, doc *model.C
 
 // MemoryMailStore provides an in-memory MailStore for unit tests only.
 type MemoryMailStore struct {
-	mu           sync.Mutex
-	nextMailID   atomic.Uint64
-	nextGlobalID atomic.Uint64
-	mails        map[uint64]*MailRecord
-	byIdem       map[string]uint64 // "toUID:idemKey" -> mailID
-	globals      map[uint64]*GlobalMailRecord
-	lastGlobal   map[uint64]uint64
+	mu              sync.Mutex
+	nextMailID      atomic.Uint64
+	nextGlobalID    atomic.Uint64
+	badgeQueryCount atomic.Int64
+	mails           map[uint64]*MailRecord
+	byIdem          map[string]uint64 // "toUID:idemKey" -> mailID
+	globals         map[uint64]*GlobalMailRecord
+	lastGlobal      map[uint64]uint64
 }
 
 func NewMemoryMailStore() *MemoryMailStore {
@@ -465,4 +468,117 @@ func (s *MemoryMailStore) SetLastGlobalMailID(_ context.Context, uid, globalID u
 		s.lastGlobal[uid] = globalID
 	}
 	return nil
+}
+
+func (s *MemoryMailStore) CountBadges(_ context.Context, toUID uint64, now time.Time) (int32, int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.badgeQueryCount.Add(1)
+	var unread, unclaimed int32
+	for _, m := range s.mails {
+		if m.ToUID != toUID || m.Deleted || m.IsExpired(now) {
+			continue
+		}
+		if !m.Read {
+			unread++
+		}
+		if m.HasAttachments() && !m.Claimed {
+			unclaimed++
+		}
+	}
+	return unread, unclaimed, nil
+}
+
+// MemoryOfflineInboxStore provides an in-memory OfflineInboxStore for unit tests only.
+type MemoryOfflineInboxStore struct {
+	mu      sync.Mutex
+	nextID  atomic.Uint64
+	ops     map[uint64]*OfflineOpRecord
+	byIdem  map[string]uint64
+}
+
+func NewMemoryOfflineInboxStore() *MemoryOfflineInboxStore {
+	return &MemoryOfflineInboxStore{
+		ops:    make(map[uint64]*OfflineOpRecord),
+		byIdem: make(map[string]uint64),
+	}
+}
+
+func offlineIdemKey(charID int64, key string) string {
+	return fmt.Sprintf("%d:%s", charID, key)
+}
+
+func (s *MemoryOfflineInboxStore) Enqueue(_ context.Context, op *OfflineOpRecord) (*OfflineOpRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if op.IdempotencyKey != "" {
+		k := offlineIdemKey(op.CharID, op.IdempotencyKey)
+		if existingID, ok := s.byIdem[k]; ok {
+			return s.ops[existingID].Clone(), false, nil
+		}
+	}
+	cp := op.Clone()
+	if cp.ID == 0 {
+		cp.ID = s.nextID.Add(1)
+	}
+	s.ops[cp.ID] = cp
+	if cp.IdempotencyKey != "" {
+		s.byIdem[offlineIdemKey(cp.CharID, cp.IdempotencyKey)] = cp.ID
+	}
+	return cp.Clone(), true, nil
+}
+
+func (s *MemoryOfflineInboxStore) ListPending(_ context.Context, charID identity.CharacterID, limit int) ([]*OfflineOpRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*OfflineOpRecord
+	for _, op := range s.ops {
+		if op.CharID != int64(charID) || op.Status != OfflineStatusPending {
+			continue
+		}
+		out = append(out, op.Clone())
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *MemoryOfflineInboxStore) CountPending(_ context.Context, charID identity.CharacterID) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, op := range s.ops {
+		if op.CharID == int64(charID) && op.Status == OfflineStatusPending {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (s *MemoryOfflineInboxStore) MarkConsumed(_ context.Context, charID identity.CharacterID, opID uint64, status OfflineOpStatus, resultMsg string, now, expireAt time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	op, ok := s.ops[opID]
+	if !ok || op.CharID != int64(charID) || op.Status != OfflineStatusPending {
+		return false, nil
+	}
+	t := now
+	op.Status = status
+	op.ResultMsg = resultMsg
+	op.ConsumedAt = &t
+	op.ExpireAt = expireAt
+	return true, nil
+}
+
+func (s *MemoryOfflineInboxStore) Get(opID uint64) *OfflineOpRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ops[opID].Clone()
 }

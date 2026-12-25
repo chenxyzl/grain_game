@@ -17,6 +17,9 @@ const (
 	SeasonRankKind = "season_rank"
 	CombatKind     = "combat"
 
+	// AdminSingletonName is the canonical actor name for the singleton Game AdminActor.
+	AdminSingletonName = "singleton"
+
 	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
 	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).
 	GateEndpointsExtKey = "gate_endpoints"

@@ -618,6 +618,51 @@ func (x *PlayerSessionSync) GetDisconnected() bool {
 	return false
 }
 
+// PlayerDrainOfflineInbox nudges an online PlayerActor to immediately consume pending offline_inbox ops.
+type PlayerDrainOfflineInbox struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CharacterId   int64                  `protobuf:"varint,1,opt,name=character_id,json=characterId,proto3" json:"character_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlayerDrainOfflineInbox) Reset() {
+	*x = PlayerDrainOfflineInbox{}
+	mi := &file_inner_game_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlayerDrainOfflineInbox) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlayerDrainOfflineInbox) ProtoMessage() {}
+
+func (x *PlayerDrainOfflineInbox) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_game_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlayerDrainOfflineInbox.ProtoReflect.Descriptor instead.
+func (*PlayerDrainOfflineInbox) Descriptor() ([]byte, []int) {
+	return file_inner_game_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PlayerDrainOfflineInbox) GetCharacterId() int64 {
+	if x != nil {
+		return x.CharacterId
+	}
+	return 0
+}
+
 // AccountTimerExpire is self-scheduled via AccountActor.ScheduleOnce for grace/lease expiry.
 type AccountTimerExpire struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -630,7 +675,7 @@ type AccountTimerExpire struct {
 
 func (x *AccountTimerExpire) Reset() {
 	*x = AccountTimerExpire{}
-	mi := &file_inner_game_proto_msgTypes[8]
+	mi := &file_inner_game_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -642,7 +687,7 @@ func (x *AccountTimerExpire) String() string {
 func (*AccountTimerExpire) ProtoMessage() {}
 
 func (x *AccountTimerExpire) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[8]
+	mi := &file_inner_game_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -655,7 +700,7 @@ func (x *AccountTimerExpire) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountTimerExpire.ProtoReflect.Descriptor instead.
 func (*AccountTimerExpire) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{8}
+	return file_inner_game_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AccountTimerExpire) GetAccountId() int64 {
@@ -690,7 +735,7 @@ type AccountForceEvict struct {
 
 func (x *AccountForceEvict) Reset() {
 	*x = AccountForceEvict{}
-	mi := &file_inner_game_proto_msgTypes[9]
+	mi := &file_inner_game_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -702,7 +747,7 @@ func (x *AccountForceEvict) String() string {
 func (*AccountForceEvict) ProtoMessage() {}
 
 func (x *AccountForceEvict) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[9]
+	mi := &file_inner_game_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -715,7 +760,7 @@ func (x *AccountForceEvict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountForceEvict.ProtoReflect.Descriptor instead.
 func (*AccountForceEvict) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{9}
+	return file_inner_game_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AccountForceEvict) GetAccountId() int64 {
@@ -743,7 +788,7 @@ type AccountForceEvictReply struct {
 
 func (x *AccountForceEvictReply) Reset() {
 	*x = AccountForceEvictReply{}
-	mi := &file_inner_game_proto_msgTypes[10]
+	mi := &file_inner_game_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +800,7 @@ func (x *AccountForceEvictReply) String() string {
 func (*AccountForceEvictReply) ProtoMessage() {}
 
 func (x *AccountForceEvictReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[10]
+	mi := &file_inner_game_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +813,7 @@ func (x *AccountForceEvictReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountForceEvictReply.ProtoReflect.Descriptor instead.
 func (*AccountForceEvictReply) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{10}
+	return file_inner_game_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AccountForceEvictReply) GetEvicted() bool {
@@ -807,7 +852,7 @@ type OnlinePresenceUpdate struct {
 
 func (x *OnlinePresenceUpdate) Reset() {
 	*x = OnlinePresenceUpdate{}
-	mi := &file_inner_game_proto_msgTypes[11]
+	mi := &file_inner_game_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -819,7 +864,7 @@ func (x *OnlinePresenceUpdate) String() string {
 func (*OnlinePresenceUpdate) ProtoMessage() {}
 
 func (x *OnlinePresenceUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[11]
+	mi := &file_inner_game_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -832,7 +877,7 @@ func (x *OnlinePresenceUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OnlinePresenceUpdate.ProtoReflect.Descriptor instead.
 func (*OnlinePresenceUpdate) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{11}
+	return file_inner_game_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OnlinePresenceUpdate) GetAccountId() int64 {
@@ -889,7 +934,7 @@ type SeasonReportScore struct {
 
 func (x *SeasonReportScore) Reset() {
 	*x = SeasonReportScore{}
-	mi := &file_inner_game_proto_msgTypes[12]
+	mi := &file_inner_game_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +946,7 @@ func (x *SeasonReportScore) String() string {
 func (*SeasonReportScore) ProtoMessage() {}
 
 func (x *SeasonReportScore) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[12]
+	mi := &file_inner_game_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +959,7 @@ func (x *SeasonReportScore) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeasonReportScore.ProtoReflect.Descriptor instead.
 func (*SeasonReportScore) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{12}
+	return file_inner_game_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SeasonReportScore) GetReportId() string {
@@ -948,7 +993,7 @@ type SeasonQueryTop struct {
 
 func (x *SeasonQueryTop) Reset() {
 	*x = SeasonQueryTop{}
-	mi := &file_inner_game_proto_msgTypes[13]
+	mi := &file_inner_game_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1005,7 @@ func (x *SeasonQueryTop) String() string {
 func (*SeasonQueryTop) ProtoMessage() {}
 
 func (x *SeasonQueryTop) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[13]
+	mi := &file_inner_game_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1018,7 @@ func (x *SeasonQueryTop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeasonQueryTop.ProtoReflect.Descriptor instead.
 func (*SeasonQueryTop) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{13}
+	return file_inner_game_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SeasonQueryTop) GetSeasonId() uint32 {
@@ -1000,7 +1045,7 @@ type SeasonQueryTopReply struct {
 
 func (x *SeasonQueryTopReply) Reset() {
 	*x = SeasonQueryTopReply{}
-	mi := &file_inner_game_proto_msgTypes[14]
+	mi := &file_inner_game_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +1057,7 @@ func (x *SeasonQueryTopReply) String() string {
 func (*SeasonQueryTopReply) ProtoMessage() {}
 
 func (x *SeasonQueryTopReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[14]
+	mi := &file_inner_game_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +1070,7 @@ func (x *SeasonQueryTopReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeasonQueryTopReply.ProtoReflect.Descriptor instead.
 func (*SeasonQueryTopReply) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{14}
+	return file_inner_game_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SeasonQueryTopReply) GetSeasonId() uint32 {
@@ -1052,7 +1097,7 @@ type SeasonClaimReward struct {
 
 func (x *SeasonClaimReward) Reset() {
 	*x = SeasonClaimReward{}
-	mi := &file_inner_game_proto_msgTypes[15]
+	mi := &file_inner_game_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1064,7 +1109,7 @@ func (x *SeasonClaimReward) String() string {
 func (*SeasonClaimReward) ProtoMessage() {}
 
 func (x *SeasonClaimReward) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[15]
+	mi := &file_inner_game_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1077,7 +1122,7 @@ func (x *SeasonClaimReward) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeasonClaimReward.ProtoReflect.Descriptor instead.
 func (*SeasonClaimReward) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{15}
+	return file_inner_game_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SeasonClaimReward) GetSeasonId() uint32 {
@@ -1105,7 +1150,7 @@ type SeasonClaimRewardReply struct {
 
 func (x *SeasonClaimRewardReply) Reset() {
 	*x = SeasonClaimRewardReply{}
-	mi := &file_inner_game_proto_msgTypes[16]
+	mi := &file_inner_game_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1162,7 @@ func (x *SeasonClaimRewardReply) String() string {
 func (*SeasonClaimRewardReply) ProtoMessage() {}
 
 func (x *SeasonClaimRewardReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_game_proto_msgTypes[16]
+	mi := &file_inner_game_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1175,7 @@ func (x *SeasonClaimRewardReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SeasonClaimRewardReply.ProtoReflect.Descriptor instead.
 func (*SeasonClaimRewardReply) Descriptor() ([]byte, []int) {
-	return file_inner_game_proto_rawDescGZIP(), []int{16}
+	return file_inner_game_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SeasonClaimRewardReply) GetOk() bool {
@@ -1211,7 +1256,9 @@ const file_inner_game_proto_rawDesc = "" +
 	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\x12\x19\n" +
 	"\bconn_gen\x18\x02 \x01(\x03R\aconnGen\x12(\n" +
 	"\x10lease_until_unix\x18\x03 \x01(\x03R\x0eleaseUntilUnix\x12\"\n" +
-	"\fdisconnected\x18\x04 \x01(\bR\fdisconnected\"b\n" +
+	"\fdisconnected\x18\x04 \x01(\bR\fdisconnected\"<\n" +
+	"\x17PlayerDrainOfflineInbox\x12!\n" +
+	"\fcharacter_id\x18\x01 \x01(\x03R\vcharacterId\"b\n" +
 	"\x12AccountTimerExpire\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\x03R\taccountId\x12\x19\n" +
@@ -1265,31 +1312,32 @@ func file_inner_game_proto_rawDescGZIP() []byte {
 	return file_inner_game_proto_rawDescData
 }
 
-var file_inner_game_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_inner_game_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_inner_game_proto_goTypes = []any{
-	(*AttrSnapshot)(nil),           // 0: inner.AttrSnapshot
-	(*AttrSyncReply)(nil),          // 1: inner.AttrSyncReply
-	(*AttrPullRequest)(nil),        // 2: inner.AttrPullRequest
-	(*MoveSync)(nil),               // 3: inner.MoveSync
-	(*PlayerFlush)(nil),            // 4: inner.PlayerFlush
-	(*PlayerFlushReply)(nil),       // 5: inner.PlayerFlushReply
-	(*PlayerPrepare)(nil),          // 6: inner.PlayerPrepare
-	(*PlayerSessionSync)(nil),      // 7: inner.PlayerSessionSync
-	(*AccountTimerExpire)(nil),     // 8: inner.AccountTimerExpire
-	(*AccountForceEvict)(nil),      // 9: inner.AccountForceEvict
-	(*AccountForceEvictReply)(nil), // 10: inner.AccountForceEvictReply
-	(*OnlinePresenceUpdate)(nil),   // 11: inner.OnlinePresenceUpdate
-	(*SeasonReportScore)(nil),      // 12: inner.SeasonReportScore
-	(*SeasonQueryTop)(nil),         // 13: inner.SeasonQueryTop
-	(*SeasonQueryTopReply)(nil),    // 14: inner.SeasonQueryTopReply
-	(*SeasonClaimReward)(nil),      // 15: inner.SeasonClaimReward
-	(*SeasonClaimRewardReply)(nil), // 16: inner.SeasonClaimRewardReply
-	(*ret.Move_Reply)(nil),         // 17: ret.Move.Reply
-	(*ret.SeasonRankRow)(nil),      // 18: ret.SeasonRankRow
+	(*AttrSnapshot)(nil),            // 0: inner.AttrSnapshot
+	(*AttrSyncReply)(nil),           // 1: inner.AttrSyncReply
+	(*AttrPullRequest)(nil),         // 2: inner.AttrPullRequest
+	(*MoveSync)(nil),                // 3: inner.MoveSync
+	(*PlayerFlush)(nil),             // 4: inner.PlayerFlush
+	(*PlayerFlushReply)(nil),        // 5: inner.PlayerFlushReply
+	(*PlayerPrepare)(nil),           // 6: inner.PlayerPrepare
+	(*PlayerSessionSync)(nil),       // 7: inner.PlayerSessionSync
+	(*PlayerDrainOfflineInbox)(nil), // 8: inner.PlayerDrainOfflineInbox
+	(*AccountTimerExpire)(nil),      // 9: inner.AccountTimerExpire
+	(*AccountForceEvict)(nil),       // 10: inner.AccountForceEvict
+	(*AccountForceEvictReply)(nil),  // 11: inner.AccountForceEvictReply
+	(*OnlinePresenceUpdate)(nil),    // 12: inner.OnlinePresenceUpdate
+	(*SeasonReportScore)(nil),       // 13: inner.SeasonReportScore
+	(*SeasonQueryTop)(nil),          // 14: inner.SeasonQueryTop
+	(*SeasonQueryTopReply)(nil),     // 15: inner.SeasonQueryTopReply
+	(*SeasonClaimReward)(nil),       // 16: inner.SeasonClaimReward
+	(*SeasonClaimRewardReply)(nil),  // 17: inner.SeasonClaimRewardReply
+	(*ret.Move_Reply)(nil),          // 18: ret.Move.Reply
+	(*ret.SeasonRankRow)(nil),       // 19: ret.SeasonRankRow
 }
 var file_inner_game_proto_depIdxs = []int32{
-	17, // 0: inner.MoveSync.move:type_name -> ret.Move.Reply
-	18, // 1: inner.SeasonQueryTopReply.rows:type_name -> ret.SeasonRankRow
+	18, // 0: inner.MoveSync.move:type_name -> ret.Move.Reply
+	19, // 1: inner.SeasonQueryTopReply.rows:type_name -> ret.SeasonRankRow
 	2,  // [2:2] is the sub-list for method output_type
 	2,  // [2:2] is the sub-list for method input_type
 	2,  // [2:2] is the sub-list for extension type_name
@@ -1308,7 +1356,7 @@ func file_inner_game_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_game_proto_rawDesc), len(file_inner_game_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -73,6 +73,11 @@ message PlayerSessionSync {
   bool disconnected = 4;
 }
 
+// PlayerDrainOfflineInbox nudges an online PlayerActor to immediately consume pending offline_inbox ops.
+message PlayerDrainOfflineInbox {
+  int64 character_id = 1;
+}
+
 // AccountTimerExpire is self-scheduled via AccountActor.ScheduleOnce for grace/lease expiry.
 message AccountTimerExpire {
   int64 account_id = 1;

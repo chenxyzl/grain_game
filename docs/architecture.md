@@ -58,7 +58,7 @@ Gate、Game 和 World 使用相同 app、version 和 etcd 发现集群成员。�
 | 10007 | WatchArea | 加入后开启或关闭本连接订阅，重新开启重置序号 |
 | 10008 | AreaDelta | 仅服务端推送，sn 为 0 |
 
-GetMails、NewMail 虽有协议声明，当前业务分发尚未实现。400 表示参数异常，404 表示未实现，500 表示内部编码错误，503 表示依赖或 Actor 暂时不可用。blocked 是成功处理后的移动结果，与请求失败分开统计。
+邮件系统（`10500..10508`）由正式角色路径 [mail_service.go](../apps/game/internal/mail_service.go) 承载（见下文[正式版邮件系统、离线收件箱与全链路服务接线](#正式版邮件系统离线收件箱与全链路服务接线)）。400 表示参数异常，404 表示未实现，500 表示内部编码错误，503 表示依赖或 Actor 暂时不可用。blocked 是成功处理后的移动结果，与请求失败分开统计。
 
 ### 签到与榜单
 
@@ -275,15 +275,23 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 - **匹配（Match）**：[apps/match/internal](../apps/match/internal/match.go) 支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
 - **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/trade.go) 实现双人原子交易与拍卖行托管、撤单、并发一口价单赢家成交、投递失败自动退款与全局货币/物品严格守恒。
 
-## 正式版邮件系统与全链路服务接线
+## 正式版邮件系统、离线收件箱与全链路服务接线
 
 - **正式版邮件系统**：[mail_service.go](../apps/game/internal/mail_service.go) 与 [mail_store_mongo.go](../apps/game/internal/mail_store_mongo.go)（以及 [impl/mail](../apps/game/internal/impl/mail/mail.go)）提供完整商业化邮件语义：
-  - 支持系统/GM 邮件、玩家间带金币原子转账邮件（频率限流、禁止自发、失败自动退款）、全服广播邮件（`global_mail` + 角色水位线 `lastGlobalMailId` 懒拉取、支持服 ID 与账号创建时间窗口筛选）。
+  - 支持系统/GM 邮件、玩家间带金币原子转账邮件（频率限流、禁止自发、失败自动退款）、全服广播邮件（`global_mail` + 角色水位线 `lastGlobalMailId` 懒拉取，支持服 ID 与真实 `Character.createdAt` 创建时间窗口筛选）。
   - 幂等投递（`(toUid, idempotencyKey)` 唯一部分索引）、30 天默认 TTL 与到期清理、邮箱容量上限（默认 100 封，优先淘汰最旧已读无未领附件邮件，系统补偿不丢弃）。
-  - 原子附件领取（`ClaimMail` / `ClaimAllMails`：领取前校验背包空位，背包满跳过不丢件；并发领取借助每角色互斥 + 条件更新保证严格一次）、安全删除（禁止删除含未领附件的未过期邮件，`DeleteReadMails` 一键清理已读可删邮件）及在线红点推送（`DirectPush -> NewMail 10003`）。
+  - **两阶段崩溃安全领奖**：`ClaimMail` / `ClaimAllMails` 领取前先校验分包与堆叠空位（背包满跳过不丢件），随后**先持久化角色资产与幂等键（`CharBag.seenGrantTx`/`CharWallet.seenTx` + `p.Save(SaveDirty)`），再原子 CAS 标记 `mail.claimed=true`**；即使进程在两阶段间硬崩，重启重放也能自动跳过已入账道具/货币（哪怕背包之后已满）并完成标记，做到零丢奖、零双发。
+  - **安全删除与离线零冗余读库推送**：禁止删除含未领附件的未过期邮件，`DeleteReadMails` 一键清理已读可删邮件；在线红点推送（`DirectPush -> NewMail 10501`）接入无锁在线状态判定 `IsRecipientOnline` 与轻量投影查询 `CountBadges`，收件人离线时 **0 DB 读、0 推送广播**，且 `ListHeaders` 拉取全服邮件时不再逐封触发冗余红点查询。
+- **离线指令收件箱（`offline_inbox`）与离线零激活治理**：
+  - [offline_inbox.go](../apps/game/internal/offline_inbox.go) 与 [offline_inbox_mongo.go](../apps/game/internal/offline_inbox_mongo.go) 提供 MongoDB 独立集合 `offline_inbox`（索引：`{charId, status, createdAt, _id}`、唯一部分幂等键 `{charId, idempotencyKey}` 与 TTL 索引），承载无需拉起离线 `PlayerActor` 的延迟发奖/资产指令（`grant_item`/`revoke_item`/`adjust_gold`/`adjust_gems`）。
+  - 玩家真实登录进入 `PlayerPrepare`（或在线收到 `PlayerDrainOfflineInbox`）时，由归属 `PlayerActor` 串行消费全部 `pending` 指令：遵循 `SaveDirty`（含幂等键）先于 `MarkConsumed` 的崩溃安全顺序，背包满自动转系统邮件（`fallback_mail`），不可重试业务错误标记 `failed` 防止登录死循环。
+  - **GM 离线分层路由与轻量回收（[admin_actor.go](../apps/game/internal/admin_actor.go)、[player_impl.go](../apps/game/internal/player_impl.go)）**：
+    - 离线 `get_character` 直接经 `CharacterStore` 只读 getter 返回快照（含邮件与 `pendingOfflineOps` 计数），不唤醒 `PlayerActor`；
+    - 显式 `viaMail=true` 发道具直接走 `MailService`，离线正向 `grant_item` 与 `adjust_gold(+delta)` 直接写入 `offline_inbox`，彻底避免批量发奖拉起离线 `PlayerActor` 引发冷启动与内存雪崩；
+    - 仅离线强制扣款（`adjust_gold(-delta)`）、强制回收道具（`revoke_item`）与软注销（`delete_character`）经 `PlayerAdminOp` 的轻量 `loadModeAdmin` 串行处理——**不注册 World `CombatActor`**，并切为短空闲超时（`defaultEphemeralAdminTTL = 10s`）快速回收内存（干净文档在 `PreStop` 跳过冗余 `SaveAll`）；同时 `PlayerPrepare` 与 `AdminActor.execPlayerOp` 接入 `askPlayerWithReactivationRetry` 消除 `PlayerActor` 刚 `Poison` 退出瞬间重连/再操作触发的 `actor stopped` 竞态窗口。
 - **全链路协议与进程接线**：
-  - [mail.proto](../proto/file/ret/mail.proto)、[gameplay.proto](../proto/file/ret/gameplay.proto) 与 [services.proto](../proto/file/ret/services.proto) 定义全部外网 RPC，`PlayerActor` 集成写回缓存 [CharacterCache](../apps/game/internal/player_cache.go) 与 [GameplayHub](../apps/game/internal/gameplay_dispatch.go)，`Game` 启动周期清扫器自动释放超时宽限期/租约。
-  - `Housing`、`Social`、`Match`、`Trade` 均已提供独立 `cmd/main.go` 与 `ServiceRPC` 分发，Gate 按 RPC 范围自动路由并订阅 `DirectPush` 实现跨 Gate 实时推送（新邮件 `10003`、聊天 `10063`）与定期租约/撤销复核。
+  - [mail.proto](../proto/file/ret/mail.proto)、[gameplay.proto](../proto/file/ret/gameplay.proto) 等 14 个对外协议文件定义全部外网 RPC，`PlayerActor` 集成写回缓存 [CharacterCache](../apps/game/internal/player_cache.go) 与 [GameplayHub](../apps/game/internal/gameplay_dispatch.go)，`AccountActor` 通过 `ScheduleOnce` 驱动宽限期/租约超时并经 `common.AdminSingletonName` 同步在线状态。
+  - `Housing`、`Social`、`Match`、`Trade` 均已提供独立 `cmd/main.go` 与 `ServiceRPC` 分发，Gate 按 `rpcmeta` 路由并订阅 `DirectPush` 实现跨 Gate 实时推送（新邮件 `10501`、聊天推送）与定期租约/撤销复核。
   - World 在 `GRAIN_STATIC_COLLISION=1` 时自动挂载 `DefaultStaticMap()` 静态碰撞，并支持 `world:scene:x:y` 多实例区域地址解析。
 
 ## Gate 多协议统一接入（WebSocket / TCP+TLS / KCP）
@@ -295,7 +303,7 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   - [gate.go](../apps/gate/internal/gate.go)（`GateServer`，集群 Kind 为 `common.GateKind`）仅负责集群 Actor 职责（AOI `areaCache`、顶号 `SessionKick`、`DirectPush`、`OpsRuntimeConfig`、etcd `gate_endpoints` 注册），在 `Started()` 中启动**单个** `aconn.Server` 同时承载 WS/WSS + TCP/TLS + KCP，`PreStop()` 一行 `Shutdown` 全量回收，移除 `lnMu`。
   - [handler.go](../apps/gate/internal/handler.go) 提供唯一 `ConnectionHandler()`（`aconn.Handler`），经 `wsUpgradeHook` + 首帧鉴权统一处理正式 WS/TCP/KCP 与游客 WS 连接，Gate 包本身不再直接依赖 `gobwas/ws` 或 `kcp-go`。
   - [apps/robot](../apps/robot/auth.go) 正式与游客路径及单测均统一使用 `aconn.DialWS` / `aconn.DialTCP` / `aconn.DialKCP`、`*aconn.ClientConn` 与 `aconn.NewServer`，全仓移除对 `github.com/gobwas/ws` 的直接依赖。
-- **跨协议一致性与连接数统计**：三种传输均进入同一 `ConnectionHandler` 管道，共享首帧 `AuthHandshake (10009)`、单账号 `connGen` 跨协议顶号（如移动端 KCP 登录可即时踢下 PC TCP 连接，Web WSS 登录可即时踢下 KCP 连接）、周期租约与撤销复核、`WatchArea` AOI 增量与 `DirectPush`（新邮件 `10003`、聊天 `10063`）。`GateServer.ConnectionStats()` 直接复用底层 `aconn.Server.Stats()`（不再重复维护按协议原子计数器、冗余 `sessions` `RWMap`、旧 `wsSubKey` 或裸统计协程，由 Actor `AreaFlush` Tick 周期触发 `gate connection stats` 日志输出），Prometheus `grain_connections` 随 `onConnOpen`/`onConnClose` 维护。
+- **跨协议一致性与连接数统计**：三种传输均进入同一 `ConnectionHandler` 管道，共享首帧 `AuthHandshake (10009)`、单账号 `connGen` 跨协议顶号（如移动端 KCP 登录可即时踢下 PC TCP 连接，Web WSS 登录可即时踢下 KCP 连接）、周期租约与撤销复核、`WatchArea` AOI 增量与 `DirectPush`（新邮件 `10501`、聊天推送）。`GateServer.ConnectionStats()` 直接复用底层 `aconn.Server.Stats()`（不再重复维护按协议原子计数器、冗余 `sessions` `RWMap`、旧 `wsSubKey` 或裸统计协程，由 Actor `AreaFlush` Tick 周期触发 `gate connection stats` 日志输出），Prometheus `grain_connections` 随 `onConnOpen`/`onConnClose` 维护。
 - **Gate 地址发现与最小暴露面下发**：
   - Gate 启动后将其实际启用的协议对外地址（`GateEndpointRecord`，可选 `GRAIN_GATE_PUBLIC_HOST` 覆盖公网主机）写入 Grain `SetNodeExtData("gate_endpoints", ...)`，绑定节点 etcd 租约随节点退出自动失效。
   - Auth 通过 [directory.go](../apps/auth/internal/directory.go) 支持两种来源（`auth.gateSource` / `GRAIN_AUTH_GATE_SOURCE`，默认 `etcd`）：`etcd` 模式监听 `/<app>/member_ext/gate_endpoints/` 动态发现存活 Gate 并**随机**选择；公网走 SLB / 固定入口域名时切换为 `static` 模式读取 `GRAIN_AUTH_SERVERS`。

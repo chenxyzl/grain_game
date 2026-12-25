@@ -25,9 +25,10 @@ import (
 )
 
 const (
-	defaultPlayerSaveBase   = 5 * time.Second // 定时增量存盘基础间隔
-	defaultPlayerSaveJitter = 3 * time.Second // 存盘间隔随机抖动上限，避免大并发玩家同时刷盘打爆 MongoDB
-	defaultPlayerIdleTTL    = 5 * time.Minute // 离线空闲超时，超过后主动 Poison 停止并触发 SaveAll 释放内存
+	defaultPlayerSaveBase    = 5 * time.Second  // 定时增量存盘基础间隔
+	defaultPlayerSaveJitter  = 3 * time.Second  // 存盘间隔随机抖动上限，避免大并发玩家同时刷盘打爆 MongoDB
+	defaultPlayerIdleTTL     = 5 * time.Minute  // 离线空闲超时，超过后主动 Poison 停止并触发 SaveAll 释放内存
+	defaultEphemeralAdminTTL = 10 * time.Second // 离线管理操作临时激活后的快速回收超时
 )
 
 var _ iface.IPlayer = (*Player)(nil)
@@ -43,6 +44,7 @@ type Player struct {
 	onIdleStop          func()
 	saveInterval        time.Duration
 	idleTimeout         time.Duration
+	ephemeralIdleTTL    time.Duration
 	lastSaveAt          time.Time
 	lastActiveAt        time.Time
 	nowFn               func() time.Time
@@ -53,6 +55,7 @@ type Player struct {
 	sessionConnGen      int64
 	sessionLeaseUntil   time.Time
 	sessionDisconnected bool
+	ephemeralAdmin      bool
 }
 
 func NewPlayer() *Player {
@@ -60,9 +63,10 @@ func NewPlayer() *Player {
 	now := time.Now()
 	p := &Player{
 		clientRPC:    rpcx.NewDispatcher[*iface.ClientCall](),
-		saveInterval: defaultPlayerSaveBase + jitter,
-		idleTimeout:  defaultPlayerIdleTTL,
-		lastActiveAt: now,
+		saveInterval:     defaultPlayerSaveBase + jitter,
+		idleTimeout:      defaultPlayerIdleTTL,
+		ephemeralIdleTTL: defaultEphemeralAdminTTL,
+		lastActiveAt:     now,
 		nowFn:        time.Now,
 		curSceneID:   DefaultSceneID,
 	}
@@ -196,6 +200,15 @@ func (p *Player) ServerID() string {
 	return ""
 }
 
+func (p *Player) CreatedAt() time.Time {
+	if ch := p.Character(); ch != nil {
+		if ts := ch.GetCreatedAt(); ts > 0 {
+			return time.Unix(ts, 0).UTC()
+		}
+	}
+	return time.Time{}
+}
+
 func (p *Player) MarkDeleted(now time.Time) bool {
 	ch := p.Character()
 	if ch == nil || ch.GetDeleted() {
@@ -243,6 +256,32 @@ func (p *Player) Started() error {
 	return nil
 }
 
+// MarkEphemeralAdmin marks an offline PlayerActor loaded for GM maintenance so it reclaims
+// after a short ephemeralIdleTTL instead of idling for the full 5-minute online window.
+func (p *Player) MarkEphemeralAdmin() {
+	p.ephemeralAdmin = true
+	if p.ephemeralIdleTTL > 0 {
+		p.idleTimeout = p.ephemeralIdleTTL
+	}
+}
+
+// ClearEphemeralAdmin restores the standard online idle TTL when a real player logs in.
+func (p *Player) ClearEphemeralAdmin() {
+	p.ephemeralAdmin = false
+	p.idleTimeout = defaultPlayerIdleTTL
+}
+
+// IsOnlineSession reports whether this PlayerActor currently backs an active player session.
+func (p *Player) IsOnlineSession() bool {
+	if p.sessionConnGen <= 0 || p.sessionDisconnected {
+		return false
+	}
+	if !p.sessionLeaseUntil.IsZero() && !p.now().UTC().Before(p.sessionLeaseUntil) {
+		return false
+	}
+	return true
+}
+
 func (p *Player) PreStop() {
 	if p.cancelTick != nil {
 		p.cancelTick()
@@ -252,6 +291,13 @@ func (p *Player) PreStop() {
 		m.OnPreStop()
 	}
 	if p.onFlush != nil {
+		// Ephemeral admin-loaded offline actors already flushed their mutations via SaveDirty;
+		// skip a redundant full ReplaceOne if the document is clean.
+		if p.ephemeralAdmin {
+			if ch := p.Character(); ch != nil && !ch.IsDirty() {
+				return
+			}
+		}
 		_ = p.onFlush(iface.SaveAll)
 	}
 }

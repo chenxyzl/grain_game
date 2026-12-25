@@ -3,26 +3,57 @@ package internal
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
+	"go.mongodb.org/mongo-driver/mongo"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/game/internal/iface"
+	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/identity"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
 
+const (
+	AdminActionListCharacters  = "list_characters"
+	AdminActionGetCharacter    = "get_character"
+	AdminActionDeleteCharacter = "delete_character"
+	AdminActionGrantItem       = "grant_item"
+	AdminActionRevokeItem      = "revoke_item"
+	AdminActionAdjustGold      = "adjust_gold"
+	AdminActionSendMail        = "send_mail"
+	AdminActionSendGlobalMail  = "send_global_mail"
+	AdminActionListMails       = "list_mails"
+	AdminActionDeleteMail      = "delete_mail"
+	AdminActionOnlineSummary   = "online_summary"
+	AdminActionKickAccount     = "kick_account"
+	AdminActionKickAll         = "kick_all"
+	AdminActionBroadcastNotice = "broadcast_notice"
+
+	AdminDeliveryBag          = "bag"
+	AdminDeliveryMail         = "mail"
+	AdminDeliveryOfflineInbox = "offline_inbox"
+	AdminDeliveryIdempotent   = "idempotent"
+)
+
 // AdminHandler 承载 Game 侧 GM 与 Ops 管理命令（查档/注销/发回收道具/改金币/邮件/踢人/全服公告）。
-// 严格遵守单写者约束：凡涉及单角色状态读写的命令一律经 execPlayerOp 路由至目标 PlayerActor 串行执行，
-// 严禁外部 Actor 绕过 PlayerActor 直接修改角色文档或内存状态。
+// 严格遵守单写者与离线零激活原则：
+// - 在线单角色读写经 execPlayerOp 路由至目标 PlayerActor 串行执行；
+// - 离线只读查档直接经只读 getter 读取 CharacterStore（禁止调用任何 setter）；
+// - 离线正向发奖/加金币/邮件发道具直接落盘 mail 或 offline_inbox，不拉起离线 PlayerActor；
+// - 离线强制扣除/回收/删角经轻量 PlayerAdminOp 串行处理并立即回收 Actor 内存。
 type AdminHandler struct {
 	charStore    CharacterStore
 	online       *OnlineSessionManager
 	gameplay     *GameplayHub
+	offlineInbox *OfflineInboxService
 	kick         func(accountID identity.AccountID, reason string)
 	leave        func(charID identity.CharacterID, connGen int64)
 	broadcast    func(rpcID ret.Rpc_Id, data []byte)
@@ -31,12 +62,17 @@ type AdminHandler struct {
 	evictAccount func(ctx context.Context, accountID identity.AccountID, reason string) (identity.CharacterID, int64, bool)
 }
 
-func NewAdminHandler(charStore CharacterStore, online *OnlineSessionManager, gameplay *GameplayHub) *AdminHandler {
+func NewAdminHandler(charStore CharacterStore, online *OnlineSessionManager, gameplay *GameplayHub, offlineInbox *OfflineInboxService) *AdminHandler {
 	return &AdminHandler{
-		charStore: charStore,
-		online:    online,
-		gameplay:  gameplay,
+		charStore:    charStore,
+		online:       online,
+		gameplay:     gameplay,
+		offlineInbox: offlineInbox,
 	}
+}
+
+func (h *AdminHandler) isCharOnline(charID identity.CharacterID) bool {
+	return h.online != nil && h.online.IsCharacterOnline(charID)
 }
 
 func okReply(v any) *pbi.AdminReply {
@@ -57,33 +93,33 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 		return errReply(400, "action required")
 	}
 	switch cmd.Action {
-	case "list_characters":
+	case AdminActionListCharacters:
 		return h.handleListCharacters(ctx, cmd.Payload)
-	case "get_character":
+	case AdminActionGetCharacter:
 		return h.handleGetCharacter(ctx, cmd)
-	case "delete_character":
+	case AdminActionDeleteCharacter:
 		return h.handleDeleteCharacter(ctx, cmd)
-	case "grant_item":
+	case AdminActionGrantItem:
 		return h.handleGrantItem(ctx, cmd)
-	case "revoke_item":
+	case AdminActionRevokeItem:
 		return h.handleRevokeItem(ctx, cmd)
-	case "adjust_gold":
+	case AdminActionAdjustGold:
 		return h.handleAdjustGold(ctx, cmd)
-	case "send_mail":
+	case AdminActionSendMail:
 		return h.handleSendMail(ctx, cmd.RequestId, cmd.Payload)
-	case "send_global_mail":
+	case AdminActionSendGlobalMail:
 		return h.handleSendGlobalMail(ctx, cmd.Payload)
-	case "list_mails":
+	case AdminActionListMails:
 		return h.handleListMails(ctx, cmd.Payload)
-	case "delete_mail":
+	case AdminActionDeleteMail:
 		return h.handleDeleteMail(ctx, cmd.Payload)
-	case "online_summary":
+	case AdminActionOnlineSummary:
 		return h.handleOnlineSummary()
-	case "kick_account":
+	case AdminActionKickAccount:
 		return h.handleKickAccount(ctx, cmd.Payload)
-	case "kick_all":
+	case AdminActionKickAll:
 		return h.handleKickAll(ctx, cmd.Payload)
-	case "broadcast_notice":
+	case AdminActionBroadcastNotice:
 		return h.handleBroadcastNotice(cmd.Payload)
 	default:
 		return errReply(404, "unknown admin action: "+cmd.Action)
@@ -102,16 +138,14 @@ func (h *AdminHandler) routePlayerOp(ctx context.Context, charID identity.Charac
 		Payload:     cmd.Payload,
 	}
 	rep := h.execPlayerOp(ctx, charID, op)
-	if op.Action == "get_character" && rep != nil && rep.Code == 0 && h.online != nil {
+	if op.Action == AdminActionGetCharacter && rep != nil && rep.Code == 0 && h.online != nil {
 		var m map[string]any
 		if json.Unmarshal(rep.Payload, &m) == nil {
-			for _, st := range h.online.ListActive() {
-				if st.CharacterID == charID {
-					m["online"] = true
-					m["connGen"] = st.ConnGen
-					m["sessionId"] = string(st.SessionID)
-					return okReply(m)
-				}
+			if st, ok := h.online.FindByCharacter(charID); ok {
+				m["online"] = true
+				m["connGen"] = st.ConnGen
+				m["sessionId"] = string(st.SessionID)
+				return okReply(m)
 			}
 		}
 	}
@@ -174,7 +208,167 @@ func (h *AdminHandler) handleGetCharacter(ctx context.Context, cmd *pbi.AdminCom
 	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 {
 		return errReply(400, "valid characterId required")
 	}
-	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
+	charID := identity.CharacterID(req.CharacterID)
+	if h.isCharOnline(charID) {
+		return h.routePlayerOp(ctx, charID, cmd)
+	}
+	return h.handleGetOfflineCharacter(ctx, charID)
+}
+
+// handleGetOfflineCharacter serves read-only snapshots for offline characters directly from
+// CharacterStore using getters only (never calling any setter and never waking PlayerActor).
+func (h *AdminHandler) handleGetOfflineCharacter(ctx context.Context, charID identity.CharacterID) *pbi.AdminReply {
+	if h.charStore == nil {
+		return errReply(503, "character store unavailable")
+	}
+	c, err := h.charStore.FindByID(ctx, charID)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return errReply(404, "character not found")
+		}
+		return errReply(503, err.Error())
+	}
+	res := buildOfflineCharacterSnapshot(c)
+	if h.gameplay != nil && h.gameplay.Mail() != nil {
+		var createdAt time.Time
+		if ts := c.GetCreatedAt(); ts > 0 {
+			createdAt = time.Unix(ts, 0).UTC()
+		}
+		if list, mErr := h.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, createdAt, c.GetServerId()); mErr == nil {
+			res["mailUnread"] = list.UnreadCount
+			res["mailUnclaimed"] = list.UnclaimedCount
+			res["mailTotal"] = list.Total
+		}
+	}
+	if h.offlineInbox != nil {
+		if pending, pErr := h.offlineInbox.CountPending(ctx, charID); pErr == nil {
+			res["pendingOfflineOps"] = pending
+		}
+	}
+	return okReply(res)
+}
+
+func buildOfflineCharacterSnapshot(c *model.Character) map[string]any {
+	var (
+		name, mapID, sceneID string
+		posX, posY           int32
+		gold, gems           int64
+	)
+	if b := c.GetBase(); b != nil {
+		name = b.GetName()
+		mapID = b.GetMapId()
+		sceneID = b.GetSceneId()
+		posX = b.GetPosX()
+		posY = b.GetPosY()
+	}
+	if mapID == "" {
+		mapID = DefaultMapID
+	}
+	if sceneID == "" {
+		sceneID = DefaultSceneID
+	}
+	if w := c.GetWallet(); w != nil {
+		gold = w.GetGold()
+		gems = w.GetGems()
+	}
+	templates := iface.ActiveItemTemplates()
+	defaultCaps := iface.DefaultBagCapacities()
+	maxCaps := iface.MaxBagCapacities()
+
+	bagItems := make([]iface.BagItem, 0)
+	usedByBag := make(map[iface.BagType]int32, len(iface.AllBagTypes()))
+	if bagDoc := c.GetBag(); bagDoc != nil {
+		if items := bagDoc.GetItems(); items != nil {
+			items.Range(func(_ int64, it *model.CharItem) bool {
+				if it == nil {
+					return true
+				}
+				bt := iface.BagType(it.GetBagType())
+				if !iface.IsValidBagType(bt) {
+					if tpl, ok := templates[it.GetTemplateId()]; ok {
+						bt = tpl.ResolvedBagType()
+					} else {
+						bt = iface.BagMain
+					}
+				}
+				usedByBag[bt]++
+				bagItems = append(bagItems, iface.BagItem{
+					UID:        identity.ItemUID(it.GetUid()),
+					TemplateID: it.GetTemplateId(),
+					Count:      it.GetCount(),
+					BagType:    bt,
+					Bound:      it.GetBound(),
+					Locked:     it.GetLocked(),
+					ExpireAt:   it.GetExpireAt(),
+					ObtainTime: it.GetObtainTime(),
+				})
+				return true
+			})
+		}
+		sort.Slice(bagItems, func(i, j int) bool { return bagItems[i].UID < bagItems[j].UID })
+	}
+
+	containers := make([]iface.BagContainerInfo, 0, len(iface.AllBagTypes()))
+	for _, bt := range iface.AllBagTypes() {
+		capVal := defaultCaps[bt]
+		if bagDoc := c.GetBag(); bagDoc != nil {
+			if caps := bagDoc.GetCapacities(); caps != nil {
+				if custom := caps.Get(int32(bt)); custom > 0 {
+					capVal = custom
+				}
+			}
+		}
+		containers = append(containers, iface.BagContainerInfo{
+			BagType:     bt,
+			Used:        usedByBag[bt],
+			Capacity:    capVal,
+			MaxCapacity: maxCaps[bt],
+		})
+	}
+
+	equipped := make(map[iface.EquipSlot]iface.BagItem)
+	if eqDoc := c.GetEquip(); eqDoc != nil {
+		if slots := eqDoc.GetSlots(); slots != nil {
+			slots.Range(func(slot string, it *model.CharItem) bool {
+				if it == nil {
+					return true
+				}
+				equipped[iface.EquipSlot(slot)] = iface.BagItem{
+					UID:        identity.ItemUID(it.GetUid()),
+					TemplateID: it.GetTemplateId(),
+					Count:      it.GetCount(),
+					BagType:    iface.BagMain,
+					Bound:      it.GetBound(),
+					Locked:     it.GetLocked(),
+					ExpireAt:   it.GetExpireAt(),
+					ObtainTime: it.GetObtainTime(),
+				}
+				return true
+			})
+		}
+	}
+
+	return map[string]any{
+		"characterId": c.GetId(),
+		"accountId":   c.GetOwner(),
+		"name":        name,
+		"serverId":    c.GetServerId(),
+		"mapId":       mapID,
+		"sceneId":     sceneID,
+		"posX":        posX,
+		"posY":        posY,
+		"saveVersion": c.GetSaveVersion(),
+		"deleted":     c.GetDeleted(),
+		"deletedAt":   c.GetDeletedAt(),
+		"gold":        gold,
+		"gems":        gems,
+		"online":      false,
+		"inventory": iface.InventorySnapshot{
+			Bag:        bagItems,
+			Equipped:   equipped,
+			Containers: containers,
+		},
+	}
 }
 
 func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
@@ -226,11 +420,86 @@ func (h *AdminHandler) handleGrantItem(ctx context.Context, cmd *pbi.AdminComman
 		CharacterID int64  `json:"characterId"`
 		TemplateID  uint64 `json:"templateId"`
 		Count       int32  `json:"count"`
+		Reason      string `json:"reason"`
+		ViaMail     bool   `json:"viaMail"`
 	}
 	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 || req.TemplateID == 0 || req.Count <= 0 {
 		return errReply(400, "characterId, templateId, and positive count required")
 	}
-	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
+	charID := identity.CharacterID(req.CharacterID)
+	reqID := strings.TrimSpace(cmd.RequestId)
+	if reqID == "" {
+		reqID = fmt.Sprintf("gm_grant_%d_%d_%d", req.CharacterID, req.TemplateID, time.Now().UnixNano())
+	}
+
+	// Explicit viaMail always delivers directly through MailService without activating PlayerActor.
+	if req.ViaMail {
+		if h.gameplay == nil || h.gameplay.Mail() == nil {
+			return errReply(503, "gameplay hub unavailable")
+		}
+		if h.charStore != nil {
+			if _, err := h.charStore.FindByID(ctx, charID); err != nil {
+				if errors.Is(err, mongo.ErrNoDocuments) {
+					return errReply(404, "character not found")
+				}
+				return errReply(503, err.Error())
+			}
+		}
+		content := strings.TrimSpace(req.Reason)
+		if content == "" {
+			content = offlineGrantMailContentDef
+		}
+		sent, err := h.gameplay.Mail().SendSystemMail(ctx, &MailRecord{
+			ToUID:          uint64(charID),
+			Title:          offlineGrantMailTitle,
+			Content:        content,
+			Items:          []MailAttachmentItem{{TemplateID: req.TemplateID, Count: req.Count}},
+			IdempotencyKey: reqID,
+		})
+		if err != nil {
+			return errReply(500, err.Error())
+		}
+		return okReply(map[string]any{
+			"characterId": req.CharacterID,
+			"templateId":  req.TemplateID,
+			"count":       req.Count,
+			"delivered":   AdminDeliveryMail,
+			"mailId":      sent.ID,
+		})
+	}
+
+	// When target character is offline and offline_inbox is configured, enqueue without waking PlayerActor!
+	if !h.isCharOnline(charID) && h.offlineInbox != nil {
+		if h.charStore != nil {
+			if _, err := h.charStore.FindByID(ctx, charID); err != nil {
+				if errors.Is(err, mongo.ErrNoDocuments) {
+					return errReply(404, "character not found")
+				}
+				return errReply(503, err.Error())
+			}
+		}
+		rec, created, err := h.offlineInbox.Enqueue(ctx, &OfflineOpRecord{
+			CharID:         req.CharacterID,
+			OpType:         OfflineOpGrantItem,
+			IdempotencyKey: reqID,
+			Operator:       cmd.Operator,
+			Reason:         strings.TrimSpace(req.Reason),
+			TemplateID:     req.TemplateID,
+			Count:          req.Count,
+		})
+		if err != nil {
+			return errReply(500, err.Error())
+		}
+		return okReply(map[string]any{
+			"characterId": req.CharacterID,
+			"templateId":  req.TemplateID,
+			"count":       req.Count,
+			"delivered":   AdminDeliveryOfflineInbox,
+			"opId":        rec.ID,
+			"idempotent":  !created,
+		})
+	}
+	return h.routePlayerOp(ctx, charID, cmd)
 }
 
 func (h *AdminHandler) handleRevokeItem(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
@@ -245,13 +514,50 @@ func (h *AdminHandler) handleRevokeItem(ctx context.Context, cmd *pbi.AdminComma
 
 func (h *AdminHandler) handleAdjustGold(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
 	var req struct {
-		CharacterID int64 `json:"characterId"`
-		Delta       int64 `json:"delta"`
+		CharacterID int64  `json:"characterId"`
+		Delta       int64  `json:"delta"`
+		Reason      string `json:"reason"`
 	}
 	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 || req.Delta == 0 {
 		return errReply(400, "characterId and non-zero delta required")
 	}
-	return h.routePlayerOp(ctx, identity.CharacterID(req.CharacterID), cmd)
+	charID := identity.CharacterID(req.CharacterID)
+	// Positive offline gold rewards queue into offline_inbox without activating PlayerActor;
+	// negative forced deductions still route through PlayerActor (ephemeral admin load + immediate reclaim)
+	// so balance checks and confiscation take effect immediately.
+	if req.Delta > 0 && !h.isCharOnline(charID) && h.offlineInbox != nil {
+		if h.charStore != nil {
+			if _, err := h.charStore.FindByID(ctx, charID); err != nil {
+				if errors.Is(err, mongo.ErrNoDocuments) {
+					return errReply(404, "character not found")
+				}
+				return errReply(503, err.Error())
+			}
+		}
+		reqID := strings.TrimSpace(cmd.RequestId)
+		if reqID == "" {
+			reqID = fmt.Sprintf("gm_gold_%d_%d", req.CharacterID, time.Now().UnixNano())
+		}
+		rec, created, err := h.offlineInbox.Enqueue(ctx, &OfflineOpRecord{
+			CharID:         req.CharacterID,
+			OpType:         OfflineOpAdjustGold,
+			IdempotencyKey: reqID,
+			Operator:       cmd.Operator,
+			Reason:         strings.TrimSpace(req.Reason),
+			Delta:          req.Delta,
+		})
+		if err != nil {
+			return errReply(500, err.Error())
+		}
+		return okReply(map[string]any{
+			"characterId": req.CharacterID,
+			"delta":       req.Delta,
+			"delivered":   AdminDeliveryOfflineInbox,
+			"opId":        rec.ID,
+			"idempotent":  !created,
+		})
+	}
+	return h.routePlayerOp(ctx, charID, cmd)
 }
 
 func (h *AdminHandler) handleSendMail(ctx context.Context, reqID string, raw []byte) *pbi.AdminReply {
@@ -332,9 +638,21 @@ func (h *AdminHandler) handleListMails(ctx context.Context, raw []byte) *pbi.Adm
 		return errReply(503, "gameplay hub unavailable")
 	}
 	if req.Limit <= 0 {
-		req.Limit = 50
+		req.Limit = defaultMailPageLimit
 	}
-	list, err := h.gameplay.Mail().ListHeaders(ctx, req.CharacterID, 0, req.Limit, time.Time{}, req.ServerID)
+	var createdAt time.Time
+	serverID := strings.TrimSpace(req.ServerID)
+	if h.charStore != nil {
+		if ch, findErr := h.charStore.FindByID(ctx, identity.CharacterID(req.CharacterID)); findErr == nil && ch != nil {
+			if ts := ch.GetCreatedAt(); ts > 0 {
+				createdAt = time.Unix(ts, 0).UTC()
+			}
+			if serverID == "" {
+				serverID = ch.GetServerId()
+			}
+		}
+	}
+	list, err := h.gameplay.Mail().ListHeaders(ctx, req.CharacterID, 0, req.Limit, createdAt, serverID)
 	if err != nil {
 		return errReply(500, err.Error())
 	}
@@ -397,7 +715,7 @@ func (h *AdminHandler) handleKickAccount(ctx context.Context, raw []byte) *pbi.A
 	}
 	if evicted {
 		if h.flushPlayer != nil && evictedChar > 0 {
-			h.flushPlayer(ctx, evictedChar, "gm_kick")
+			h.flushPlayer(ctx, evictedChar, FlushReasonGMKick)
 		}
 		if h.leave != nil && evictedChar > 0 {
 			h.leave(evictedChar, evictedGen)
@@ -406,7 +724,7 @@ func (h *AdminHandler) handleKickAccount(ctx context.Context, raw []byte) *pbi.A
 	if h.kick != nil {
 		reason := strings.TrimSpace(req.Reason)
 		if reason == "" {
-			reason = "gm_kick"
+			reason = FlushReasonGMKick
 		}
 		h.kick(accID, reason)
 	}
@@ -431,7 +749,7 @@ func (h *AdminHandler) handleKickAll(ctx context.Context, raw []byte) *pbi.Admin
 				_, _, _ = h.evictAccount(ctx, st.AccountID, reason)
 			}
 			if h.flushPlayer != nil && st.CharacterID > 0 {
-				h.flushPlayer(ctx, st.CharacterID, "kick_all")
+				h.flushPlayer(ctx, st.CharacterID, FlushReasonKickAll)
 			}
 			if h.leave != nil {
 				h.leave(st.CharacterID, st.ConnGen)
@@ -494,15 +812,22 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 	if upd, ok := ctx.Message().(*pbi.OnlinePresenceUpdate); ok {
 		accID := identity.AccountID(upd.AccountId)
 		if upd.Offline {
-			a.online.ForceEvict(accID)
+			if evicted, had := a.online.ForceEvict(accID); had && evicted.CharacterID > 0 {
+				a.services.MarkCharOffline(evicted.CharacterID)
+			}
+			if upd.CharacterId > 0 {
+				a.services.MarkCharOffline(identity.CharacterID(upd.CharacterId))
+			}
 		} else {
+			charID := identity.CharacterID(upd.CharacterId)
 			a.online.UpsertPresence(AccountOnlineState{
 				AccountID:   accID,
-				CharacterID: identity.CharacterID(upd.CharacterId),
+				CharacterID: charID,
 				SessionID:   identity.SessionID(upd.SessionId),
 				ConnGen:     upd.ConnGen,
 				LeaseUntil:  time.Unix(upd.LeaseUntilUnix, 0).UTC(),
 			})
+			a.services.MarkCharOnline(charID, upd.LeaseUntilUnix)
 		}
 		return
 	}
@@ -510,7 +835,7 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 	if !ok {
 		return
 	}
-	h := NewAdminHandler(a.services.charStore, a.online, a.services.gameplay)
+	h := NewAdminHandler(a.services.charStore, a.online, a.services.gameplay, a.services.offlineInbox)
 	h.kick = func(accountID identity.AccountID, reason string) {
 		if sys := a.System(); sys != nil {
 			sys.PublishGlobal(&pbi.SessionKick{
@@ -541,11 +866,7 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 		if sys == nil {
 			return errReply(503, "grain system unavailable")
 		}
-		ref, err := sys.ClusterRef(common.PlayerKind, FormalActorName(charID))
-		if err != nil {
-			return errReply(503, err.Error())
-		}
-		rep, err := a.AskContext[*pbi.AdminReply](opCtx, ref, op)
+		rep, err := askPlayerWithReactivationRetry[*pbi.AdminReply](opCtx, sys, charID, op)
 		if err != nil {
 			return errReply(503, err.Error())
 		}

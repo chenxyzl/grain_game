@@ -86,7 +86,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	if _, err := svc.ReadMail(ctx, uidB, m1.ID); !errors.Is(err, ErrMailNotFound) {
 		t.Fatalf("expected ErrMailNotFound for cross-player read, got %v", err)
 	}
-	if _, err := svc.ClaimMail(ctx, uidB, m1.ID, invA, walletB); !errors.Is(err, ErrMailNotFound) {
+	if _, err := svc.ClaimMail(ctx, uidB, m1.ID, invA, walletB, nil); !errors.Is(err, ErrMailNotFound) {
 		t.Fatalf("expected ErrMailNotFound for cross-player claim, got %v", err)
 	}
 	if err := svc.DeleteMail(ctx, uidB, m1.ID); !errors.Is(err, ErrMailNotFound) {
@@ -125,7 +125,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	// 4b. PlayerActor serialized retries on ClaimMail -> EXACTLY ONE credits gold/gems/items!
 	claimOK := 0
 	for range 8 {
-		if _, err := svc.ClaimMail(ctx, uidA, m1.ID, invA, walletA); err == nil {
+		if _, err := svc.ClaimMail(ctx, uidA, m1.ID, invA, walletA, nil); err == nil {
 			claimOK++
 		} else if !errors.Is(err, ErrMailAlreadyClaimed) {
 			t.Fatalf("unexpected ClaimMail error: %v", err)
@@ -174,14 +174,14 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	batchRep, err := svc.ClaimAllMails(ctx, uidA, invA, walletA)
+	batchRep, err := svc.ClaimAllMails(ctx, uidA, invA, walletA, nil)
 	if err != nil || len(batchRep.ClaimedMailIds) != 1 || len(batchRep.SkippedMailIds) != 1 {
 		t.Fatalf("expected 1 claimed and 1 skipped due to bag full, got %+v err=%v", batchRep, err)
 	}
 	// Skipped mail MUST still be unclaimed so freeing bag space lets player claim it cleanly!
 	pABig := newCustomBagTestPlayer(1001, 10, templates)
 	invBig := giface.GetMust[iface.IBag](pABig)
-	if _, err := svc.ClaimMail(ctx, uidA, batchRep.SkippedMailIds[0], invBig, walletA); err != nil {
+	if _, err := svc.ClaimMail(ctx, uidA, batchRep.SkippedMailIds[0], invBig, walletA, nil); err != nil {
 		t.Fatalf("claiming previously skipped mail failed: %v", err)
 	}
 
@@ -235,7 +235,7 @@ func TestProductionMailSystemFullLifecycleConcurrencyAndEdgeCases(t *testing.T) 
 
 	// 11. Expired mail cannot be claimed
 	now = now.Add(48 * time.Hour)
-	if _, err := svc.ClaimMail(ctx, uidA, pm1.ID, invBig, walletA); !errors.Is(err, ErrMailExpired) {
+	if _, err := svc.ClaimMail(ctx, uidA, pm1.ID, invBig, walletA, nil); !errors.Is(err, ErrMailExpired) {
 		t.Fatalf("expected ErrMailExpired after 48h, got %v", err)
 	}
 }
@@ -252,7 +252,7 @@ func TestMongoMailStoreIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Disconnect(context.Background())
-	db := client.Database("grain_test_mail_" + primitive.NewObjectID().Hex())
+	db := client.Database("gt_mail_" + primitive.NewObjectID().Hex()[:12])
 	defer db.Drop(ctx)
 
 	store, err := NewMongoMailStore(ctx, db)
@@ -266,12 +266,18 @@ func TestMongoMailStoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if unread, unclaimed, err := store.CountBadges(ctx, 777, time.Now().UTC()); err != nil || unread != 1 || unclaimed != 1 {
+		t.Fatalf("mongo CountBadges failed: unread=%d unclaimed=%d err=%v", unread, unclaimed, err)
+	}
 	pMongo := newBoundTestPlayer(777, "MongoMailHero", 1, true)
 	w := giface.GetMust[iface.IWallet](pMongo)
-	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); err != nil || w.Balance(iface.CurrencyGold) != 250 {
+	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w, nil); err != nil || w.Balance(iface.CurrencyGold) != 250 {
 		t.Fatalf("mongo mail claim failed: err=%v gold=%d", err, w.Balance(iface.CurrencyGold))
 	}
-	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w); !errors.Is(err, ErrMailAlreadyClaimed) {
+	if unread, unclaimed, err := store.CountBadges(ctx, 777, time.Now().UTC()); err != nil || unread != 0 || unclaimed != 0 {
+		t.Fatalf("mongo CountBadges after claim failed: unread=%d unclaimed=%d err=%v", unread, unclaimed, err)
+	}
+	if _, err := svc.ClaimMail(ctx, 777, m.ID, nil, w, nil); !errors.Is(err, ErrMailAlreadyClaimed) {
 		t.Fatalf("expected ErrMailAlreadyClaimed on second mongo claim, got %v", err)
 	}
 }

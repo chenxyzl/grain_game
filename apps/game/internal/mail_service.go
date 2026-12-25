@@ -15,13 +15,22 @@ import (
 )
 
 const (
-	defaultMailTTL            = 30 * 24 * time.Hour
-	defaultMailboxCapacity    = 100
-	defaultPlayerMailRateMax  = 5
-	defaultPlayerMailWindow   = time.Minute
-	maxMailTitleRunes         = 64
-	maxMailContentRunes       = 2000
-	maxBatchGetMails          = 100
+	defaultMailTTL           = 30 * 24 * time.Hour
+	defaultMailboxCapacity   = 100
+	defaultPlayerMailRateMax = 5
+	defaultPlayerMailWindow  = time.Minute
+	maxMailTitleRunes        = 64
+	maxMailContentRunes      = 2000
+	maxBatchGetMails         = 100
+	defaultMailPageLimit     = 50
+	defaultSystemSenderName  = "System"
+	mailClaimTxPrefix        = "mail_claim:"
+	mailGoldTxPrefix         = "mail_gold:"
+	mailGemsTxPrefix         = "mail_gems:"
+	mailGlobalIdemPrefix     = "global:"
+	mailPlayerIdemPrefix     = "pm:"
+	mailPlayerGoldTxPrefix   = "pm_gold:"
+	mailRefundTxPrefix       = "refund:"
 )
 
 var (
@@ -34,6 +43,7 @@ var (
 	ErrMailRateLimited          = errors.New("mail send rate limit exceeded")
 	ErrMailInvalidInput         = errors.New("invalid mail parameters")
 	ErrMailSelfSend             = errors.New("cannot send mail to self")
+	ErrMailServiceUnavailable   = errors.New("mail service unavailable")
 )
 
 type MailAttachmentItem struct {
@@ -140,16 +150,18 @@ type MailStore interface {
 	ListGlobalMailsAfter(ctx context.Context, afterGlobalID uint64, now time.Time) ([]*GlobalMailRecord, error)
 	GetLastGlobalMailID(ctx context.Context, uid uint64) (uint64, error)
 	SetLastGlobalMailID(ctx context.Context, uid, globalID uint64) error
+	CountBadges(ctx context.Context, toUID uint64, now time.Time) (unread int32, unclaimed int32, err error)
 }
 
-// MailServiceOptions configures limits, push notifications, and clocks for MailService.
+// MailServiceOptions configures limits, push notifications, online presence filtering, and clocks for MailService.
 type MailServiceOptions struct {
-	MailboxCapacity int
-	DefaultTTL      time.Duration
-	PlayerRateMax   int
-	PlayerRateWin   time.Duration
-	Now             func() time.Time
-	OnNewMail       func(toUID uint64, notify *ret.NewMailNotify)
+	MailboxCapacity   int
+	DefaultTTL        time.Duration
+	PlayerRateMax     int
+	PlayerRateWin     time.Duration
+	Now               func() time.Time
+	OnNewMail         func(toUID uint64, notify *ret.NewMailNotify)
+	IsRecipientOnline func(toUID uint64) bool
 }
 
 func (o MailServiceOptions) withDefaults() MailServiceOptions {
@@ -179,9 +191,11 @@ type mailCall struct {
 	uid        uint64
 	senderName string
 	serverID   string
+	createdAt  time.Time
 	bag        iface.IBag
 	wallet     iface.IWallet
 	mailMod    iface.IMails
+	savePlayer func(ctx context.Context) error
 }
 
 type MailService struct {
@@ -262,7 +276,7 @@ func (s *MailService) SendSystemMail(ctx context.Context, req *MailRecord) (*Mai
 	rec.Content = content
 	rec.IsSystem = true
 	if rec.FromName == "" {
-		rec.FromName = "System"
+		rec.FromName = defaultSystemSenderName
 	}
 	if rec.CreateTime.IsZero() {
 		rec.CreateTime = now
@@ -302,7 +316,7 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 	}
 	idem := ""
 	if strings.TrimSpace(requestID) != "" {
-		idem = fmt.Sprintf("pm:%d:%s", fromUID, strings.TrimSpace(requestID))
+		idem = fmt.Sprintf("%s%d:%s", mailPlayerIdemPrefix, fromUID, strings.TrimSpace(requestID))
 	}
 	debited := false
 	if gold > 0 {
@@ -311,7 +325,7 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 		}
 		txID := idem
 		if txID == "" {
-			txID = fmt.Sprintf("pm_gold:%d:%d:%d", fromUID, toUID, now.UnixNano())
+			txID = fmt.Sprintf("%s%d:%d:%d", mailPlayerGoldTxPrefix, fromUID, toUID, now.UnixNano())
 		}
 		if _, err := senderWallet.Debit(txID, iface.CurrencyGold, gold); err != nil {
 			return nil, err
@@ -332,7 +346,7 @@ func (s *MailService) SendPlayerMail(ctx context.Context, fromUID uint64, fromNa
 	})
 	if err != nil {
 		if debited {
-			_, _ = senderWallet.Credit("refund:"+idem+fmt.Sprintf(":%d", now.UnixNano()), iface.CurrencyGold, gold)
+			_, _ = senderWallet.Credit(mailRefundTxPrefix+idem+fmt.Sprintf(":%d", now.UnixNano()), iface.CurrencyGold, gold)
 		}
 		return nil, err
 	}
@@ -356,7 +370,7 @@ func (s *MailService) PublishGlobalMail(ctx context.Context, g *GlobalMailRecord
 	cp.Title = title
 	cp.Content = content
 	if cp.FromName == "" {
-		cp.FromName = "System"
+		cp.FromName = defaultSystemSenderName
 	}
 	if cp.CreateTime.IsZero() {
 		cp.CreateTime = now
@@ -369,6 +383,10 @@ func (s *MailService) PublishGlobalMail(ctx context.Context, g *GlobalMailRecord
 
 // SyncGlobalMails pulls all eligible broadcast mails newer than uid's watermark idempotently.
 func (s *MailService) SyncGlobalMails(ctx context.Context, uid uint64, accountCreatedAt time.Time, serverID string) (int, error) {
+	return s.syncGlobalMails(ctx, uid, accountCreatedAt, serverID, true)
+}
+
+func (s *MailService) syncGlobalMails(ctx context.Context, uid uint64, accountCreatedAt time.Time, serverID string, notify bool) (int, error) {
 	now := s.opts.Now()
 	lastID, err := s.store.GetLastGlobalMailID(ctx, uid)
 	if err != nil {
@@ -380,6 +398,7 @@ func (s *MailService) SyncGlobalMails(ctx context.Context, uid uint64, accountCr
 	}
 	delivered := 0
 	maxSeen := lastID
+	var latestSaved *MailRecord
 	for _, g := range globals {
 		if g.GlobalID > maxSeen {
 			maxSeen = g.GlobalID
@@ -405,7 +424,7 @@ func (s *MailService) SyncGlobalMails(ctx context.Context, uid uint64, accountCr
 			Gold:           g.Gold,
 			Gems:           g.Gems,
 			Params:         g.Params,
-			IdempotencyKey: fmt.Sprintf("global:%d", g.GlobalID),
+			IdempotencyKey: fmt.Sprintf("%s%d", mailGlobalIdemPrefix, g.GlobalID),
 			IsSystem:       true,
 			CreateTime:     g.CreateTime,
 			ExpireAt:       g.ExpireAt,
@@ -415,17 +434,20 @@ func (s *MailService) SyncGlobalMails(ctx context.Context, uid uint64, accountCr
 		}
 		if created {
 			delivered++
-			s.notifyNewMail(ctx, saved, now)
+			latestSaved = saved
 		}
 	}
 	if maxSeen > lastID {
 		_ = s.store.SetLastGlobalMailID(ctx, uid, maxSeen)
 	}
+	if notify && latestSaved != nil {
+		s.notifyNewMail(ctx, latestSaved, now)
+	}
 	return delivered, nil
 }
 
 func (s *MailService) ListHeaders(ctx context.Context, uid uint64, offset, limit int, accountCreatedAt time.Time, serverID string) (*ret.ListMailHeaders_Reply, error) {
-	_, _ = s.SyncGlobalMails(ctx, uid, accountCreatedAt, serverID)
+	_, _ = s.syncGlobalMails(ctx, uid, accountCreatedAt, serverID, false)
 	now := s.opts.Now()
 	all, err := s.store.ListActiveMails(ctx, uid, now)
 	if err != nil {
@@ -444,7 +466,7 @@ func (s *MailService) ListHeaders(ctx context.Context, uid uint64, offset, limit
 		offset = 0
 	}
 	if limit <= 0 || limit > maxBatchGetMails {
-		limit = 50
+		limit = defaultMailPageLimit
 	}
 	start := min(offset, len(all))
 	end := min(start+limit, len(all))
@@ -469,8 +491,11 @@ func (s *MailService) ReadMail(ctx context.Context, uid, mailID uint64) (*ret.Ma
 	return toMailDetail(m), nil
 }
 
-// ClaimMail verifies bag capacity, atomically marks attachments claimed in store, and credits bag + wallet.
-func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag iface.IBag, wallet iface.IWallet) (*ret.ClaimMail_Reply, error) {
+// ClaimMail verifies bag capacity, persists Character grants idempotently FIRST (via savePlayer
+// when provided), and then atomically marks attachments claimed in MailStore. This two-phase order
+// eliminates reward loss on hard crashes between MailStore and Character persistence, while
+// CharBag.seenGrantTx and CharWallet.seenTx prevent any duplicate grant on crash-recovery replay.
+func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag iface.IBag, wallet iface.IWallet, savePlayer func(ctx context.Context) error) (*ret.ClaimMail_Reply, error) {
 	now := s.opts.Now()
 	preview, err := s.store.GetMail(ctx, uid, mailID)
 	if err != nil {
@@ -485,9 +510,16 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag ifa
 	if preview.Claimed {
 		return nil, ErrMailAlreadyClaimed
 	}
-	// Pre-check exact sub-bag & stacking capacity BEFORE marking mail claimed so bag-full never loses attachments!
+	claimTxKey := fmt.Sprintf("%s%d", mailClaimTxPrefix, preview.ID)
+	itemsAlreadyGranted := bag != nil && bag.HasGrantTx(claimTxKey)
+
+	// Pre-check exact sub-bag & stacking capacity BEFORE mutating state so bag-full never loses attachments!
+	// Skip capacity check when replaying after a crash where items were already durably granted.
 	var grantBatch []iface.BagItem
-	if len(preview.Items) > 0 && bag != nil {
+	if len(preview.Items) > 0 && !itemsAlreadyGranted {
+		if bag == nil {
+			return nil, ErrMailInvalidInput
+		}
 		grantBatch = make([]iface.BagItem, 0, len(preview.Items))
 		for _, it := range preview.Items {
 			grantBatch = append(grantBatch, iface.BagItem{
@@ -499,26 +531,36 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag ifa
 			return nil, err
 		}
 	}
+
+	if wallet != nil {
+		if preview.Gold > 0 {
+			if _, err := wallet.Credit(fmt.Sprintf("%s%d", mailGoldTxPrefix, preview.ID), iface.CurrencyGold, preview.Gold); err != nil {
+				return nil, err
+			}
+		}
+		if preview.Gems > 0 {
+			if _, err := wallet.Credit(fmt.Sprintf("%s%d", mailGemsTxPrefix, preview.ID), iface.CurrencyGems, preview.Gems); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(grantBatch) > 0 && bag != nil && !itemsAlreadyGranted {
+		if _, err := bag.AddItemsBatch(grantBatch); err != nil {
+			return nil, err
+		}
+		bag.MarkGrantTx(claimTxKey)
+	}
+	if savePlayer != nil {
+		if err := savePlayer(ctx); err != nil {
+			return nil, err
+		}
+	}
+
 	claimed, err := s.store.ClaimAttachments(ctx, uid, mailID, now)
 	if err != nil {
 		return nil, err
 	}
-	if wallet != nil {
-		if claimed.Gold > 0 {
-			_, _ = wallet.Credit(fmt.Sprintf("mail_gold:%d", claimed.ID), iface.CurrencyGold, claimed.Gold)
-		}
-		if claimed.Gems > 0 {
-			_, _ = wallet.Credit(fmt.Sprintf("mail_gems:%d", claimed.ID), iface.CurrencyGems, claimed.Gems)
-		}
-	}
 	outItems := make([]*ret.Item, 0, len(claimed.Items))
-	if bag != nil && len(claimed.Items) > 0 {
-		batch := make([]iface.BagItem, 0, len(claimed.Items))
-		for _, it := range claimed.Items {
-			batch = append(batch, iface.BagItem{TemplateID: it.TemplateID, Count: it.Count})
-		}
-		_, _ = bag.AddItemsBatch(batch)
-	}
 	for _, it := range claimed.Items {
 		outItems = append(outItems, &ret.Item{Tid: int32(it.TemplateID), Num: int64(it.Count)})
 	}
@@ -531,7 +573,7 @@ func (s *MailService) ClaimMail(ctx context.Context, uid, mailID uint64, bag ifa
 }
 
 // ClaimAllMails batch-claims all eligible unclaimed mails, skipping mails that don't fit in bag without losing them.
-func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, bag iface.IBag, wallet iface.IWallet) (*ret.ClaimAllMails_Reply, error) {
+func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, bag iface.IBag, wallet iface.IWallet, savePlayer func(ctx context.Context) error) (*ret.ClaimAllMails_Reply, error) {
 	now := s.opts.Now()
 	all, err := s.store.ListActiveMails(ctx, uid, now)
 	if err != nil {
@@ -544,13 +586,16 @@ func (s *MailService) ClaimAllMails(ctx context.Context, uid uint64, bag iface.I
 		if !m.HasAttachments() || m.Claimed {
 			continue
 		}
-		one, err := s.ClaimMail(ctx, uid, m.ID, bag, wallet)
+		one, err := s.ClaimMail(ctx, uid, m.ID, bag, wallet, savePlayer)
 		if err != nil {
 			if errors.Is(err, iface.ErrBagFull) {
 				rep.SkippedMailIds = append(rep.SkippedMailIds, m.ID)
 				continue
 			}
-			continue
+			if errors.Is(err, ErrMailAlreadyClaimed) || errors.Is(err, ErrMailExpired) {
+				continue
+			}
+			return rep, err
 		}
 		rep.ClaimedMailIds = append(rep.ClaimedMailIds, one.MailId)
 		rep.TotalItems = append(rep.TotalItems, one.Items...)
@@ -629,18 +674,12 @@ func (s *MailService) notifyNewMail(ctx context.Context, m *MailRecord, now time
 	if s.opts.OnNewMail == nil {
 		return
 	}
-	all, err := s.store.ListActiveMails(ctx, m.ToUID, now)
-	if err != nil {
+	if s.opts.IsRecipientOnline != nil && !s.opts.IsRecipientOnline(m.ToUID) {
 		return
 	}
-	var unread, unclaimed int32
-	for _, x := range all {
-		if !x.Read {
-			unread++
-		}
-		if x.HasAttachments() && !x.Claimed {
-			unclaimed++
-		}
+	unread, unclaimed, err := s.store.CountBadges(ctx, m.ToUID, now)
+	if err != nil {
+		return
 	}
 	s.opts.OnNewMail(m.ToUID, &ret.NewMailNotify{
 		Header:         toMailHeader(m),
@@ -701,7 +740,7 @@ func (m mailServiceRPC) GetMails(ctx context.Context, c mailCall, req *ret.GetMa
 }
 
 func (m mailServiceRPC) ListMailHeaders(ctx context.Context, c mailCall, req *ret.ListMailHeaders_Request) (*ret.ListMailHeaders_Reply, error) {
-	out, err := m.s.ListHeaders(ctx, c.uid, int(req.Offset), int(req.Limit), time.Time{}, c.serverID)
+	out, err := m.s.ListHeaders(ctx, c.uid, int(req.Offset), int(req.Limit), c.createdAt, c.serverID)
 	if err != nil {
 		return nil, wrapMailErr(err)
 	}
@@ -723,7 +762,7 @@ func (m mailServiceRPC) ClaimMail(ctx context.Context, c mailCall, req *ret.Clai
 	if req.MailId == 0 {
 		return nil, rpcx.BadRequest("mail_id required")
 	}
-	out, err := m.s.ClaimMail(ctx, c.uid, req.MailId, c.bag, c.wallet)
+	out, err := m.s.ClaimMail(ctx, c.uid, req.MailId, c.bag, c.wallet, c.savePlayer)
 	if err != nil {
 		return nil, wrapMailErr(err)
 	}
@@ -731,7 +770,7 @@ func (m mailServiceRPC) ClaimMail(ctx context.Context, c mailCall, req *ret.Clai
 }
 
 func (m mailServiceRPC) ClaimAllMails(ctx context.Context, c mailCall, _ *ret.ClaimAllMails_Request) (*ret.ClaimAllMails_Reply, error) {
-	out, err := m.s.ClaimAllMails(ctx, c.uid, c.bag, c.wallet)
+	out, err := m.s.ClaimAllMails(ctx, c.uid, c.bag, c.wallet, c.savePlayer)
 	if err != nil {
 		return nil, wrapMailErr(err)
 	}
@@ -784,9 +823,13 @@ func (pm playerMailRPC) call(call *iface.ClientCall) mailCall {
 		uid:        uint64(pm.p.CharID()),
 		senderName: giface.GetMust[iface.IBase](pm.p).GetName(),
 		serverID:   serverID,
+		createdAt:  pm.p.CreatedAt(),
 		bag:        giface.GetMust[iface.IBag](pm.p),
 		wallet:     giface.GetMust[iface.IWallet](pm.p),
 		mailMod:    giface.GetMust[iface.IMails](pm.p),
+		savePlayer: func(ctx context.Context) error {
+			return pm.p.Save(ctx, iface.SaveDirty)
+		},
 	}
 }
 

@@ -291,3 +291,47 @@ func (s *MongoMailStore) SetLastGlobalMailID(ctx context.Context, uid, globalID 
 	)
 	return err
 }
+
+// CountBadges computes unread and unclaimed badge counts using a minimal projection
+// without fetching mail body content or full item arrays.
+func (s *MongoMailStore) CountBadges(ctx context.Context, toUID uint64, now time.Time) (int32, int32, error) {
+	cur, err := s.mails.Find(
+		ctx,
+		bson.M{
+			"toUid":    toUID,
+			"deleted":  false,
+			"expireAt": bson.M{"$gt": now},
+		},
+		options.Find().SetProjection(bson.M{
+			"read":    1,
+			"claimed": 1,
+			"gold":    1,
+			"gems":    1,
+			"items":   bson.M{"$slice": 1},
+		}),
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer cur.Close(ctx)
+	var unread, unclaimed int32
+	for cur.Next(ctx) {
+		var row struct {
+			Read    bool                 `bson:"read"`
+			Claimed bool                 `bson:"claimed"`
+			Gold    int64                `bson:"gold"`
+			Gems    int64                `bson:"gems"`
+			Items   []MailAttachmentItem `bson:"items"`
+		}
+		if err := cur.Decode(&row); err != nil {
+			return 0, 0, err
+		}
+		if !row.Read {
+			unread++
+		}
+		if !row.Claimed && (len(row.Items) > 0 || row.Gold > 0 || row.Gems > 0) {
+			unclaimed++
+		}
+	}
+	return unread, unclaimed, cur.Err()
+}

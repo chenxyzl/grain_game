@@ -24,6 +24,64 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
+type playerLoadMode uint8
+
+const (
+	loadModeEnterWorld playerLoadMode = iota
+	loadModeAdmin
+)
+
+const (
+	FlushReasonLeaveWorld       = "leave_world"
+	FlushReasonSessionExpired   = "session_expired"
+	FlushReasonGMKick           = "gm_kick"
+	FlushReasonKickAll          = "kick_all"
+	playerReactivateMaxAttempts = 4
+	playerReactivateBackoff     = 25 * time.Millisecond
+	errSubstrActorStopped       = "actor stopped"
+	errSubstrMailboxUnavailable = "mailbox unavailable"
+)
+
+func isTransientActorStoppedErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, errSubstrActorStopped) || strings.Contains(msg, errSubstrMailboxUnavailable)
+}
+
+// askPlayerWithReactivationRetry resolves PlayerKind and sends an Ask, retrying briefly when
+// a just-poisoned PlayerActor is still completing cluster deregistration before fresh activation.
+func askPlayerWithReactivationRetry[Resp proto.Message](ctx context.Context, sys *grain.System, charID identity.CharacterID, req proto.Message) (Resp, error) {
+	var zero Resp
+	if sys == nil {
+		return zero, errors.New("grain system unavailable")
+	}
+	name := FormalActorName(charID)
+	var lastErr error
+	for attempt := range playerReactivateMaxAttempts {
+		ref, err := sys.ClusterRef(common.PlayerKind, name)
+		if err != nil {
+			lastErr = err
+		} else {
+			rep, askErr := grain.Ask[Resp](ctx, ref, req)
+			if askErr == nil {
+				return rep, nil
+			}
+			lastErr = askErr
+		}
+		if !isTransientActorStoppedErr(lastErr) || attempt == playerReactivateMaxAttempts-1 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return zero, ctx.Err()
+		case <-time.After(playerReactivateBackoff):
+		}
+	}
+	return zero, lastErr
+}
+
 type playerCheckInRPC struct {
 	services *Services
 }
@@ -58,7 +116,7 @@ func (s *Services) NewPlayer() grain.Actor {
 	var cache *CharacterCache
 	var combatRegistered bool
 
-	ensureLoaded := func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool) (*model.Character, bool, error) {
+	ensureLoaded := func(ctx context.Context, owner identity.AccountID, charID identity.CharacterID, allowDeleted bool, mode playerLoadMode) (*model.Character, bool, error) {
 		if cache == nil {
 			cache = NewCharacterCache(s.charStore, owner, charID)
 		}
@@ -78,7 +136,9 @@ func (s *Services) NewPlayer() grain.Actor {
 			return nil, false, mongo.ErrNoDocuments
 		}
 		firstInit := p.BindCharacter(cache)
-		if s.gameplay != nil && !combatRegistered {
+		// Only register into World CombatActor during real world-entry/gameplay loads;
+		// ephemeral admin inspections/mutations must never pollute World combat state.
+		if mode == loadModeEnterWorld && s.gameplay != nil && !combatRegistered {
 			combatRegistered = true
 			s.gameplay.RegisterPlayerCombat(p, firstInit)
 		}
@@ -117,7 +177,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		if !sync.Move.Blocked && !sync.Move.EntryDenied {
 			reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if c, _, err := ensureLoaded(reqCtx, identity.AccountID(sync.AccountId), charID, false); err == nil && c != nil {
+			if c, _, err := ensureLoaded(reqCtx, identity.AccountID(sync.AccountId), charID, false, loadModeEnterWorld); err == nil && c != nil {
 				baseMod := giface.GetMust[iface.IBase](p)
 				baseMod.UpdateLocation(baseMod.GetMapId(), baseMod.GetSceneId(), sync.Move.X, sync.Move.Y)
 			}
@@ -135,6 +195,7 @@ func (s *Services) NewPlayer() grain.Actor {
 			return nil, errors.New("character actor mismatch")
 		}
 		p.TouchActive()
+		p.ClearEphemeralAdmin()
 		if prep.ConnGen > 0 {
 			p.sessionConnGen = prep.ConnGen
 			p.sessionDisconnected = false
@@ -142,11 +203,17 @@ func (s *Services) NewPlayer() grain.Actor {
 				p.sessionLeaseUntil = time.Unix(prep.LeaseUntilUnix, 0).UTC()
 			}
 		}
+		s.MarkCharOnline(charID, prep.LeaseUntilUnix)
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		_, firstInit, err := ensureLoaded(reqCtx, identity.AccountID(prep.AccountId), charID, false)
+		_, firstInit, err := ensureLoaded(reqCtx, identity.AccountID(prep.AccountId), charID, false, loadModeEnterWorld)
 		if err != nil {
 			return nil, err
+		}
+		if s.offlineInbox != nil {
+			if _, drainErr := s.offlineInbox.ConsumeForPlayer(reqCtx, p, s.mailService()); drainErr != nil && p.Logger() != nil {
+				p.Logger().Warn("drain offline inbox on login failed", "charId", charID, "err", drainErr)
+			}
 		}
 		if s.gameplay != nil {
 			if prep.HasSpawn {
@@ -187,6 +254,22 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 	})
 
+	// PlayerDrainOfflineInbox lets an online PlayerActor immediately consume newly queued offline_inbox records.
+	p.Handle(func(_ grain.Context, msg *pbi.PlayerDrainOfflineInbox) {
+		if msg == nil || msg.CharacterId <= 0 || !p.loaded || s.offlineInbox == nil {
+			return
+		}
+		charID := identity.CharacterID(msg.CharacterId)
+		if p.Self().Name() != FormalActorName(charID) {
+			return
+		}
+		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		if _, err := s.offlineInbox.ConsumeForPlayer(reqCtx, p, s.mailService()); err != nil && p.Logger() != nil {
+			p.Logger().Warn("drain offline inbox failed", "charId", charID, "err", err)
+		}
+	})
+
 	// PlayerFlush triggers an immediate incremental save (used on logout, grace expiry, and kick).
 	// On explicit offline reasons it also requests actor stop so PreStop runs SaveAll and frees memory.
 	p.HandleAsk(func(_ grain.Context, req *pbi.PlayerFlush) (*pbi.PlayerFlushReply, error) {
@@ -200,7 +283,10 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 		if req != nil {
 			switch req.Reason {
-			case "leave_world", "session_expired", "gm_kick", "kick_all":
+			case FlushReasonLeaveWorld, FlushReasonSessionExpired, FlushReasonGMKick, FlushReasonKickAll:
+				if req.CharacterId > 0 {
+					s.MarkCharOffline(identity.CharacterID(req.CharacterId))
+				}
 				p.RequestStop()
 			}
 		}
@@ -208,6 +294,8 @@ func (s *Services) NewPlayer() grain.Actor {
 	})
 
 	// PlayerAdminOp executes single-character GM reads/mutations strictly inside the owning PlayerActor.
+	// Uses lightweight loadModeAdmin (never registers World CombatActor) and immediately reclaims
+	// ephemeral offline actors after saving instead of holding memory until idleTimeout.
 	p.HandleAsk(func(_ grain.Context, op *pbi.PlayerAdminOp) (*pbi.AdminReply, error) {
 		if op == nil || op.CharacterId <= 0 {
 			return errReply(400, "valid characterId required"), nil
@@ -219,7 +307,14 @@ func (s *Services) NewPlayer() grain.Actor {
 		p.TouchActive()
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		return s.execPlayerAdminOp(reqCtx, p, ensureLoaded, op), nil
+		loadAdmin := func(ctx context.Context, owner identity.AccountID, cid identity.CharacterID, allowDeleted bool) (*model.Character, bool, error) {
+			return ensureLoaded(ctx, owner, cid, allowDeleted, loadModeAdmin)
+		}
+		rep := s.execPlayerAdminOp(reqCtx, p, loadAdmin, op)
+		if !p.IsOnlineSession() {
+			p.MarkEphemeralAdmin()
+		}
+		return rep, nil
 	})
 
 	p.HandleAsk(func(_ grain.Context, pull *pbi.AttrPullRequest) (*pbi.AttrSnapshot, error) {
@@ -229,7 +324,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		charID := identity.CharacterID(pull.Uid)
 		reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if _, _, err := ensureLoaded(reqCtx, 0, charID, false); err == nil {
+		if _, _, err := ensureLoaded(reqCtx, 0, charID, false, loadModeEnterWorld); err == nil {
 			if s.gameplay != nil {
 				return s.gameplay.RefreshPlayerStats(p), nil
 			}
@@ -264,7 +359,7 @@ func (s *Services) NewPlayer() grain.Actor {
 		p.TouchActive()
 		reqCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		_, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false)
+		_, _, err := ensureLoaded(reqCtx, identity.AccountID(env.AccountId), charID, false, loadModeEnterWorld)
 		if err != nil {
 			return &ret.ReplyPack{Sn: env.Req.Sn, RpcId: env.Req.RpcId, Code: 403, Msg: "character not found or forbidden"}, nil
 		}
@@ -350,7 +445,7 @@ func (s *Services) execPlayerAdminOp(
 	walletMod := giface.GetMust[iface.IWallet](p)
 
 	switch op.Action {
-	case "get_character":
+	case AdminActionGetCharacter:
 		res := map[string]any{
 			"characterId": c.GetId(),
 			"accountId":   c.GetOwner(),
@@ -371,22 +466,27 @@ func (s *Services) execPlayerAdminOp(
 				Containers: bagMod.ListContainers(),
 			},
 		}
-		if p.sessionConnGen > 0 && !p.sessionDisconnected && (p.sessionLeaseUntil.IsZero() || time.Now().UTC().Before(p.sessionLeaseUntil)) {
+		if p.IsOnlineSession() {
 			res["online"] = true
 			res["connGen"] = p.sessionConnGen
 		} else {
 			res["online"] = false
 		}
 		if s.gameplay != nil {
-			if list, mErr := s.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, time.Time{}, baseMod.GetServerId()); mErr == nil {
+			if list, mErr := s.gameplay.Mail().ListHeaders(ctx, uint64(charID), 0, 1, p.CreatedAt(), baseMod.GetServerId()); mErr == nil {
 				res["mailUnread"] = list.UnreadCount
 				res["mailUnclaimed"] = list.UnclaimedCount
 				res["mailTotal"] = list.Total
 			}
 		}
+		if s.offlineInbox != nil {
+			if pending, pErr := s.offlineInbox.CountPending(ctx, charID); pErr == nil {
+				res["pendingOfflineOps"] = pending
+			}
+		}
 		return okReply(res)
 
-	case "delete_character":
+	case AdminActionDeleteCharacter:
 		if baseMod.MarkDeleted(time.Now().UTC()) {
 			if err := p.Save(ctx, iface.SaveDirty); err != nil {
 				return errReply(503, err.Error())
@@ -399,7 +499,7 @@ func (s *Services) execPlayerAdminOp(
 			"deletedAt":   c.GetDeletedAt(),
 		})
 
-	case "grant_item":
+	case AdminActionGrantItem:
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			TemplateID  uint64 `json:"templateId"`
@@ -419,7 +519,7 @@ func (s *Services) execPlayerAdminOp(
 				"characterId": op.CharacterId,
 				"templateId":  req.TemplateID,
 				"count":       req.Count,
-				"delivered":   "idempotent",
+				"delivered":   AdminDeliveryIdempotent,
 				"idempotent":  true,
 				"inventory": iface.InventorySnapshot{
 					Bag:        bagMod.ListBag(iface.BagAll),
@@ -428,7 +528,7 @@ func (s *Services) execPlayerAdminOp(
 				},
 			})
 		}
-		delivered := "bag"
+		delivered := AdminDeliveryBag
 		if !req.ViaMail {
 			_, addErr := bagMod.AddItemIdempotent(reqID, iface.BagItem{
 				UID:        idgen.NextItemUID(),
@@ -447,14 +547,14 @@ func (s *Services) execPlayerAdminOp(
 			if s.gameplay == nil {
 				return errReply(503, "gameplay hub unavailable")
 			}
-			delivered = "mail"
+			delivered = AdminDeliveryMail
 			content := strings.TrimSpace(req.Reason)
 			if content == "" {
-				content = "Items granted by Game Master."
+				content = offlineGrantMailContentDef
 			}
 			if _, mailErr := s.gameplay.Mail().SendSystemMail(ctx, &MailRecord{
 				ToUID:          uint64(charID),
-				Title:          "GM Item Grant",
+				Title:          offlineGrantMailTitle,
 				Content:        content,
 				Items:          []MailAttachmentItem{{TemplateID: req.TemplateID, Count: req.Count}},
 				IdempotencyKey: reqID,
@@ -483,7 +583,7 @@ func (s *Services) execPlayerAdminOp(
 			},
 		})
 
-	case "revoke_item":
+	case AdminActionRevokeItem:
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			ItemUID     string `json:"itemUid"`
@@ -519,7 +619,7 @@ func (s *Services) execPlayerAdminOp(
 			},
 		})
 
-	case "adjust_gold":
+	case AdminActionAdjustGold:
 		var req struct {
 			CharacterID int64  `json:"characterId"`
 			Delta       int64  `json:"delta"`
