@@ -232,6 +232,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/gm/mails/send", s.requirePerm(PermMailSendDirect, s.handleGMSendMail))
 	mux.HandleFunc("POST /api/gm/mails/global", s.requirePerm(PermMailSendBroadcast, s.handleGMSendGlobalMail))
 
+	// --- 客服转服申请与后台审批（支持免费/付费订单门户与批量审批） ---
+	mux.HandleFunc("POST /api/transfer/applications", s.requirePerm(PermTransferApply, s.handleSubmitTransferApp))
+	mux.HandleFunc("GET /api/transfer/applications", s.requireAuth(true, s.handleListTransferApps))
+	mux.HandleFunc("GET /api/transfer/applications/{id}", s.requireAuth(true, s.handleGetTransferApp))
+	mux.HandleFunc("POST /api/transfer/applications/{id}/cancel", s.requirePerm(PermTransferApply, s.handleCancelTransferApp))
+	mux.HandleFunc("POST /api/ops/transfer/applications/{id}/approve", s.requirePerm(PermTransferReview, s.handleApproveTransferApp))
+	mux.HandleFunc("POST /api/ops/transfer/applications/{id}/reject", s.requirePerm(PermTransferReview, s.handleRejectTransferApp))
+	mux.HandleFunc("POST /api/ops/transfer/applications/batch-approve", s.requirePerm(PermTransferReview, s.handleBatchApproveTransferApps))
+
 	// --- Ops 游戏运维后台 ---
 	mux.HandleFunc("GET /api/ops/overview", s.requirePerm(PermOpsClusterRead, s.handleOpsOverview))
 	mux.HandleFunc("POST /api/ops/servers/{id}/state", s.requirePerm(PermOpsMaintenance, s.handleOpsServerState))
@@ -240,6 +249,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ops/runtime-config", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsRuntimeConfig))
 	mux.HandleFunc("POST /api/ops/tables/reload", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsReloadTables))
 	mux.HandleFunc("GET /api/ops/tables/versions", s.requirePerm(PermOpsClusterRead, s.handleOpsTableVersions))
+	mux.HandleFunc("POST /api/ops/transfer/character", s.requirePerm(PermOpsMaintenance, s.handleOpsTransferCharacter))
+	mux.HandleFunc("POST /api/ops/transfer/soft-merge", s.requirePerm(PermOpsMaintenance, s.handleOpsSoftMerge))
 	mux.HandleFunc("GET /api/ops/metrics", s.requirePerm(PermOpsClusterRead, s.handleOpsMetrics))
 
 	// --- 审计日志查询 ---

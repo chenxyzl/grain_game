@@ -93,10 +93,15 @@ type Character struct {
 	requestId          string            `bson:"requestId,omitempty"`
 	saveVersion        int64             `bson:"saveVersion"`
 	createdAt          int64             `bson:"createdAt,omitempty"`
-	deleted            bool              `bson:"deleted,omitempty"`
-	deletedAt          int64             `bson:"deletedAt,omitempty"`
-	starterInit        bool              `bson:"starterInit,omitempty"`
-	base               *CharBase         `bson:"base,omitempty"`
+	deleted             bool              `bson:"deleted,omitempty"`
+	deletedAt           int64             `bson:"deletedAt,omitempty"`
+	starterInit         bool              `bson:"starterInit,omitempty"`
+	transferring        bool              `bson:"transferring,omitempty"`
+	transferId          string            `bson:"transferId,omitempty"`
+	lastTransferAt      int64             `bson:"lastTransferAt,omitempty"`
+	lastRankRewardCycle string            `bson:"lastRankRewardCycle,omitempty"`
+	seasonScore         int64             `bson:"seasonScore,omitempty"`
+	base                *CharBase         `bson:"base,omitempty"`
 	bag                *CharBag          `bson:"bag,omitempty"`
 	equip              *CharEquip        `bson:"equip,omitempty"`
 	wallet             *CharWallet       `bson:"wallet,omitempty"`

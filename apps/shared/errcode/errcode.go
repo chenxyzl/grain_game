@@ -29,9 +29,14 @@ const (
 	CodeAssetDropNotFound        int32 = 100013
 
 	// Character / Account (101000..101099)
-	CodeCharNameInvalid   int32 = 101001
-	CodeCharNameSensitive int32 = 101002
-	CodeCharNameTaken     int32 = 101003
+	CodeCharNameInvalid      int32 = 101001
+	CodeCharNameSensitive    int32 = 101002
+	CodeCharNameTaken        int32 = 101003
+	CodeCharTransferring     int32 = 101020
+	CodeTransferSameServer   int32 = 101021
+	CodeTransferCooldown     int32 = 101022
+	CodeTransferSettleWindow int32 = 101023
+	CodeTransferOpenEscrow   int32 = 101024
 
 	// Social / Guild (112000..112099)
 	CodeGuildNameInvalid   int32 = 112001
@@ -148,9 +153,14 @@ var (
 	ErrAssetBagFullOverflowDeny = New(CodeAssetBagFullOverflowDeny, "err.asset.bag_full", "inventory capacity exceeded")
 	ErrAssetDropNotFound        = New(CodeAssetDropNotFound, "err.asset.drop_not_found", "drop bundle not found")
 
-	ErrCharNameInvalid    = New(CodeCharNameInvalid, "err.character.name_invalid", "character name must be 2-24 visible characters")
-	ErrCharNameSensitive  = New(CodeCharNameSensitive, "err.character.name_sensitive", "character name contains prohibited words")
-	ErrCharNameTaken      = New(CodeCharNameTaken, "err.character.name_taken", "character name is already taken")
+	ErrCharNameInvalid      = New(CodeCharNameInvalid, "err.character.name_invalid", "character name must be 2-24 visible characters")
+	ErrCharNameSensitive    = New(CodeCharNameSensitive, "err.character.name_sensitive", "character name contains prohibited words")
+	ErrCharNameTaken        = New(CodeCharNameTaken, "err.character.name_taken", "character name is already taken")
+	ErrCharTransferring     = New(CodeCharTransferring, "err.character.transferring", "character transfer is in progress")
+	ErrTransferSameServer   = New(CodeTransferSameServer, "err.transfer.same_server", "target server must differ from source server")
+	ErrTransferCooldown     = New(CodeTransferCooldown, "err.transfer.cooldown", "character transfer is on cooldown")
+	ErrTransferSettleWindow = New(CodeTransferSettleWindow, "err.transfer.settle_window", "character transfer is temporarily disabled before rank settlement")
+	ErrTransferOpenEscrow   = New(CodeTransferOpenEscrow, "err.transfer.open_escrow", "cancel all active auction listings before transferring")
 	ErrGuildNameInvalid   = New(CodeGuildNameInvalid, "err.guild.name_invalid", "guild name must be 2-24 visible characters")
 	ErrGuildNameSensitive = New(CodeGuildNameSensitive, "err.guild.name_sensitive", "guild name contains prohibited words")
 	ErrGuildNameTaken     = New(CodeGuildNameTaken, "err.guild.name_taken", "guild name is already taken")

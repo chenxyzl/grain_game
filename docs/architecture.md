@@ -424,3 +424,21 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
     - **Social**：拆分为 `FriendKind`（`c:<charId>`，单角色好友文档 `LoadFriendByID`）、`PartyKind`（`party:<partyId>`）与 `GuildKind`（`guild:<guildId>`，`LoadGuildByID` + MongoDB `uniq_guild_name_lower` 全局唯一索引），聊天经 `SendChat.channel` + `group_id` 分流并走全局 `DirectPush`；
     - **Match（`MatchPoolKind`）**：按玩法池路由至 `pool:<mode>`，`MatchID` 编码 `<mode>_<seq>` 供 `SettleMatch` O(1) 直达原池；
     - **Trade**：拆分为 `AuctionShardKind`（`<scope>:shard:<N>`，挂单 ID 编码 `<scope>|s<N>|auc_<seq>`，按主键前缀范围扫描仅加载本分片挂单，原生预留按服/全大区 `scopeId`）与对称 `TradeSessionKind`（`ts:<minChar>_<maxChar>`，2 分钟空闲自动回收）。
+
+## I09 统一角色转服状态机与批量软合服
+
+- **四阶段崩溃安全幂等状态机（[transfer.go](../apps/game/internal/transfer.go)、[transfer_mongo.go](../apps/game/internal/transfer_mongo.go)）**：
+  - 个人转服（`TransferModeSelfService`）与官方批量软合服（`TransferModeSoftMerge`）共用同一套无锁 `TransferSaga`（持久化至 MongoDB `character_transfer`，对活跃转服角色建立 `uniq_active_char_transfer` 唯一部分索引防并发冲突），按 **`Lock → Settle → Switch → Unlock`** 四阶段推进，每子步记录独立完成位支持任意阶段崩溃重入且零重复退费：
+    1. **Lock**：个人转服校验 7 天冷却（`ErrTransferCooldown`）、周榜结算前 2h 防偷榜窗口（`ErrTransferSettleWindow`）与交易零托管（`ErrTransferOpenEscrow`）；随后经 `saveVersion` CAS 置 `Character.transferring = true`（`AccountService.SelectCharacter` 立即拦截返回 `101020`），踢下线、刷盘并离开旧 World `Avatar`。
+    2. **Settle**：
+       - **开放世界家园**：调用 [HousingService.ReclaimForTransfer](../apps/housing/internal/housing.go) 导出相对蓝图并按地皮+建筑数全额退费、释放旧服地皮，经幂等键 `transfer_housing:<transferId>` 发系统邮件；
+       - **交易行**：软合服先冻结源服交易域（[TradeService.SetScopeFrozen](../apps/trade/internal/trade.go)）再调用 `ForceCancelSellerListings` 强制撤单退货，经 `transfer_trade:<transferId>` 发邮件退回；个人转服再次确认零在途挂单；
+       - **排行榜**：调用 [SeasonRankService.RemoveCharacter](../apps/game/internal/season_rank.go)（`arank.DeleteRankItems`）清除旧服榜单幽灵条目并持久化 `Character.seasonScore`，角色登录目标主服时由 `PlayerActor` 自动重入主服榜；
+       - **旧服全服邮件**：先拉清源服未领全服广播邮件。
+    3. **Switch**：调用 [MailService.AdvanceGlobalMailWatermark](../apps/game/internal/mail_service.go) 将 `lastGlobalMailId` 推进至目标服最新水位（防止重复领取目标服历史全服补偿），重置安全出生点为目标主服原点，经 CAS 原子更新 `Character.serverId`。
+    4. **Unlock**：解除 `transferring` 锁、标记 `completed` 并写入实名审计流水。
+- **客服转服申请页（支持付费订单）与后台单条/批量审批（[transfer_applications.go](../apps/admin/internal/transfer_applications.go)、[handlers_transfer.go](../apps/admin/internal/handlers_transfer.go)、[TransferView.vue](../web/admin/src/views/ops/TransferView.vue)）**：
+  - 新增 `transfer:apply`（客服/外部付费门户 Scoped API Key 提交与查询转服申请）与 `transfer:review`（后台单条同意/驳回/失败重试与勾选批量审批执行）两项 RBAC 原子权限；
+  - 申请单持久化于 MongoDB `admin_transfer_applications`（对活跃角色与 `orderId` 建唯一部分索引，防重复提单与付费订单重放），携带 `paymentStatus`（`free`/`unpaid`/`paid`/`refunded`）、`orderId`、`feeCents`、`currency`；未支付申请审批时强制返回 `402 Payment Required`，审批通过原子抢占 `executing` 驱动 `TransferSaga` 并记录实名审计；
+  - 提供 `POST/GET /api/transfer/applications`、`POST /api/transfer/applications/{id}/cancel`、`POST /api/ops/transfer/applications/{id}/approve|reject`、`POST /api/ops/transfer/applications/batch-approve` 及内嵌 Vue 3 SPA `TransferView.vue`（含客服/代玩家提单、审批队列/批量执行、内部手动转服与官方软合服三页签）。
+- **内部手动转服、批量软合服与双人审批（[handlers_gm_ops.go](../apps/admin/internal/handlers_gm_ops.go)、[handlers_governance.go](../apps/admin/internal/handlers_governance.go)）**：Admin 新增 `POST /api/ops/transfer/character` 与 `POST /api/ops/transfer/soft-merge`（强制走 Maker-Checker 双人审批）；软合服审批通过后自动先通过 Auth 将源服切为 `maintenance`，再驱动 `TransferSaga.BatchSoftMerge` 按速控批量迁移源服全部存活角色并隔离单角色异常。

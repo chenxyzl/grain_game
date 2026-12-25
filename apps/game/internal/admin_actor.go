@@ -34,8 +34,10 @@ const (
 	AdminActionDeleteMail      = "delete_mail"
 	AdminActionOnlineSummary   = "online_summary"
 	AdminActionKickAccount     = "kick_account"
-	AdminActionKickAll         = "kick_all"
-	AdminActionBroadcastNotice = "broadcast_notice"
+	AdminActionKickAll           = "kick_all"
+	AdminActionBroadcastNotice   = "broadcast_notice"
+	AdminActionTransferCharacter = "transfer_character"
+	AdminActionSoftMergeServer   = "soft_merge_server"
 
 	AdminDeliveryBag          = "bag"
 	AdminDeliveryMail         = "mail"
@@ -50,11 +52,12 @@ const (
 // - 离线正向发奖/加金币/邮件发道具直接落盘 mail 或 offline_inbox，不拉起离线 PlayerActor；
 // - 离线强制扣除/回收/删角经轻量 PlayerAdminOp 串行处理并立即回收 Actor 内存。
 type AdminHandler struct {
-	charStore    CharacterStore
-	online       *OnlineSessionManager
-	gameplay     *GameplayHub
-	offlineInbox *OfflineInboxService
-	kick         func(accountID identity.AccountID, reason string)
+	charStore     CharacterStore
+	online        *OnlineSessionManager
+	gameplay      *GameplayHub
+	offlineInbox  *OfflineInboxService
+	transferStore TransferStore
+	kick          func(accountID identity.AccountID, reason string)
 	leave        func(charID identity.CharacterID, connGen int64)
 	broadcast    func(rpcID ret.Rpc_Id, data []byte)
 	execPlayerOp func(ctx context.Context, charID identity.CharacterID, op *pbi.PlayerAdminOp) *pbi.AdminReply
@@ -121,6 +124,10 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 		return h.handleKickAll(ctx, cmd.Payload)
 	case AdminActionBroadcastNotice:
 		return h.handleBroadcastNotice(cmd.Payload)
+	case AdminActionTransferCharacter:
+		return h.handleTransferCharacter(ctx, cmd)
+	case AdminActionSoftMergeServer:
+		return h.handleSoftMergeServer(ctx, cmd)
 	default:
 		return errReply(404, "unknown admin action: "+cmd.Action)
 	}
@@ -793,6 +800,94 @@ func (h *AdminHandler) handleBroadcastNotice(raw []byte) *pbi.AdminReply {
 	return okReply(map[string]any{"broadcasted": true, "text": strings.TrimSpace(req.Text)})
 }
 
+func (h *AdminHandler) buildTransferSaga() (*TransferSaga, error) {
+	if h.transferStore == nil {
+		return nil, errors.New("transfer store unavailable")
+	}
+	var mailSvc *MailService
+	if h.gameplay != nil {
+		mailSvc = h.gameplay.Mail()
+	}
+	return NewTransferSaga(TransferDeps{
+		CharStore: h.charStore,
+		Store:     h.transferStore,
+		Mail:      mailSvc,
+		KickAccount: func(ctx context.Context, accID identity.AccountID, reason string) error {
+			if h.evictAccount != nil {
+				_, _, _ = h.evictAccount(ctx, accID, reason)
+			}
+			if h.online != nil {
+				_, _ = h.online.ForceEvict(accID)
+			}
+			if h.kick != nil {
+				h.kick(accID, reason)
+			}
+			return nil
+		},
+		FlushPlayer: func(ctx context.Context, charID identity.CharacterID, reason string) error {
+			if h.flushPlayer != nil {
+				h.flushPlayer(ctx, charID, reason)
+			}
+			return nil
+		},
+		LeaveWorld: func(_ context.Context, _ string, charID identity.CharacterID) error {
+			if h.leave != nil {
+				h.leave(charID, 0)
+			}
+			return nil
+		},
+	})
+}
+
+func (h *AdminHandler) handleTransferCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
+	var req struct {
+		CharacterID    int64  `json:"characterId"`
+		TargetServerID string `json:"targetServerId"`
+		Mode           string `json:"mode"`
+		Reason         string `json:"reason"`
+	}
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 || strings.TrimSpace(req.TargetServerID) == "" {
+		return errReply(400, "characterId and targetServerId required")
+	}
+	saga, err := h.buildTransferSaga()
+	if err != nil {
+		return errReply(503, err.Error())
+	}
+	mode := TransferMode(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		mode = TransferModeSoftMerge
+	}
+	rec, err := saga.Execute(ctx, TransferRequest{
+		TransferID:  cmd.RequestId,
+		CharacterID: identity.CharacterID(req.CharacterID),
+		ToServerID:  req.TargetServerID,
+		Mode:        mode,
+		Operator:    cmd.Operator,
+		Reason:      req.Reason,
+	})
+	if err != nil {
+		return errReply(409, err.Error())
+	}
+	return okReply(rec)
+}
+
+func (h *AdminHandler) handleSoftMergeServer(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
+	var req BatchMergeRequest
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || strings.TrimSpace(req.SourceServerID) == "" || strings.TrimSpace(req.TargetServerID) == "" {
+		return errReply(400, "sourceServerId and targetServerId required")
+	}
+	saga, err := h.buildTransferSaga()
+	if err != nil {
+		return errReply(503, err.Error())
+	}
+	req.Operator = cmd.Operator
+	report, err := saga.BatchSoftMerge(ctx, req)
+	if err != nil {
+		return errReply(500, err.Error())
+	}
+	return okReply(report)
+}
+
 type gameAdminActor struct {
 	grain.BaseActor
 	services *Services
@@ -836,6 +931,7 @@ func (a *gameAdminActor) Receive(ctx grain.Context) {
 		return
 	}
 	h := NewAdminHandler(a.services.charStore, a.online, a.services.gameplay, a.services.offlineInbox)
+	h.transferStore = a.services.transferStore
 	h.kick = func(accountID identity.AccountID, reason string) {
 		if sys := a.System(); sys != nil {
 			sys.PublishGlobal(&pbi.SessionKick{

@@ -60,6 +60,14 @@ type AdminStore interface {
 	RejectApproval(ctx context.Context, id, approverID, approverName, comment string, now time.Time) (*ApprovalTicket, error)
 	CancelApproval(ctx context.Context, id, requesterID string, now time.Time) (*ApprovalTicket, error)
 
+	CreateTransferApp(ctx context.Context, app *TransferApplication) error
+	GetTransferApp(ctx context.Context, id string) (*TransferApplication, error)
+	ListTransferApps(ctx context.Context, filter TransferAppFilter) ([]TransferApplication, error)
+	ClaimTransferAppForExecution(ctx context.Context, id, reviewerID, reviewerName, comment, transferID string, now time.Time) (*TransferApplication, error)
+	CompleteTransferApp(ctx context.Context, id string, status TransferAppStatus, transferID, errMsg string, now time.Time) error
+	RejectTransferApp(ctx context.Context, id, reviewerID, reviewerName, comment string, now time.Time) (*TransferApplication, error)
+	CancelTransferApp(ctx context.Context, id, operatorName, reason string, now time.Time) (*TransferApplication, error)
+
 	Close() error
 }
 

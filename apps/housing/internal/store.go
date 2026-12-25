@@ -16,6 +16,7 @@ type EstateStore interface {
 	LoadByID(ctx context.Context, estateID string) (*model.EstateDoc, error)
 	Insert(ctx context.Context, doc *model.EstateDoc) error
 	SaveDirty(ctx context.Context, doc *model.EstateDoc) error
+	Delete(ctx context.Context, estateID string) error
 }
 
 // MongoEstateStore stores estates in the "estate" collection with incremental gsgen updates.
@@ -48,4 +49,9 @@ func (s *MongoEstateStore) Insert(ctx context.Context, doc *model.EstateDoc) err
 
 func (s *MongoEstateStore) SaveDirty(ctx context.Context, doc *model.EstateDoc) error {
 	return mongo_helper.SaveDirty(ctx, s.col.Raw(), bson.M{"_id": doc.GetId()}, doc)
+}
+
+func (s *MongoEstateStore) Delete(ctx context.Context, estateID string) error {
+	_, err := s.col.Raw().DeleteOne(ctx, bson.M{"_id": estateID})
+	return err
 }

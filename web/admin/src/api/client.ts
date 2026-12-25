@@ -160,6 +160,32 @@ export interface AuditEntry {
   error?: string
 }
 
+export interface TransferApplication {
+  id: string
+  accountId: number
+  characterId: number
+  characterName?: string
+  sourceServerId: string
+  targetServerId: string
+  channel: string
+  orderId?: string
+  paymentStatus: 'free' | 'unpaid' | 'paid' | 'refunded'
+  feeCents?: number
+  currency?: string
+  note?: string
+  status: 'pending' | 'executing' | 'completed' | 'failed' | 'rejected' | 'canceled'
+  applicantId?: string
+  applicantName?: string
+  reviewerId?: string
+  reviewerName?: string
+  reviewComment?: string
+  transferId?: string
+  error?: string
+  createdAt: string
+  updatedAt: string
+  executedAt?: string
+}
+
 export class ApiError extends Error {
   status: number
   code?: string

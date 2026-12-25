@@ -137,6 +137,9 @@ func (a *AccountService) SelectCharacter(ctx context.Context, call *accountRPCCa
 			return nil, rpcx.Unavailable("character lookup unavailable")
 		}
 	}
+	if c.GetTransferring() {
+		return nil, errcode.ErrCharTransferring
+	}
 	if a.spawner == nil {
 		return nil, rpcx.Unavailable("world spawner unavailable")
 	}

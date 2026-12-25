@@ -82,3 +82,8 @@ func (s *MemoryEstateStore) SaveDirty(_ context.Context, doc *model.EstateDoc) e
 	s.SaveCount++
 	return nil
 }
+
+func (s *MemoryEstateStore) Delete(_ context.Context, estateID string) error {
+	delete(s.raw, estateID)
+	return nil
+}

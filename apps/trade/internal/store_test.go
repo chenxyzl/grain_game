@@ -96,4 +96,24 @@ func TestTradePersistenceRestartAndIncrementalDelta(t *testing.T) {
 	if err := shardAReloaded.CancelListing(1001, lA.ListingID); err != nil {
 		t.Fatalf("reloaded shard 2 should cancel its own listing %s, got %v", lA.ListingID, err)
 	}
+
+	// Verify Trade scope freeze + ForceCancelSellerListings for soft-merge transfer.
+	lB, err := shardAReloaded.ListAuction(1001, 90001, 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shardAReloaded.SetScopeFrozen(true)
+	if !shardAReloaded.IsScopeFrozen() || !shardAReloaded.HasOpenListings(1001) {
+		t.Fatal("expected frozen scope with open listing")
+	}
+	if err := shardAReloaded.Buyout(2002, lB.ListingID); err != ErrScopeFrozen {
+		t.Fatalf("expected ErrScopeFrozen on buyout while frozen, got %v", err)
+	}
+	canceled, err := shardAReloaded.ForceCancelSellerListings(1001)
+	if err != nil || len(canceled) != 1 || shardAReloaded.HasOpenListings(1001) {
+		t.Fatalf("expected ForceCancelSellerListings to cancel 1 listing, got len=%d err=%v", len(canceled), err)
+	}
+	if again, err := shardAReloaded.ForceCancelSellerListings(1001); err != nil || len(again) != 0 {
+		t.Fatalf("expected idempotent 0 on second ForceCancelSellerListings, got %d %v", len(again), err)
+	}
 }

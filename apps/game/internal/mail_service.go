@@ -449,6 +449,39 @@ func (s *MailService) syncGlobalMails(ctx context.Context, uid uint64, accountCr
 	return delivered, nil
 }
 
+// AdvanceGlobalMailWatermark advances uid's lastGlobalMailId watermark to the highest active global mail ID
+// applicable to targetServerID so a character transferred into targetServerID cannot retroactively claim
+// historical broadcast compensation mails issued on the target server.
+func (s *MailService) AdvanceGlobalMailWatermark(ctx context.Context, uid uint64, targetServerID string) (uint64, error) {
+	if uid == 0 {
+		return 0, nil
+	}
+	now := s.opts.Now()
+	lastID, err := s.store.GetLastGlobalMailID(ctx, uid)
+	if err != nil {
+		return 0, err
+	}
+	globals, err := s.store.ListGlobalMailsAfter(ctx, lastID, now)
+	if err != nil {
+		return lastID, err
+	}
+	maxID := lastID
+	for _, g := range globals {
+		if g.ServerID != "" && targetServerID != "" && g.ServerID != targetServerID {
+			continue
+		}
+		if g.GlobalID > maxID {
+			maxID = g.GlobalID
+		}
+	}
+	if maxID > lastID {
+		if err := s.store.SetLastGlobalMailID(ctx, uid, maxID); err != nil {
+			return lastID, err
+		}
+	}
+	return maxID, nil
+}
+
 func (s *MailService) ListHeaders(ctx context.Context, uid uint64, offset, limit int, accountCreatedAt time.Time, serverID string) (*ret.ListMailHeaders_Reply, error) {
 	_, _ = s.syncGlobalMails(ctx, uid, accountCreatedAt, serverID, false)
 	now := s.opts.Now()

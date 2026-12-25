@@ -87,4 +87,16 @@ func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 	if _, err := sharded.VisitEstate(est2.EstateID, 3003); !errors.Is(err, ErrEstateNotFound) {
 		t.Fatalf("sharded EstateActor must not hydrate unrelated estate %s, got %v", est2.EstateID, err)
 	}
+
+	// Verify ReclaimForTransfer exports blueprint, refunds plot+structures, releases plot, and is idempotent.
+	bp, refund, reclaimed, err := sharded.ReclaimForTransfer(ctx, est.EstateID, 1001)
+	if err != nil || !reclaimed || len(bp.Items) != 1 || refund != DefaultPlotClaimRefundGold+DefaultStructureRefundGold {
+		t.Fatalf("unexpected ReclaimForTransfer result: bp=%+v refund=%d reclaimed=%v err=%v", bp, refund, reclaimed, err)
+	}
+	if _, _, reclaimedAgain, err := sharded.ReclaimForTransfer(ctx, est.EstateID, 1001); err != nil || reclaimedAgain {
+		t.Fatalf("expected idempotent no-op on second ReclaimForTransfer, got reclaimed=%v err=%v", reclaimedAgain, err)
+	}
+	if _, err := sharded.VisitEstate(est.EstateID, 1001); !errors.Is(err, ErrEstateNotFound) {
+		t.Fatalf("expected reclaimed estate removed, got %v", err)
+	}
 }

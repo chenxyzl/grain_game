@@ -84,6 +84,7 @@ func normalizeFaction(raw uint32) (uint32, error) {
 // 包含基于 (accountId, requestId) 唯一索引的幂等创角、软注销，以及带 saveVersion 乐观锁的增量/全量存盘。
 type CharacterStore interface {
 	ListByAccount(ctx context.Context, owner identity.AccountID, serverID string) ([]*model.Character, error)
+	ListByServer(ctx context.Context, serverID string) ([]*model.Character, error)
 	Create(ctx context.Context, owner identity.AccountID, serverID, name, requestID string) (*model.Character, error)
 	CreateWithFaction(ctx context.Context, owner identity.AccountID, serverID, name, requestID string, faction uint32) (*model.Character, error)
 	FindOwned(ctx context.Context, owner identity.AccountID, id identity.CharacterID, serverID string) (*model.Character, error)
@@ -159,6 +160,28 @@ func (m *MongoCharacterStore) ListByAccount(ctx context.Context, owner identity.
 			bson.M{"serverId": serverID},
 			bson.M{"serverId": bson.M{"$in": bson.A{nil, ""}}},
 		}
+	}
+	list, err := mongo_helper.FindMany[model.Character](ctx, m.col, filter)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if _, err := MigrateCharacterSchema(c); err != nil {
+			return nil, err
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].GetId() < list[j].GetId() })
+	return list, nil
+}
+
+func (m *MongoCharacterStore) ListByServer(ctx context.Context, serverID string) ([]*model.Character, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return nil, nil
+	}
+	filter := bson.M{
+		"serverId": serverID,
+		"deleted":  bson.M{"$ne": true},
 	}
 	list, err := mongo_helper.FindMany[model.Character](ctx, m.col, filter)
 	if err != nil {

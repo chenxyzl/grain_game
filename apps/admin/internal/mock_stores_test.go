@@ -18,19 +18,21 @@ import (
 // Test-only in-memory doubles physically isolated in *_test.go (never compiled into production binaries).
 
 type mockAdminStore struct {
-	mu        sync.Mutex
-	users     map[string]*AdminUser
-	roles     map[string]*AdminRole
-	apiKeys   map[string]*AdminAPIKey
-	approvals map[string]*ApprovalTicket
+	mu           sync.Mutex
+	users        map[string]*AdminUser
+	roles        map[string]*AdminRole
+	apiKeys      map[string]*AdminAPIKey
+	approvals    map[string]*ApprovalTicket
+	transferApps map[string]*TransferApplication
 }
 
 func newMockAdminStore() *mockAdminStore {
 	return &mockAdminStore{
-		users:     make(map[string]*AdminUser),
-		roles:     make(map[string]*AdminRole),
-		apiKeys:   make(map[string]*AdminAPIKey),
-		approvals: make(map[string]*ApprovalTicket),
+		users:        make(map[string]*AdminUser),
+		roles:        make(map[string]*AdminRole),
+		apiKeys:      make(map[string]*AdminAPIKey),
+		approvals:    make(map[string]*ApprovalTicket),
+		transferApps: make(map[string]*TransferApplication),
 	}
 }
 
@@ -359,6 +361,150 @@ func (m *mockAdminStore) CancelApproval(_ context.Context, id, requesterID strin
 	t.Status = ApprovalCancelled
 	t.UpdatedAt = now
 	cp := *t
+	return &cp, nil
+}
+
+func (m *mockAdminStore) CreateTransferApp(_ context.Context, app *TransferApplication) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.transferApps {
+		if existing.CharacterID == app.CharacterID && (existing.Status == TransferAppPending || existing.Status == TransferAppExecuting) {
+			return ErrAlreadyExists
+		}
+		if app.OrderID != "" && existing.OrderID == app.OrderID {
+			return ErrAlreadyExists
+		}
+	}
+	cp := *app
+	m.transferApps[cp.ID] = &cp
+	return nil
+}
+
+func (m *mockAdminStore) GetTransferApp(_ context.Context, id string) (*TransferApplication, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app, ok := m.transferApps[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := *app
+	return &cp, nil
+}
+
+func (m *mockAdminStore) ListTransferApps(_ context.Context, f TransferAppFilter) ([]TransferApplication, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]TransferApplication, 0, len(m.transferApps))
+	for _, app := range m.transferApps {
+		if f.Status != "" && app.Status != f.Status {
+			continue
+		}
+		if f.SourceServerID != "" && app.SourceServerID != f.SourceServerID {
+			continue
+		}
+		if f.TargetServerID != "" && app.TargetServerID != f.TargetServerID {
+			continue
+		}
+		if f.CharacterID > 0 && app.CharacterID != f.CharacterID {
+			continue
+		}
+		if f.OrderID != "" && app.OrderID != f.OrderID {
+			continue
+		}
+		out = append(out, *app)
+	}
+	slices.SortFunc(out, func(a, b TransferApplication) int {
+		if a.CreatedAt.After(b.CreatedAt) {
+			return -1
+		}
+		if a.CreatedAt.Before(b.CreatedAt) {
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if f.Limit > 0 && len(out) > f.Limit {
+		out = out[:f.Limit]
+	}
+	return out, nil
+}
+
+func (m *mockAdminStore) ClaimTransferAppForExecution(_ context.Context, id, reviewerID, reviewerName, comment, transferID string, now time.Time) (*TransferApplication, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app, ok := m.transferApps[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if app.PaymentStatus == PaymentUnpaid || app.PaymentStatus == PaymentRefunded {
+		return nil, ErrTransferAppUnpaid
+	}
+	if app.Status != TransferAppPending && app.Status != TransferAppFailed {
+		return nil, ErrTransferAppConflict
+	}
+	if app.TransferID == "" {
+		app.TransferID = transferID
+	}
+	app.Status = TransferAppExecuting
+	app.ReviewerID = reviewerID
+	app.ReviewerName = reviewerName
+	app.ReviewComment = comment
+	app.Error = ""
+	app.UpdatedAt = now
+	cp := *app
+	return &cp, nil
+}
+
+func (m *mockAdminStore) CompleteTransferApp(_ context.Context, id string, status TransferAppStatus, transferID, errMsg string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app, ok := m.transferApps[id]
+	if !ok {
+		return ErrNotFound
+	}
+	app.Status = status
+	if transferID != "" {
+		app.TransferID = transferID
+	}
+	app.Error = errMsg
+	app.UpdatedAt = now
+	execAt := now
+	app.ExecutedAt = &execAt
+	return nil
+}
+
+func (m *mockAdminStore) RejectTransferApp(_ context.Context, id, reviewerID, reviewerName, comment string, now time.Time) (*TransferApplication, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app, ok := m.transferApps[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if app.Status != TransferAppPending {
+		return nil, ErrTransferAppConflict
+	}
+	app.Status = TransferAppRejected
+	app.ReviewerID = reviewerID
+	app.ReviewerName = reviewerName
+	app.ReviewComment = comment
+	app.UpdatedAt = now
+	cp := *app
+	return &cp, nil
+}
+
+func (m *mockAdminStore) CancelTransferApp(_ context.Context, id, operatorName, reason string, now time.Time) (*TransferApplication, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	app, ok := m.transferApps[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if app.Status != TransferAppPending {
+		return nil, ErrTransferAppConflict
+	}
+	app.Status = TransferAppCanceled
+	app.ReviewComment = strings.TrimSpace(operatorName + ": " + reason)
+	app.UpdatedAt = now
+	cp := *app
 	return &cp, nil
 }
 

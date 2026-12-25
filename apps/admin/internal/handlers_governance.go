@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -950,10 +951,22 @@ func (s *Server) handleAdminCancelTicket(w http.ResponseWriter, r *http.Request)
 func (s *Server) executeApprovedTicket(ctx context.Context, t *ApprovalTicket) (json.RawMessage, error) {
 	opTag := t.RequesterName + " (approved by " + t.ApproverName + ")"
 	switch t.Action {
-	case "delete_character", "adjust_gold", "send_mail", "send_global_mail", "kick_all":
+	case "delete_character", "adjust_gold", "send_mail", "send_global_mail", "kick_all", "transfer_character":
 		var payload map[string]any
 		if err := json.Unmarshal(t.Payload, &payload); err != nil {
 			return nil, err
+		}
+		return s.callGame(ctx, opTag, t.Action, t.ID, payload)
+	case "soft_merge_server":
+		var payload map[string]any
+		if err := json.Unmarshal(t.Payload, &payload); err != nil {
+			return nil, err
+		}
+		srcServer, _ := payload["sourceServerId"].(string)
+		if s.opts.Auth != nil && strings.TrimSpace(srcServer) != "" {
+			if err := s.opts.Auth.AdminSetServerState(ctx, srcServer, "maintenance", "Server merging into target realm"); err != nil {
+				return nil, fmt.Errorf("set source server %s maintenance: %w", srcServer, err)
+			}
 		}
 		return s.callGame(ctx, opTag, t.Action, t.ID, payload)
 	case "set_server_state":

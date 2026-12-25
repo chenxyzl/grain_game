@@ -488,6 +488,158 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		t.Fatalf("expected 403 for GM triggering table reload, got %d", r.StatusCode)
 	}
 
+	// 6b. Ops batch soft-merge requires Maker-Checker approval, flips sourceServerId to maintenance, then invokes Game soft_merge_server.
+	r, raw = ops.do(http.MethodPost, "/api/ops/transfer/soft-merge", map[string]any{
+		"sourceServerId": "s1",
+		"targetServerId": "s2",
+		"ratePerSec":     50,
+		"reason":         "consolidate s1 into s2",
+	}, nil)
+	if r.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202 approval required for soft-merge, got %d %s", r.StatusCode, string(raw))
+	}
+	var mergeAppr struct {
+		Ticket ApprovalTicket `json:"ticket"`
+	}
+	_ = json.Unmarshal(raw, &mergeAppr)
+	if r, raw := checker.do(http.MethodPost, "/api/admin/approvals/"+mergeAppr.Ticket.ID+"/approve", map[string]string{"comment": "approved merge"}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("checker approve soft-merge failed: %d %s", r.StatusCode, string(raw))
+	}
+	if auth.states["s1"] != "maintenance" {
+		t.Fatalf("expected s1 switched to maintenance on soft-merge execution, got %q", auth.states["s1"])
+	}
+	cluster.mu.Lock()
+	foundSoftMergeCall := false
+	for _, act := range cluster.calls {
+		if act == "soft_merge_server" {
+			foundSoftMergeCall = true
+		}
+	}
+	cluster.mu.Unlock()
+	if !foundSoftMergeCall {
+		t.Fatal("expected Game AdminActor soft_merge_server command after approval")
+	}
+
+	// 6c. Customer Service / Paid Web Portal transfer application -> Admin single/batch review & reject flow.
+	r, raw = super.do(http.MethodPost, "/api/admin/api-keys", map[string]any{
+		"name":          "cs-paid-transfer-portal",
+		"scopes":        []string{PermTransferApply},
+		"expiresInDays": 7,
+	}, nil)
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("create cs portal api key failed: %d %s", r.StatusCode, string(raw))
+	}
+	var csKeyResp struct {
+		PlaintextKey string `json:"plaintextKey"`
+	}
+	_ = json.Unmarshal(raw, &csKeyResp)
+	csAuth := map[string]string{"Authorization": "Bearer " + csKeyResp.PlaintextKey}
+
+	r, raw = bot.do(http.MethodPost, "/api/transfer/applications", map[string]any{
+		"accountId":      5001,
+		"characterId":    9101,
+		"characterName":  "UnpaidHero",
+		"sourceServerId": "s2",
+		"targetServerId": "s1",
+		"channel":        "web_paid",
+		"paymentStatus":  "unpaid",
+		"feeCents":       6800,
+		"currency":       "CNY",
+	}, csAuth)
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("submit unpaid transfer app failed: %d %s", r.StatusCode, string(raw))
+	}
+	var unpaidApp struct {
+		Application TransferApplication `json:"application"`
+	}
+	_ = json.Unmarshal(raw, &unpaidApp)
+	if r, _ := ops.do(http.MethodPost, "/api/ops/transfer/applications/"+unpaidApp.Application.ID+"/approve", map[string]string{"comment": "try"}, nil); r.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("expected 402 Payment Required approving unpaid app, got %d", r.StatusCode)
+	}
+	if r, _ := ops.do(http.MethodPost, "/api/ops/transfer/applications/"+unpaidApp.Application.ID+"/reject", map[string]string{"comment": "payment not received"}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("reject unpaid app failed: %d", r.StatusCode)
+	}
+
+	r, raw = bot.do(http.MethodPost, "/api/transfer/applications", map[string]any{
+		"accountId":      5002,
+		"characterId":    9102,
+		"characterName":  "PaidHeroA",
+		"sourceServerId": "s2",
+		"targetServerId": "s1",
+		"channel":        "web_paid",
+		"paymentStatus":  "paid",
+		"orderId":        "ORD-2026-0001",
+		"feeCents":       6800,
+		"currency":       "CNY",
+	}, csAuth)
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("submit paid app A failed: %d %s", r.StatusCode, string(raw))
+	}
+	var paidAppA struct {
+		Application TransferApplication `json:"application"`
+	}
+	_ = json.Unmarshal(raw, &paidAppA)
+	if r, _ := bot.do(http.MethodPost, "/api/transfer/applications", map[string]any{
+		"characterId":    9109,
+		"sourceServerId": "s2",
+		"targetServerId": "s1",
+		"paymentStatus":  "paid",
+		"orderId":        "ORD-2026-0001",
+		"feeCents":       6800,
+	}, csAuth); r.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 duplicate orderId, got %d", r.StatusCode)
+	}
+
+	r, raw = bot.do(http.MethodPost, "/api/transfer/applications", map[string]any{
+		"accountId":      5003,
+		"characterId":    9103,
+		"characterName":  "PaidHeroB",
+		"sourceServerId": "s2",
+		"targetServerId": "s1",
+		"channel":        "cs_portal",
+		"paymentStatus":  "free",
+		"note":           "VIP ticket",
+	}, csAuth)
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("submit app B failed: %d %s", r.StatusCode, string(raw))
+	}
+	var paidAppB struct {
+		Application TransferApplication `json:"application"`
+	}
+	_ = json.Unmarshal(raw, &paidAppB)
+
+	if r, _ := bot.do(http.MethodPost, "/api/ops/transfer/applications/"+paidAppA.Application.ID+"/approve", map[string]string{}, csAuth); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for transfer:apply key approving application, got %d", r.StatusCode)
+	}
+
+	r, raw = ops.do(http.MethodPost, "/api/ops/transfer/applications/batch-approve", map[string]any{
+		"applicationIds": []string{paidAppA.Application.ID, paidAppB.Application.ID},
+		"comment":        "daily batch transfer",
+	}, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("batch approve transfer apps failed: %d %s", r.StatusCode, string(raw))
+	}
+	var batchResp struct {
+		Total     int `json:"total"`
+		Succeeded int `json:"succeeded"`
+		Failed    int `json:"failed"`
+	}
+	_ = json.Unmarshal(raw, &batchResp)
+	if batchResp.Total != 2 || batchResp.Succeeded != 2 || batchResp.Failed != 0 {
+		t.Fatalf("unexpected batch approve result: %+v", batchResp)
+	}
+	r, raw = bot.do(http.MethodGet, "/api/transfer/applications/"+paidAppA.Application.ID, nil, csAuth)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("get transfer app status failed: %d %s", r.StatusCode, string(raw))
+	}
+	var statusResp struct {
+		Application TransferApplication `json:"application"`
+	}
+	_ = json.Unmarshal(raw, &statusResp)
+	if statusResp.Application.Status != TransferAppCompleted || statusResp.Application.TransferID == "" {
+		t.Fatalf("expected completed application with transferId, got %+v", statusResp.Application)
+	}
+
 	// 7. Disabling GM immediately revokes active GM session.
 	disabled := false
 	if r, raw := super.do(http.MethodPut, "/api/admin/users/"+gmID, map[string]any{"enabled": &disabled}, nil); r.StatusCode != http.StatusOK {

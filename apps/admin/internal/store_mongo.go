@@ -15,22 +15,24 @@ import (
 
 // MongoAdminStore 基于 MongoDB 持久化后台管理员、角色、API Key 与双人审批工单（全无业务锁）。
 type MongoAdminStore struct {
-	client    *mongo.Client
-	users     *mongo.Collection
-	roles     *mongo.Collection
-	apiKeys   *mongo.Collection
-	approvals *mongo.Collection
+	client       *mongo.Client
+	users        *mongo.Collection
+	roles        *mongo.Collection
+	apiKeys      *mongo.Collection
+	approvals    *mongo.Collection
+	transferApps *mongo.Collection
 }
 
-// NewMongoAdminStore 初始化四个治理集合并自动创建唯一索引与查询索引。
+// NewMongoAdminStore 初始化治理集合并自动创建唯一索引与查询索引。
 func NewMongoAdminStore(ctx context.Context, client *mongo.Client, dbName string) (*MongoAdminStore, error) {
 	db := client.Database(dbName)
 	s := &MongoAdminStore{
-		client:    client,
-		users:     db.Collection("admin_users"),
-		roles:     db.Collection("admin_roles"),
-		apiKeys:   db.Collection("admin_api_keys"),
-		approvals: db.Collection("admin_approvals"),
+		client:       client,
+		users:        db.Collection("admin_users"),
+		roles:        db.Collection("admin_roles"),
+		apiKeys:      db.Collection("admin_api_keys"),
+		approvals:    db.Collection("admin_approvals"),
+		transferApps: db.Collection("admin_transfer_applications"),
 	}
 	if err := s.ensureIndexes(ctx); err != nil {
 		return nil, err
@@ -56,6 +58,32 @@ func (s *MongoAdminStore) ensureIndexes(ctx context.Context) error {
 		Options: options.Index().SetName("idx_admin_approvals_status_created"),
 	}); err != nil {
 		return fmt.Errorf("create admin_approvals index: %w", err)
+	}
+	if _, err := s.transferApps.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "createdAt", Value: -1}},
+			Options: options.Index().SetName("idx_transfer_app_status_created"),
+		},
+		{
+			Keys: bson.D{{Key: "characterId", Value: 1}},
+			Options: options.Index().
+				SetUnique(true).
+				SetName("uniq_transfer_app_active_char").
+				SetPartialFilterExpression(bson.M{
+					"status": bson.M{"$in": bson.A{TransferAppPending, TransferAppExecuting}},
+				}),
+		},
+		{
+			Keys: bson.D{{Key: "orderId", Value: 1}},
+			Options: options.Index().
+				SetUnique(true).
+				SetName("uniq_transfer_app_order_id").
+				SetPartialFilterExpression(bson.M{
+					"orderId": bson.M{"$exists": true, "$gt": ""},
+				}),
+		},
+	}); err != nil {
+		return fmt.Errorf("create admin_transfer_applications indexes: %w", err)
 	}
 	return nil
 }

@@ -39,6 +39,11 @@ type StructureKind string
 const (
 	KindBuilding  StructureKind = "building"
 	KindFurniture StructureKind = "furniture"
+
+	// DefaultPlotClaimRefundGold is refunded when an open-world estate is reclaimed on server transfer.
+	DefaultPlotClaimRefundGold int64 = 1000
+	// DefaultStructureRefundGold is refunded per placed structure packaged into a transfer blueprint.
+	DefaultStructureRefundGold int64 = 100
 )
 
 // Plot describes a claimable open-world land parcel in world coordinates (cm).
@@ -520,6 +525,31 @@ func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, erro
 		return true
 	})
 	return bp, nil
+}
+
+// ReclaimForTransfer exports the estate's relative blueprint, computes full plot+structure refund gold,
+// and releases the open-world plot so it can be reclaimed on the source world. Idempotent when already reclaimed.
+func (h *HousingService) ReclaimForTransfer(ctx context.Context, estateID string, owner identity.CharacterID) (Blueprint, int64, bool, error) {
+	doc, ok := h.docs[estateID]
+	if !ok {
+		return Blueprint{}, 0, false, nil
+	}
+	if identity.CharacterID(doc.GetOwner()) != owner {
+		return Blueprint{}, 0, false, ErrNoEditPermission
+	}
+	bp, err := h.ExportBlueprint(estateID, "transfer_"+estateID)
+	if err != nil {
+		return Blueprint{}, 0, false, err
+	}
+	refundGold := DefaultPlotClaimRefundGold + int64(len(bp.Items))*DefaultStructureRefundGold
+	if h.store != nil {
+		if err := h.store.Delete(ctx, estateID); err != nil {
+			return Blueprint{}, 0, false, err
+		}
+	}
+	delete(h.plotToEstate, doc.GetPlotId())
+	delete(h.docs, estateID)
+	return bp, refundGold, true, nil
 }
 
 // ApplyBlueprint validates all blueprint items atomically before applying them.

@@ -31,6 +31,7 @@ type Services struct {
 	characters     *mongo.Collection
 	charStore      CharacterStore
 	schedulerStore SchedulerStore
+	transferStore  TransferStore
 	gameplay       *GameplayHub
 	offlineInbox   *OfflineInboxService
 	onlineChars    sync.Map // identity.CharacterID -> int64 (leaseUntilUnix; 0 means unbounded until offline)
@@ -162,6 +163,12 @@ func OpenServices() (*Services, error) {
 		return nil, err
 	}
 	s.offlineInbox = offlineInbox
+	transferStore, err := NewMongoTransferStore(ctx, client.Database(app))
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.transferStore = transferStore
 	mailSvc := NewMailService(mailStore, MailServiceOptions{
 		IsRecipientOnline: func(toUID uint64) bool {
 			return s.IsCharOnline(identity.CharacterID(toUID))

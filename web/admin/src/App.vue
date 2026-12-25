@@ -13,6 +13,7 @@ import ItemsView from '@/views/gm/ItemsView.vue'
 import MailsView from '@/views/gm/MailsView.vue'
 import OverviewView from '@/views/ops/OverviewView.vue'
 import ControlView from '@/views/ops/ControlView.vue'
+import TransferView from '@/views/ops/TransferView.vue'
 import MetricsAuditView from '@/views/ops/MetricsAuditView.vue'
 
 const activeMenu = ref('gm-players')
@@ -27,7 +28,9 @@ const needsOnboarding = computed(() => {
 const canSeeGM = computed(() =>
   hasAnyPerm('player:read', 'player:moderate', 'player:asset_grant', 'player:delete', 'mail:send_direct', 'mail:send_broadcast'),
 )
-const canSeeOps = computed(() => hasAnyPerm('ops:cluster_read', 'ops:maintenance', 'ops:runtime_config'))
+const canSeeOps = computed(() =>
+  hasAnyPerm('ops:cluster_read', 'ops:maintenance', 'ops:runtime_config', 'transfer:apply', 'transfer:review'),
+)
 const canSeeGovernance = computed(() =>
   hasAnyPerm('admin:user_manage', 'admin:role_manage', 'admin:apikey_manage'),
 )
@@ -118,6 +121,9 @@ async function onLogout() {
           <el-menu-item v-if="hasAnyPerm('ops:maintenance', 'ops:runtime_config')" index="ops-control">
             <el-icon><Setting /></el-icon><span>区服维护与热调控</span>
           </el-menu-item>
+          <el-menu-item v-if="hasAnyPerm('transfer:apply', 'transfer:review', 'ops:maintenance')" index="ops-transfer">
+            <el-icon><Switch /></el-icon><span>转服申请与合服</span>
+          </el-menu-item>
         </el-menu-item-group>
 
         <el-menu-item-group title="审批与审计">
@@ -178,6 +184,7 @@ async function onLogout() {
         <MailsView v-else-if="activeMenu === 'gm-mails'" :initial-char-id="selectedCharId" />
         <OverviewView v-else-if="activeMenu === 'ops-overview'" />
         <ControlView v-else-if="activeMenu === 'ops-control'" />
+        <TransferView v-else-if="activeMenu === 'ops-transfer'" />
         <MetricsAuditView v-else-if="activeMenu === 'ops-metrics'" />
         <ApprovalsView v-else-if="activeMenu === 'admin-approvals'" />
         <UsersView v-else-if="activeMenu === 'admin-users'" />

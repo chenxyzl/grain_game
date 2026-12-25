@@ -22,6 +22,7 @@ var (
 	ErrListingNotFound  = errors.New("auction listing not found")
 	ErrListingNotOpen   = errors.New("auction listing is not open")
 	ErrForbidden        = errors.New("operation forbidden")
+	ErrScopeFrozen      = errors.New("auction scope is frozen for server migration")
 )
 
 type ListingStatus string
@@ -57,8 +58,54 @@ type TradeService struct {
 	store       TradeStore
 	scopeID     string
 	shard       int
+	scopeFrozen bool
 	seq         uint64
 	now         func() time.Time
+}
+
+// SetScopeFrozen freezes or unfreezes new listings and buyouts in this auction scope
+// (used during batch soft-merge to prevent concurrent escrow mutations).
+func (t *TradeService) SetScopeFrozen(frozen bool) {
+	t.scopeFrozen = frozen
+}
+
+// IsScopeFrozen reports whether this auction scope is currently frozen for migration.
+func (t *TradeService) IsScopeFrozen() bool {
+	return t.scopeFrozen
+}
+
+// HasOpenListings reports whether seller currently has any open escrowed auction listings.
+func (t *TradeService) HasOpenListings(seller identity.CharacterID) bool {
+	for _, doc := range t.listingDocs {
+		if identity.CharacterID(doc.GetSeller()) == seller && ListingStatus(doc.GetStatus()) == ListingOpen {
+			return true
+		}
+	}
+	return false
+}
+
+// ForceCancelSellerListings cancels all open auction listings belonging to seller,
+// returning escrowed items to seller's ledger (idempotent on retry).
+func (t *TradeService) ForceCancelSellerListings(seller identity.CharacterID) ([]Listing, error) {
+	var openIDs []string
+	for id, doc := range t.listingDocs {
+		if identity.CharacterID(doc.GetSeller()) == seller && ListingStatus(doc.GetStatus()) == ListingOpen {
+			openIDs = append(openIDs, id)
+		}
+	}
+	if len(openIDs) == 0 {
+		return nil, nil
+	}
+	canceled := make([]Listing, 0, len(openIDs))
+	for _, id := range openIDs {
+		snap := *listingSnapshot(t.listingDocs[id])
+		if err := t.CancelListing(seller, id); err != nil {
+			return canceled, err
+		}
+		snap.Status = ListingCanceled
+		canceled = append(canceled, snap)
+	}
+	return canceled, nil
 }
 
 func NewTradeService(now func() time.Time) *TradeService {
@@ -322,6 +369,9 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []identity.
 
 // ListAuction escrows seller's item into an open auction listing.
 func (t *TradeService) ListAuction(seller identity.CharacterID, itemUID identity.ItemUID, priceGold int64) (*Listing, error) {
+	if t.scopeFrozen {
+		return nil, ErrScopeFrozen
+	}
 	if itemUID <= 0 || priceGold <= 0 {
 		return nil, ErrForbidden
 	}
@@ -387,6 +437,9 @@ func (t *TradeService) CancelListing(seller identity.CharacterID, listingID stri
 
 // Buyout executes an atomic auction purchase (serialized in TradeActor).
 func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) error {
+	if t.scopeFrozen {
+		return ErrScopeFrozen
+	}
 	lDoc, ok := t.listingDocs[listingID]
 	if !ok {
 		return ErrListingNotFound

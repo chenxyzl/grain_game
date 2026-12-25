@@ -641,6 +641,53 @@ func (s *Server) handleOpsTableVersions(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 }
 
+// handleOpsTransferCharacter 提交单角色转服审批单（Maker-Checker 双人审批）。
+func (s *Server) handleOpsTransferCharacter(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CharacterID    int64  `json:"characterId"`
+		TargetServerID string `json:"targetServerId"`
+		Mode           string `json:"mode"`
+		Reason         string `json:"reason"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil || req.CharacterID <= 0 || strings.TrimSpace(req.TargetServerID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "characterId and targetServerId required"})
+		return
+	}
+	req.TargetServerID = strings.TrimSpace(req.TargetServerID)
+	s.submitApproval(
+		w, r, "ops", "transfer_character", strconv.FormatInt(req.CharacterID, 10), req.TargetServerID,
+		fmt.Sprintf("角色转服 char=%d -> %s", req.CharacterID, req.TargetServerID),
+		req.Reason,
+		req,
+	)
+}
+
+// handleOpsSoftMerge 提交源服批量软合服审批单（Maker-Checker 双人审批：先将源服切维护，再批量驱动统一转服状态机）。
+func (s *Server) handleOpsSoftMerge(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SourceServerID string `json:"sourceServerId"`
+		TargetServerID string `json:"targetServerId"`
+		RatePerSec     int    `json:"ratePerSec"`
+		Reason         string `json:"reason"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil || strings.TrimSpace(req.SourceServerID) == "" || strings.TrimSpace(req.TargetServerID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sourceServerId and targetServerId required"})
+		return
+	}
+	req.SourceServerID = strings.TrimSpace(req.SourceServerID)
+	req.TargetServerID = strings.TrimSpace(req.TargetServerID)
+	if req.SourceServerID == req.TargetServerID {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sourceServerId and targetServerId must differ"})
+		return
+	}
+	s.submitApproval(
+		w, r, "ops", "soft_merge_server", req.SourceServerID+"->"+req.TargetServerID, req.SourceServerID,
+		fmt.Sprintf("批量软合服 %s -> %s (rate=%d/s)", req.SourceServerID, req.TargetServerID, req.RatePerSec),
+		req.Reason,
+		req,
+	)
+}
+
 func (s *Server) handleOpsMetrics(w http.ResponseWriter, r *http.Request) {
 	results := make(map[string]any, len(s.opts.MetricsTargets))
 	for _, target := range s.opts.MetricsTargets {

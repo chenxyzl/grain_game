@@ -239,6 +239,15 @@ func (s *Services) NewPlayer() grain.Actor {
 			At:        p.now().UTC(),
 		})
 		if s.gameplay != nil {
+			if score := p.Character().GetSeasonScore(); score > 0 {
+				if sRef, ok := s.gameplay.seasonRef(); ok {
+					sRef.Tell(&pbi.SeasonReportScore{
+						ReportId:    fmt.Sprintf("reenter:%s:%d:%d", p.ServerID(), charID, score),
+						CharacterId: int64(charID),
+						Delta:       score,
+					})
+				}
+			}
 			if prep.HasSpawn {
 				s.gameplay.SyncMovement(p.ServerID(), charID, &ret.Move_Reply{
 					X:         prep.SpawnX,

@@ -82,6 +82,31 @@ func (s *SeasonRankService) ReportScore(ctx context.Context, reportID string, ch
 	return int64(next), true, nil
 }
 
+// RemoveCharacter removes charID from the live arank leaderboard (ZREM) during server transfer
+// and returns the character's previous score so it can be persisted and re-entered on the target server.
+func (s *SeasonRankService) RemoveCharacter(ctx context.Context, charID identity.CharacterID) (int64, error) {
+	if s.board == nil || charID <= 0 {
+		return 0, nil
+	}
+	_, cur, err := s.board.GetRankAndScore(ctx, s.boardID, uint64(charID))
+	if err != nil {
+		return 0, err
+	}
+	if _, err := s.board.DeleteRankItems(ctx, s.boardID, uint64(charID)); err != nil {
+		return int64(cur), err
+	}
+	return int64(cur), nil
+}
+
+// ReenterCharacter re-inserts a transferred character onto the target server's leaderboard with their persisted score.
+func (s *SeasonRankService) ReenterCharacter(ctx context.Context, charID identity.CharacterID, score int64) error {
+	if s.board == nil || charID <= 0 || score <= 0 {
+		return nil
+	}
+	_, err := s.board.UpdateScore(ctx, s.boardID, uint64(charID), uint64(score), nil)
+	return err
+}
+
 // Top returns the top entries from the live arank season leaderboard.
 func (s *SeasonRankService) Top(ctx context.Context, limit int) ([]SeasonRankEntry, error) {
 	if s.board == nil {

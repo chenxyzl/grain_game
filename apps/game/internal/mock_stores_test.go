@@ -59,6 +59,11 @@ func cloneChar(c *model.Character) *model.Character {
 		cp.SetDeleted(c.GetDeleted())
 		cp.SetDeletedAt(c.GetDeletedAt())
 		cp.SetStarterInit(c.GetStarterInit())
+		cp.SetTransferring(c.GetTransferring())
+		cp.SetTransferId(c.GetTransferId())
+		cp.SetLastTransferAt(c.GetLastTransferAt())
+		cp.SetLastRankRewardCycle(c.GetLastRankRewardCycle())
+		cp.SetSeasonScore(c.GetSeasonScore())
 		if b := c.GetBase(); b != nil {
 			cb := cp.EnsureBase()
 			cb.SetName(b.GetName())
@@ -85,7 +90,33 @@ func (m *MemoryCharacterStore) ListByAccount(_ context.Context, owner identity.A
 		if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
 			continue
 		}
-		out = append(out, cloneChar(c))
+		cp := cloneChar(c)
+		if _, err := MigrateCharacterSchema(cp); err != nil {
+			return nil, err
+		}
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+	return out, nil
+}
+
+func (m *MemoryCharacterStore) ListByServer(_ context.Context, serverID string) ([]*model.Character, error) {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return nil, nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []*model.Character
+	for _, c := range m.byID {
+		if c.GetDeleted() || c.GetServerId() != serverID {
+			continue
+		}
+		cp := cloneChar(c)
+		if _, err := MigrateCharacterSchema(cp); err != nil {
+			return nil, err
+		}
+		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
 	return out, nil

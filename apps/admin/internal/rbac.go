@@ -18,6 +18,8 @@ const (
 	PermOpsClusterRead      = "ops:cluster_read"      // 查看集群拓扑、Gate 端点与监控指标
 	PermOpsMaintenance      = "ops:maintenance"       // 区服维护开关、全服公告与维护清场
 	PermOpsRuntimeConfig    = "ops:runtime_config"    // 运行时参数免重启热调控
+	PermTransferApply       = "transfer:apply"        // 客服页面/外部付费门户提交与查询转服申请
+	PermTransferReview      = "transfer:review"       // 后台审核转服申请（单条同意/驳回与批量同意执行）
 	PermAuditRead           = "audit:read"            // 查询实名操作审计日志
 	PermAdminUserManage     = "admin:user_manage"     // 管理后台实名员工账号
 	PermAdminRoleManage     = "admin:role_manage"     // 管理 RBAC 角色与权限矩阵
@@ -52,6 +54,8 @@ var allPermissions = []PermissionMeta{
 	{Code: PermOpsClusterRead, Group: "ops", Label: "集群拓扑与指标监控查看"},
 	{Code: PermOpsMaintenance, Group: "ops", Label: "区服维护开关、全服公告与清场"},
 	{Code: PermOpsRuntimeConfig, Group: "ops", Label: "运行时参数免重启热调控"},
+	{Code: PermTransferApply, Group: "gm", Label: "客服页面/门户提交与查询玩家转服申请"},
+	{Code: PermTransferReview, Group: "ops", Label: "后台审核转服申请（单条/批量审批执行）"},
 	{Code: PermAuditRead, Group: "audit", Label: "查看操作审计日志"},
 	{Code: PermAdminUserManage, Group: "admin", Label: "管理员账号增删改、启停与重置安全状态"},
 	{Code: PermAdminRoleManage, Group: "admin", Label: "RBAC 角色与权限矩阵管理"},
@@ -137,18 +141,18 @@ func BuiltInRoles(now time.Time) []AdminRole {
 		},
 		{
 			Name:        RoleGMJunior,
-			Description: "初级 GM：玩家查询、封禁/解封与踢下线",
-			Permissions: []string{PermPlayerRead, PermPlayerModerate},
+			Description: "初级 GM/客服：玩家查询、封禁/解封、踢下线与提交玩家转服申请",
+			Permissions: []string{PermPlayerRead, PermPlayerModerate, PermTransferApply},
 			System:      true,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		},
 		{
 			Name:        RoleGMSenior,
-			Description: "高级 GM：完整玩家管理、资产发放、邮件与高危提单权限",
+			Description: "高级 GM：完整玩家管理、资产发放、邮件、客服转服提单与高危提单权限",
 			Permissions: []string{
 				PermPlayerRead, PermPlayerModerate, PermPlayerAssetGrant,
-				PermPlayerDelete, PermMailSendDirect, PermMailSendBroadcast, PermAuditRead,
+				PermPlayerDelete, PermMailSendDirect, PermMailSendBroadcast, PermTransferApply, PermAuditRead,
 			},
 			System:    true,
 			CreatedAt: now,
@@ -156,16 +160,16 @@ func BuiltInRoles(now time.Time) []AdminRole {
 		},
 		{
 			Name:        RoleOpsOperator,
-			Description: "游戏运维（Ops）：集群总览、维护开关、全服广播清场与热调控",
-			Permissions: []string{PermOpsClusterRead, PermOpsMaintenance, PermOpsRuntimeConfig, PermAuditRead},
+			Description: "游戏运维（Ops）：集群总览、维护开关、全服广播清场、热调控与转服审批执行",
+			Permissions: []string{PermOpsClusterRead, PermOpsMaintenance, PermOpsRuntimeConfig, PermTransferReview, PermAuditRead},
 			System:      true,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		},
 		{
 			Name:        RoleApprover,
-			Description: "安全复核员（Checker）：只读巡检与高危操作审批中心复核",
-			Permissions: []string{PermPlayerRead, PermOpsClusterRead, PermAuditRead, PermAdminApprovalReview},
+			Description: "安全复核员（Checker）：只读巡检、高危操作审批中心复核与转服审批",
+			Permissions: []string{PermPlayerRead, PermOpsClusterRead, PermAuditRead, PermAdminApprovalReview, PermTransferReview},
 			System:      true,
 			CreatedAt:   now,
 			UpdatedAt:   now,
