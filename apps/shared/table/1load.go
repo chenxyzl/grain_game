@@ -119,4 +119,5 @@ func Get() *Table {
 // ResetForTest clears the active global table snapshot.
 func ResetForTest() {
 	table.Store(nil)
+	activeRelease.Store(nil)
 }

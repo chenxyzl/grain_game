@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -18,15 +19,47 @@ import (
 	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/migration"
 	"grain_game/apps/shared/mongo_helper"
 	"grain_game/apps/shared/wordfilter"
 )
 
 const (
+	characterMinSchema      = 1
 	characterSchema         = 1
 	maxCharactersPerAccount = 8
 	charNameIndexName       = "uniq_char_name_lower"
 )
+
+var defaultCharacterMigrator = mustBuildCharacterMigrator()
+
+func mustBuildCharacterMigrator() *migration.Chain[*model.Character] {
+	chain := migration.NewChain[*model.Character](characterMinSchema, characterSchema)
+	if err := chain.Validate(); err != nil {
+		panic(err)
+	}
+	return chain
+}
+
+// MigrateCharacterSchema lazily upgrades a loaded Character document from an older schemaVersion
+// to characterSchema, and fails closed (returning errCharacterSchema) if schemaVersion is newer
+// than supported (e.g., during a binary rollback) or below characterMinSchema.
+func MigrateCharacterSchema(c *model.Character) (bool, error) {
+	return migrateCharacterWithChain(defaultCharacterMigrator, c)
+}
+
+func migrateCharacterWithChain(chain *migration.Chain[*model.Character], c *model.Character) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	upgraded, _, err := chain.Migrate(c, c.GetSchema(), func(doc *model.Character, v int) {
+		doc.SetSchema(v)
+	})
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errCharacterSchema, err)
+	}
+	return upgraded, nil
+}
 
 var (
 	errCharacterSchema   = errors.New("unsupported character schema")
@@ -132,8 +165,8 @@ func (m *MongoCharacterStore) ListByAccount(ctx context.Context, owner identity.
 		return nil, err
 	}
 	for _, c := range list {
-		if c.GetSchema() != characterSchema {
-			return nil, errCharacterSchema
+		if _, err := MigrateCharacterSchema(c); err != nil {
+			return nil, err
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].GetId() < list[j].GetId() })
@@ -247,8 +280,8 @@ func (m *MongoCharacterStore) FindOwned(ctx context.Context, owner identity.Acco
 	if err != nil {
 		return nil, err
 	}
-	if c.GetSchema() != characterSchema {
-		return nil, errCharacterSchema
+	if _, err := MigrateCharacterSchema(c); err != nil {
+		return nil, err
 	}
 	if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
 		return nil, errWrongServer
@@ -260,7 +293,14 @@ func (m *MongoCharacterStore) FindByID(ctx context.Context, id identity.Characte
 	if id <= 0 {
 		return nil, mongo.ErrNoDocuments
 	}
-	return mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"_id": id})
+	c, err := mongo_helper.FindOne[model.Character](ctx, m.col, bson.M{"_id": id})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := MigrateCharacterSchema(c); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func (m *MongoCharacterStore) SoftDelete(ctx context.Context, id identity.CharacterID, now time.Time) (*model.Character, error) {

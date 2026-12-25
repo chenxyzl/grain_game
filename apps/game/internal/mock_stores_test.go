@@ -194,13 +194,14 @@ func (m *MemoryCharacterStore) FindOwned(_ context.Context, owner identity.Accou
 	if !ok || identity.AccountID(c.GetOwner()) != owner || c.GetDeleted() {
 		return nil, mongo.ErrNoDocuments
 	}
-	if c.GetSchema() != characterSchema {
-		return nil, errCharacterSchema
+	cp := cloneChar(c)
+	if _, err := MigrateCharacterSchema(cp); err != nil {
+		return nil, err
 	}
-	if serverID != "" && c.GetServerId() != "" && c.GetServerId() != serverID {
+	if serverID != "" && cp.GetServerId() != "" && cp.GetServerId() != serverID {
 		return nil, errWrongServer
 	}
-	return cloneChar(c), nil
+	return cp, nil
 }
 
 func (m *MemoryCharacterStore) FindByID(_ context.Context, id identity.CharacterID) (*model.Character, error) {
@@ -210,7 +211,11 @@ func (m *MemoryCharacterStore) FindByID(_ context.Context, id identity.Character
 	if !ok {
 		return nil, mongo.ErrNoDocuments
 	}
-	return cloneChar(c), nil
+	cp := cloneChar(c)
+	if _, err := MigrateCharacterSchema(cp); err != nil {
+		return nil, err
+	}
+	return cp, nil
 }
 
 func (m *MemoryCharacterStore) SoftDelete(_ context.Context, id identity.CharacterID, now time.Time) (*model.Character, error) {

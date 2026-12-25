@@ -9,6 +9,7 @@ import (
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/table"
 	pbi "grain_game/proto/gen/inner"
@@ -36,7 +37,7 @@ func main() {
 		if err := initGameClock(); err != nil {
 			panic(err)
 		}
-		if err := table.Reload(config.TableDir()); err != nil {
+		if _, err := table.ReloadVerified(config.TableDir(), "", ""); err != nil {
 			panic(err)
 		}
 		services, err := internal.OpenServices()
@@ -82,6 +83,15 @@ func main() {
 			defer cancel()
 			_ = idTracker.Close(closeCtx)
 		}()
+		if _, err := system.Spawn(func() grain.Actor {
+			return opsagent.New(opsagent.Options{
+				Role:              common.OpsTargetGame,
+				EnableTableReload: true,
+				DefaultTableDir:   config.TableDir,
+			})
+		}, grain.WithKindName(common.NodeOpsAgentKind)); err != nil {
+			panic(err)
+		}
 		services.AttachSystem(system)
 		if schedRef, err := system.ClusterRef(common.SchedulerKind, common.SchedulerSingletonName); err == nil {
 			schedRef.Tell(&pbi.SchedulerBootstrap{})

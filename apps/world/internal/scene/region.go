@@ -109,7 +109,7 @@ func (a *regionActor) Receive(ctx grain.Context) {
 		return
 	}
 	if cfg, ok := ctx.Message().(*pbi.OpsRuntimeConfig); ok {
-		if cfg != nil && (cfg.Target == "" || cfg.Target == "all" || cfg.Target == "world") {
+		if cfg != nil && (cfg.Target == "" || cfg.Target == common.OpsTargetAll || cfg.Target == common.OpsTargetWorld) {
 			if cfg.HasCellCap && cfg.CellCap > 0 {
 				a.capacity = int(cfg.CellCap)
 				if a.index != nil {

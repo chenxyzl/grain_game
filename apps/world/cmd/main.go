@@ -5,6 +5,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/world/internal/scene"
 	"log/slog"
@@ -47,6 +48,13 @@ func main() {
 			panic(err)
 		}
 		system.Logger().Warn("system started successfully")
+		if _, err := system.Spawn(func() grain.Actor {
+			return opsagent.New(opsagent.Options{
+				Role: common.OpsTargetWorld,
+			})
+		}, grain.WithKindName(common.NodeOpsAgentKind)); err != nil {
+			panic(err)
+		}
 		defer metrics.Start(system)()
 		//
 		if v := os.Getenv("GRAIN_PATROL_COUNT"); v != "" {

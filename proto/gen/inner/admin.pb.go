@@ -243,6 +243,10 @@ type OpsRuntimeConfig struct {
 	DisabledRpcIds    []int32                `protobuf:"varint,10,rep,packed,name=disabled_rpc_ids,json=disabledRpcIds,proto3" json:"disabled_rpc_ids,omitempty"`
 	HasLogLevel       bool                   `protobuf:"varint,11,opt,name=has_log_level,json=hasLogLevel,proto3" json:"has_log_level,omitempty"`
 	LogLevel          string                 `protobuf:"bytes,12,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
+	HasReloadTable    bool                   `protobuf:"varint,13,opt,name=has_reload_table,json=hasReloadTable,proto3" json:"has_reload_table,omitempty"`
+	TableVersion      string                 `protobuf:"bytes,14,opt,name=table_version,json=tableVersion,proto3" json:"table_version,omitempty"`
+	TableSha256       string                 `protobuf:"bytes,15,opt,name=table_sha256,json=tableSha256,proto3" json:"table_sha256,omitempty"`
+	TableDir          string                 `protobuf:"bytes,16,opt,name=table_dir,json=tableDir,proto3" json:"table_dir,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -361,6 +365,34 @@ func (x *OpsRuntimeConfig) GetLogLevel() string {
 	return ""
 }
 
+func (x *OpsRuntimeConfig) GetHasReloadTable() bool {
+	if x != nil {
+		return x.HasReloadTable
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetTableVersion() string {
+	if x != nil {
+		return x.TableVersion
+	}
+	return ""
+}
+
+func (x *OpsRuntimeConfig) GetTableSha256() string {
+	if x != nil {
+		return x.TableSha256
+	}
+	return ""
+}
+
+func (x *OpsRuntimeConfig) GetTableDir() string {
+	if x != nil {
+		return x.TableDir
+	}
+	return ""
+}
+
 var File_inner_admin_proto protoreflect.FileDescriptor
 
 const file_inner_admin_proto_rawDesc = "" +
@@ -383,7 +415,7 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\boperator\x18\x03 \x01(\tR\boperator\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x12\x18\n" +
-	"\apayload\x18\x05 \x01(\fR\apayload\"\xb4\x03\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\"\xc3\x04\n" +
 	"\x10OpsRuntimeConfig\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12&\n" +
 	"\x0fhas_allow_guest\x18\x02 \x01(\bR\rhasAllowGuest\x12\x1f\n" +
@@ -400,7 +432,11 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\x10disabled_rpc_ids\x18\n" +
 	" \x03(\x05R\x0edisabledRpcIds\x12\"\n" +
 	"\rhas_log_level\x18\v \x01(\bR\vhasLogLevel\x12\x1b\n" +
-	"\tlog_level\x18\f \x01(\tR\blogLevelB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\tlog_level\x18\f \x01(\tR\blogLevel\x12(\n" +
+	"\x10has_reload_table\x18\r \x01(\bR\x0ehasReloadTable\x12#\n" +
+	"\rtable_version\x18\x0e \x01(\tR\ftableVersion\x12!\n" +
+	"\ftable_sha256\x18\x0f \x01(\tR\vtableSha256\x12\x1b\n" +
+	"\ttable_dir\x18\x10 \x01(\tR\btableDirB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_admin_proto_rawDescOnce sync.Once

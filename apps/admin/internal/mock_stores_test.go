@@ -506,6 +506,7 @@ type stubClusterBackend struct {
 	calls      []string
 	goldExecs  atomic.Int64
 	lastOpsCfg *pbi.OpsRuntimeConfig
+	tableAcks  []TableNodeAckView
 }
 
 func (c *stubClusterBackend) GameAdminCall(_ context.Context, cmd *pbi.AdminCommand) (*pbi.AdminReply, error) {
@@ -532,4 +533,22 @@ func (c *stubClusterBackend) ClusterNodes(context.Context) ([]ClusterNodeInfo, e
 
 func (c *stubClusterBackend) GateEndpoints(context.Context) ([]GateEndpointView, error) {
 	return []GateEndpointView{{Key: "gate/1", Rec: common.GateEndpointRecord{ServerID: "s1", WS: "wss://127.0.0.1:8444/ws"}}}, nil
+}
+
+func (c *stubClusterBackend) TableVersions(context.Context) ([]TableNodeAckView, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.tableAcks) > 0 {
+		return slices.Clone(c.tableAcks), nil
+	}
+	return []TableNodeAckView{{
+		Key: "game/1",
+		Ack: common.TableNodeAckRecord{
+			NodeID:    1,
+			Role:      common.OpsTargetGame,
+			Version:   "v1.0.0",
+			SHA256:    "abc123",
+			FileCount: 6,
+		},
+	}}, nil
 }

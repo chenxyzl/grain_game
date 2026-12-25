@@ -14,9 +14,16 @@ const (
 	MatchKind    = "match"
 	TradeKind      = "trade"
 	AdminKind      = "game_admin"
-	SeasonRankKind = "season_rank"
-	SchedulerKind  = "scheduler"
-	CombatKind     = "combat"
+	SeasonRankKind   = "season_rank"
+	SchedulerKind    = "scheduler"
+	CombatKind       = "combat"
+	NodeOpsAgentKind = "node_ops_agent"
+
+	// Ops runtime config target selectors shared across Admin, Gate, Game, and World nodes.
+	OpsTargetAll   = "all"
+	OpsTargetGame  = "game"
+	OpsTargetGate  = "gate"
+	OpsTargetWorld = "world"
 
 	// AdminSingletonName is the canonical actor name for the singleton Game AdminActor.
 	AdminSingletonName = "singleton"
@@ -28,6 +35,10 @@ const (
 	// GateEndpointsExtKey is the Grain SetNodeExtData subKey under which each Gate publishes
 	// its externally reachable multi-protocol endpoints in etcd (bound to the node's etcd lease).
 	GateEndpointsExtKey = "gate_endpoints"
+
+	// TableReleaseExtKey is the Grain SetNodeExtData subKey under which each node publishes
+	// its currently loaded Excel configuration table version & SHA-256 ACK in etcd.
+	TableReleaseExtKey = "table_release"
 )
 
 // GateEndpointRecord describes a single Gate node's advertised protocol endpoints in etcd.
@@ -36,4 +47,15 @@ type GateEndpointRecord struct {
 	WS       string `json:"ws,omitempty"`
 	TCP      string `json:"tcp,omitempty"`
 	KCP      string `json:"kcp,omitempty"`
+}
+
+// TableNodeAckRecord describes a cluster node's active configuration table version and last reload status.
+type TableNodeAckRecord struct {
+	NodeID       uint64 `json:"nodeId"`
+	Role         string `json:"role"`
+	Version      string `json:"version"`
+	SHA256       string `json:"sha256"`
+	FileCount    int    `json:"fileCount"`
+	LoadedAtUnix int64  `json:"loadedAtUnix"`
+	LastError    string `json:"lastError,omitempty"`
 }

@@ -48,12 +48,19 @@ type GateEndpointView struct {
 	Rec common.GateEndpointRecord `json:"endpoints"`
 }
 
+// TableNodeAckView summarizes a live node's active configuration table version ACK registered in etcd.
+type TableNodeAckView struct {
+	Key string                    `json:"key"`
+	Ack common.TableNodeAckRecord `json:"ack"`
+}
+
 // ClusterBackend abstracts Grain/etcd RPCs for Game GM commands and Ops runtime broadcasts.
 type ClusterBackend interface {
 	GameAdminCall(ctx context.Context, cmd *pbi.AdminCommand) (*pbi.AdminReply, error)
 	PublishOpsConfig(cfg *pbi.OpsRuntimeConfig) error
 	ClusterNodes(ctx context.Context) ([]ClusterNodeInfo, error)
 	GateEndpoints(ctx context.Context) ([]GateEndpointView, error)
+	TableVersions(ctx context.Context) ([]TableNodeAckView, error)
 }
 
 // AuthBackend abstracts Auth admin HTTPS operations.
@@ -231,6 +238,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ops/broadcast", s.requirePerm(PermOpsMaintenance, s.handleOpsBroadcast))
 	mux.HandleFunc("POST /api/ops/kick-all", s.requirePerm(PermOpsMaintenance, s.handleOpsKickAll))
 	mux.HandleFunc("POST /api/ops/runtime-config", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsRuntimeConfig))
+	mux.HandleFunc("POST /api/ops/tables/reload", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsReloadTables))
+	mux.HandleFunc("GET /api/ops/tables/versions", s.requirePerm(PermOpsClusterRead, s.handleOpsTableVersions))
 	mux.HandleFunc("GET /api/ops/metrics", s.requirePerm(PermOpsClusterRead, s.handleOpsMetrics))
 
 	// --- 审计日志查询 ---

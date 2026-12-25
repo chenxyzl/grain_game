@@ -1,8 +1,10 @@
 package table_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -126,5 +128,45 @@ func TestReloadRejectsBrokenForeignKeyAndMalformedTemplateID(t *testing.T) {
 	_ = f2.Close()
 	if err := table.Reload(tmpTypo); err == nil {
 		t.Fatal("expected Reload to reject malformed item template ID 101001")
+	}
+}
+
+func TestReloadVerifiedSHA256AndPreservesOldSnapshotOnMismatch(t *testing.T) {
+	t.Cleanup(table.ResetForTest)
+
+	dir := "../../../table"
+	sha1, count1, err := table.ComputeDirDigest(dir)
+	if err != nil {
+		t.Fatalf("ComputeDirDigest failed: %v", err)
+	}
+	sha2, count2, err := table.ComputeDirDigest(dir)
+	if err != nil {
+		t.Fatalf("second ComputeDirDigest failed: %v", err)
+	}
+	if sha1 != sha2 || count1 != count2 || count1 == 0 {
+		t.Fatalf("expected deterministic digest, got (%s,%d) vs (%s,%d)", sha1, count1, sha2, count2)
+	}
+
+	meta, err := table.ReloadVerified(dir, "v1.2.3", sha1)
+	if err != nil {
+		t.Fatalf("ReloadVerified(valid) failed: %v", err)
+	}
+	if meta.Version != "v1.2.3" || meta.SHA256 != sha1 || meta.FileCount != count1 {
+		t.Fatalf("unexpected release meta: %+v", meta)
+	}
+	prevSnap := table.Get()
+	if prevSnap == nil {
+		t.Fatal("expected active Table snapshot")
+	}
+
+	// Wrong SHA-256 must fail fast and leave previous Table + ActiveRelease intact.
+	if _, err := table.ReloadVerified(dir, "v1.2.4", strings.Repeat("f", 64)); !errors.Is(err, table.ErrTableDigestMismatch) {
+		t.Fatalf("expected ErrTableDigestMismatch, got %v", err)
+	}
+	if table.Get() != prevSnap {
+		t.Fatal("expected previous snapshot pointer preserved on SHA-256 mismatch")
+	}
+	if active := table.ActiveRelease(); active == nil || active.Version != "v1.2.3" || active.SHA256 != sha1 {
+		t.Fatalf("expected ActiveRelease preserved on SHA-256 mismatch, got %+v", active)
 	}
 }

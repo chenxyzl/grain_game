@@ -42,4 +42,8 @@ message OpsRuntimeConfig {
   repeated int32 disabled_rpc_ids = 10;
   bool has_log_level = 11;
   string log_level = 12;
+  bool has_reload_table = 13;
+  string table_version = 14;
+  string table_sha256 = 15;
+  string table_dir = 16;
 }

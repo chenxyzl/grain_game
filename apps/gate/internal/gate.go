@@ -578,7 +578,7 @@ func (g *GateServer) Receive(ctx grain.Context) {
 	case *pbi.DirectPush:
 		g.DeliverDirectPush(msg)
 	case *pbi.OpsRuntimeConfig:
-		if msg != nil && (msg.Target == "" || msg.Target == "all" || msg.Target == "gate") {
+		if msg != nil && (msg.Target == "" || msg.Target == common.OpsTargetAll || msg.Target == common.OpsTargetGate) {
 			if msg.HasAllowGuest {
 				g.allowGuest.Store(msg.AllowGuest)
 				if g.system() != nil {

@@ -443,7 +443,52 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		t.Fatalf("expected s1 state maintenance after approval, got %q", auth.states["s1"])
 	}
 
-	// 6. Disabling GM immediately revokes active GM session.
+	// 6. Ops cluster table hot-reload broadcast, version ACK query, and logLevel hot-update.
+	r, raw = ops.do(http.MethodPost, "/api/ops/tables/reload", map[string]any{
+		"target":   "game",
+		"version":  "v2026.04.19",
+		"sha256":   strings.Repeat("a", 64),
+		"tableDir": "/srv/tables/v2026.04.19",
+		"reason":   "hotfix drop rate",
+	}, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("ops table reload broadcast failed: %d %s", r.StatusCode, string(raw))
+	}
+	cluster.mu.Lock()
+	lastCfg := cluster.lastOpsCfg
+	cluster.mu.Unlock()
+	if lastCfg == nil || !lastCfg.HasReloadTable || lastCfg.Target != "game" || lastCfg.TableVersion != "v2026.04.19" || lastCfg.TableSha256 != strings.Repeat("a", 64) {
+		t.Fatalf("unexpected broadcasted OpsRuntimeConfig for table reload: %+v", lastCfg)
+	}
+	r, raw = ops.do(http.MethodGet, "/api/ops/tables/versions", nil, nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("ops table versions query failed: %d %s", r.StatusCode, string(raw))
+	}
+	var verResp struct {
+		Nodes []TableNodeAckView `json:"nodes"`
+	}
+	_ = json.Unmarshal(raw, &verResp)
+	if len(verResp.Nodes) != 1 || verResp.Nodes[0].Ack.Version != "v1.0.0" {
+		t.Fatalf("unexpected table versions response: %+v", verResp)
+	}
+	if r, raw = ops.do(http.MethodPost, "/api/ops/runtime-config", map[string]any{
+		"target":   "all",
+		"logLevel": "debug",
+		"reason":   "trace spike",
+	}, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("ops runtime-config logLevel failed: %d %s", r.StatusCode, string(raw))
+	}
+	cluster.mu.Lock()
+	lastCfg = cluster.lastOpsCfg
+	cluster.mu.Unlock()
+	if lastCfg == nil || !lastCfg.HasLogLevel || lastCfg.LogLevel != "debug" {
+		t.Fatalf("expected HasLogLevel=true LogLevel=debug, got %+v", lastCfg)
+	}
+	if r, _ := gm.do(http.MethodPost, "/api/ops/tables/reload", map[string]any{"version": "x"}, nil); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for GM triggering table reload, got %d", r.StatusCode)
+	}
+
+	// 7. Disabling GM immediately revokes active GM session.
 	disabled := false
 	if r, raw := super.do(http.MethodPut, "/api/admin/users/"+gmID, map[string]any{"enabled": &disabled}, nil); r.StatusCode != http.StatusOK {
 		t.Fatalf("disable gm failed: %d %s", r.StatusCode, string(raw))
@@ -452,7 +497,7 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		t.Fatalf("expected 401 immediately after GM disabled, got %d", r.StatusCode)
 	}
 
-	// 7. Audit log records real-name operators, approval linkage, and leaks zero secrets.
+	// 8. Audit log records real-name operators, approval linkage, table reload, and leaks zero secrets.
 	r, raw = super.do(http.MethodGet, "/api/audit?limit=100", nil, nil)
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("audit query failed: %d %s", r.StatusCode, string(raw))
@@ -465,6 +510,7 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		t.Fatalf("expected >=10 real-name audit entries, got %d", len(auditResp.Entries))
 	}
 	foundApprovedGold := false
+	foundTableReload := false
 	for _, e := range auditResp.Entries {
 		if strings.Contains(e.Detail, "Pass#") || strings.Contains(e.Detail, "gak_") {
 			t.Fatalf("secret leaked in audit entry: %+v", e)
@@ -472,8 +518,14 @@ func TestRBACServerScopeAPIKeyAndMakerCheckerConcurrency(t *testing.T) {
 		if e.Action == "adjust_gold" && e.ApprovalID == apprResp.Ticket.ID && e.Operator == "gm_zhang" && e.Approver == "checker_wang" {
 			foundApprovedGold = true
 		}
+		if e.Action == "table_reload" && e.Operator == "ops_li" && e.OK {
+			foundTableReload = true
+		}
 	}
 	if !foundApprovedGold {
 		t.Fatalf("expected Maker-Checker linked audit entry for approved gold adjustment")
+	}
+	if !foundTableReload {
+		t.Fatalf("expected audit entry for ops table_reload")
 	}
 }

@@ -8,8 +8,11 @@ import (
 	"strconv"
 	"strings"
 
+	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/table"
 	pbi "grain_game/proto/gen/inner"
 )
 
@@ -515,19 +518,20 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Target         string   `json:"target"` // "gate" | "world" | "all"
+		Target         string   `json:"target"` // "gate" | "world" | "game" | "all"
 		AllowGuest     *bool    `json:"allowGuest"`
 		CellCap        *int32   `json:"cellCap"`
 		SafeCap        *int32   `json:"safeCap"`
 		DisabledRpcIds *[]int32 `json:"disabledRpcIds"`
+		LogLevel       *string  `json:"logLevel"`
 		Reason         string   `json:"reason"`
 	}
 	if err := decodeJSONBody(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	if req.Target == "" {
-		req.Target = "all"
+	if strings.TrimSpace(req.Target) == "" {
+		req.Target = common.OpsTargetAll
 	}
 	msg := &pbi.OpsRuntimeConfig{Target: req.Target}
 	if req.AllowGuest != nil {
@@ -546,6 +550,10 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 		msg.HasDisabledRpcIds = true
 		msg.DisabledRpcIds = *req.DisabledRpcIds
 	}
+	if req.LogLevel != nil {
+		msg.HasLogLevel = true
+		msg.LogLevel = strings.TrimSpace(*req.LogLevel)
+	}
 	err := s.opts.Cluster.PublishOpsConfig(msg)
 	detail, _ := json.Marshal(req)
 	s.recordAudit(r, p, "ops", "runtime_config", req.Target, string(detail), req.Reason, "", "", err)
@@ -554,6 +562,83 @@ func (s *Server) handleOpsRuntimeConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"applied": true, "target": req.Target})
+}
+
+func (s *Server) handleOpsReloadTables(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	if s.opts.Cluster == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "cluster backend unavailable"})
+		return
+	}
+	var req struct {
+		Target   string `json:"target"`
+		Version  string `json:"version"`
+		SHA256   string `json:"sha256"`
+		TableDir string `json:"tableDir"`
+		Reason   string `json:"reason"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	target := strings.TrimSpace(req.Target)
+	if target == "" {
+		target = common.OpsTargetGame
+	}
+	version := strings.TrimSpace(req.Version)
+	shaHex := strings.TrimSpace(req.SHA256)
+	tableDir := strings.TrimSpace(req.TableDir)
+	if shaHex == "" {
+		probeDir := tableDir
+		if probeDir == "" {
+			probeDir = config.TableDir()
+		}
+		if computed, _, err := table.ComputeDirDigest(probeDir); err == nil {
+			shaHex = computed
+		}
+	}
+	if version == "" {
+		version = table.ShortVersionFromSHA(shaHex)
+	}
+	msg := &pbi.OpsRuntimeConfig{
+		Target:         target,
+		HasReloadTable: true,
+		TableVersion:   version,
+		TableSha256:    shaHex,
+		TableDir:       tableDir,
+	}
+	err := s.opts.Cluster.PublishOpsConfig(msg)
+	detail, _ := json.Marshal(map[string]string{
+		"target":   target,
+		"version":  version,
+		"sha256":   shaHex,
+		"tableDir": tableDir,
+	})
+	s.recordAudit(r, p, "ops", "table_reload", target, string(detail), req.Reason, "", "", err)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"broadcasted": true,
+		"target":      target,
+		"version":     version,
+		"sha256":      shaHex,
+		"tableDir":    tableDir,
+	})
+}
+
+func (s *Server) handleOpsTableVersions(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Cluster == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "cluster backend unavailable"})
+		return
+	}
+	nodes, err := s.opts.Cluster.TableVersions(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes})
 }
 
 func (s *Server) handleOpsMetrics(w http.ResponseWriter, r *http.Request) {

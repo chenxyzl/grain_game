@@ -20,6 +20,7 @@ type GrainClusterBackend struct {
 	cancel    context.CancelFunc
 	mu        sync.RWMutex
 	endpoints map[string]common.GateEndpointRecord
+	tableAcks map[string]common.TableNodeAckRecord
 }
 
 func NewGrainClusterBackend(sys *grain.System) *GrainClusterBackend {
@@ -28,9 +29,11 @@ func NewGrainClusterBackend(sys *grain.System) *GrainClusterBackend {
 		sys:       sys,
 		cancel:    cancel,
 		endpoints: make(map[string]common.GateEndpointRecord),
+		tableAcks: make(map[string]common.TableNodeAckRecord),
 	}
 	if sys != nil {
 		go b.watchGateEndpoints(ctx)
+		go b.watchTableAcks(ctx)
 	}
 	return b
 }
@@ -48,6 +51,32 @@ func (b *GrainClusterBackend) watchGateEndpoints(ctx context.Context) {
 				}
 			case grain.NodeDelete:
 				delete(b.endpoints, ev.Key)
+			}
+		})
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (b *GrainClusterBackend) watchTableAcks(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := b.sys.WatchNodeExtData(ctx, common.TableReleaseExtKey, func(ev grain.NodeEvent) {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			switch ev.Type {
+			case grain.NodePut:
+				var rec common.TableNodeAckRecord
+				if json.Unmarshal([]byte(ev.Value), &rec) == nil {
+					b.tableAcks[ev.Key] = rec
+				}
+			case grain.NodeDelete:
+				delete(b.tableAcks, ev.Key)
 			}
 		})
 		if err == nil || ctx.Err() != nil {
@@ -116,6 +145,28 @@ func (b *GrainClusterBackend) GateEndpoints(_ context.Context) ([]GateEndpointVi
 	}
 	b.mu.RUnlock()
 	slices.SortFunc(out, func(a, b GateEndpointView) int {
+		if a.Key < b.Key {
+			return -1
+		}
+		if a.Key > b.Key {
+			return 1
+		}
+		return 0
+	})
+	return out, nil
+}
+
+func (b *GrainClusterBackend) TableVersions(_ context.Context) ([]TableNodeAckView, error) {
+	if b.sys == nil {
+		return nil, errors.New("grain system unavailable")
+	}
+	b.mu.RLock()
+	out := make([]TableNodeAckView, 0, len(b.tableAcks))
+	for k, rec := range b.tableAcks {
+		out = append(out, TableNodeAckView{Key: k, Ack: rec})
+	}
+	b.mu.RUnlock()
+	slices.SortFunc(out, func(a, b TableNodeAckView) int {
 		if a.Key < b.Key {
 			return -1
 		}
