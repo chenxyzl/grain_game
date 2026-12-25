@@ -13,17 +13,19 @@ type IEntity interface {
 	grain.Actor
 	getModule(typ reflect.Type) (any, bool)
 	getRouter() *Router
+	getEventBus() *EventBus
 }
 
 // BaseEntity 是泛型实体基类：
 //   - E 为业务实体接口（如 iface.IPlayer），注入给所有挂载模块
 //   - M 为该实体所管理的模块公共接口（如 iface.IPlayerModule），按注册顺序维护
 //
-// 借助 Go 1.27 泛型方法，实体可直接调用 RegisterModule[T] / GetModule[T] / GetModuleMust[T]
-// 以及继承自 Router 的 Handle / HandleAsk / Dispatch。
+// 借助 Go 1.27 泛型方法，实体可直接调用 RegisterModule[T] / GetModule[T] / GetModuleMust[T]、
+// 继承自 Router 的 Handle / HandleAsk / Dispatch，以及单 Actor 无锁 EventBus。
 type BaseEntity[E IEntity, M IModule[E]] struct {
 	grain.BaseActor
 	Router
+	eventBus  EventBus
 	owner     E
 	modules   map[reflect.Type]M
 	modulesSl []M
@@ -31,9 +33,10 @@ type BaseEntity[E IEntity, M IModule[E]] struct {
 
 func NewBaseEntity[E IEntity, M IModule[E]](owner E) *BaseEntity[E, M] {
 	return &BaseEntity[E, M]{
-		Router:  *NewRouter(),
-		owner:   owner,
-		modules: make(map[reflect.Type]M),
+		Router:   *NewRouter(),
+		eventBus: *NewEventBus(),
+		owner:    owner,
+		modules:  make(map[reflect.Type]M),
 	}
 }
 
@@ -56,6 +59,18 @@ func (e *BaseEntity[E, M]) getRouter() *Router {
 		return nil
 	}
 	return &e.Router
+}
+
+func (e *BaseEntity[E, M]) getEventBus() *EventBus {
+	if e == nil {
+		return nil
+	}
+	return &e.eventBus
+}
+
+// EventBus returns the actor-owned lock-free domain event bus.
+func (e *BaseEntity[E, M]) EventBus() *EventBus {
+	return e.getEventBus()
 }
 
 // RegisterModule 按类型 T（通常为模块接口类型，如 iface.IBag）注册模块。

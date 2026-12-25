@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"log/slog"
 	"math/rand/v2"
 	"time"
 
@@ -49,6 +50,7 @@ type Player struct {
 	lastActiveAt        time.Time
 	nowFn               func() time.Time
 	cache               *CharacterCache
+	started             bool
 	inited              bool
 	loaded              bool
 	curSceneID          string
@@ -71,6 +73,14 @@ func NewPlayer() *Player {
 		curSceneID:   DefaultSceneID,
 	}
 	p.BaseEntity = giface.NewBaseEntity[iface.IPlayer, iface.IPlayerModule](p)
+	p.EventBus().SetHooks(
+		func(eventName string, recovered any, trace string) {
+			p.safeLogger().Error("player domain event listener panic", "charId", p.CharID(), "event", eventName, "err", recovered, "trace", trace)
+		},
+		func(eventName string, depth int, maxDepth int) {
+			p.safeLogger().Warn("player domain event dropped: max recursion depth exceeded", "charId", p.CharID(), "event", eventName, "depth", depth, "maxDepth", maxDepth)
+		},
+	)
 	p.RegisterModule[iface.IBase](&base.Base{})
 	p.RegisterModule[iface.IBag](&bag.Bag{})
 	p.RegisterModule[iface.IEquip](&equip.Equip{})
@@ -124,7 +134,17 @@ func (p *Player) RequestStop() {
 	}
 }
 
-// InitModules guarantees OnInit -> OnStarted run exactly once before any module business call.
+func (p *Player) safeLogger() *slog.Logger {
+	if p != nil && p.started {
+		if l := p.Logger(); l != nil {
+			return l
+		}
+	}
+	return slog.Default()
+}
+
+// InitModules guarantees OnInit -> OnStarted run exactly once before any module business call,
+// then freezes the EventBus so business handlers cannot leak dynamic listeners at runtime.
 func (p *Player) InitModules() {
 	if p.inited {
 		return
@@ -136,6 +156,7 @@ func (p *Player) InitModules() {
 	for m := range p.RangeModules() {
 		m.OnStarted()
 	}
+	p.EventBus().Freeze()
 }
 
 // BindCharacter attaches the loaded CharacterCache, auto-binds every BasePlayerModule[M]
@@ -245,6 +266,7 @@ func (p *Player) DispatchClientRPC(ctx context.Context, call *iface.ClientCall, 
 }
 
 func (p *Player) Started() error {
+	p.started = true
 	p.InitModules()
 	p.lastActiveAt = p.now()
 	cancelTick, err := p.ScheduleRepeated(time.Second, time.Second, &pbi.Tick{})

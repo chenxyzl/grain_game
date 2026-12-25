@@ -51,6 +51,24 @@ func (m *BaseModule[E]) HandleAsk[Req proto.Message, Resp proto.Message](fn func
 	r.HandleAsk(fn)
 }
 
+// Subscribe 向所属实体的领域事件总线注册强类型事件监听器（仅限 OnStarted 阶段调用）。
+func (m *BaseModule[E]) Subscribe[Ev Event](fn func(Ev)) {
+	b := m.mustEventBus()
+	b.Subscribe(fn)
+}
+
+// Emit 向所属实体的领域事件总线同步派发强类型领域事件。
+func (m *BaseModule[E]) Emit[Ev Event](ev Ev) int {
+	if isNilValue(m.entity) {
+		return 0
+	}
+	b := m.entity.getEventBus()
+	if b == nil {
+		return 0
+	}
+	return b.Emit(ev)
+}
+
 func (m *BaseModule[E]) mustRouter() *Router {
 	if isNilValue(m.entity) {
 		panic("module entity not initialized")
@@ -60,4 +78,15 @@ func (m *BaseModule[E]) mustRouter() *Router {
 		panic("entity router is nil")
 	}
 	return r
+}
+
+func (m *BaseModule[E]) mustEventBus() *EventBus {
+	if isNilValue(m.entity) {
+		panic("module entity not initialized")
+	}
+	b := m.entity.getEventBus()
+	if b == nil {
+		panic("entity event bus is nil")
+	}
+	return b
 }

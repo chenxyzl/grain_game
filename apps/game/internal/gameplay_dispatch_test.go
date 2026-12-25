@@ -256,7 +256,7 @@ func waitCombatUnitRegistered(t *testing.T, sys *grain.System, uid uint64, npc b
 
 func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testing.T) {
 	hub, sys, _, _ := startCombatTestHub(t, 3*time.Second)
-	p := newBoundTestPlayer(5001, "Hero", 1, false)
+	p := newBoundTestPlayerWithHub(hub, 5001, "Hero", 1, false)
 	hub.RegisterPlayerCombat(p, true)
 	waitCombatUnitRegistered(t, sys, 5001, false)
 
@@ -355,8 +355,8 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 		t.Fatalf("ember char create failed: c=%+v err=%v", c2, err)
 	}
 
-	p1 := newBoundTestPlayer(6001, c1.GetBase().GetName(), c1.GetBase().GetFaction(), false)
-	p2 := newBoundTestPlayer(6002, c2.GetBase().GetName(), c2.GetBase().GetFaction(), false)
+	p1 := newBoundTestPlayerWithHub(hub, 6001, c1.GetBase().GetName(), c1.GetBase().GetFaction(), false)
+	p2 := newBoundTestPlayerWithHub(hub, 6002, c2.GetBase().GetName(), c2.GetBase().GetFaction(), false)
 	hub.RegisterPlayerCombat(p1, true)
 	hub.RegisterPlayerCombat(p2, true)
 	waitCombatUnitRegistered(t, sys, 6001, false)
@@ -412,8 +412,8 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 	hub, sys, mu, events := startCombatTestHub(t, 120*time.Millisecond)
 	ctx := context.Background()
 
-	p1 := newBoundTestPlayer(7001, "Hunter", 1, false)
-	p2 := newBoundTestPlayer(7002, "Ally", 1, false)
+	p1 := newBoundTestPlayerWithHub(hub, 7001, "Hunter", 1, false)
+	p2 := newBoundTestPlayerWithHub(hub, 7002, "Ally", 1, false)
 	hub.RegisterPlayerCombat(p1, true)
 	hub.RegisterPlayerCombat(p2, true)
 	waitCombatUnitRegistered(t, sys, 7001, false)
@@ -494,7 +494,7 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 		return &ret.Move_Reply{X: x, Y: y, NonCombat: true}, nil
 	})
 
-	p := newBoundTestPlayer(8001, "Rider", 1, false)
+	p := newBoundTestPlayerWithHub(hub, 8001, "Rider", 1, false)
 	hub.RegisterPlayerCombat(p, true)
 	waitCombatUnitRegistered(t, sys, 8001, false)
 

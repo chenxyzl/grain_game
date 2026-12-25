@@ -29,6 +29,9 @@ func (m *Quest) OnInit() {
 func (m *Quest) OnStarted() {
 	m.bag, _ = giface.Get[iface.IBag](m.GetEntity())
 	m.wallet, _ = giface.Get[iface.IWallet](m.GetEntity())
+	m.Subscribe(func(ev iface.EventMonsterKilled) {
+		m.RecordKill(ev.KillEventID, ev.NPCTemplate, ev.DropTemplate)
+	})
 }
 
 func (m *Quest) Defs() map[string]iface.QuestDef {
@@ -112,6 +115,9 @@ func (m *Quest) RecordKill(killEventID string, npcTemplate uint32, dropTemplate 
 		}
 		return true
 	})
+	for _, qid := range completedQuests {
+		m.Emit(iface.EventQuestCompleted{QuestID: qid})
+	}
 	return dropped, completedQuests
 }
 
@@ -130,12 +136,13 @@ func (m *Quest) ClaimReward(questID string) (int64, error) {
 	if p.GetClaimed() {
 		return 0, iface.ErrQuestAlreadyClaimed
 	}
+	var grantedCount int32
 	if def.RewardItemTemplate > 0 && m.bag != nil {
-		cnt := def.RewardItemCount
-		if cnt <= 0 {
-			cnt = 1
+		grantedCount = def.RewardItemCount
+		if grantedCount <= 0 {
+			grantedCount = 1
 		}
-		if err := m.bag.AddItem(iface.BagItem{UID: idgen.NextItemUID(), TemplateID: def.RewardItemTemplate, Count: cnt}); err != nil {
+		if err := m.bag.AddItem(iface.BagItem{UID: idgen.NextItemUID(), TemplateID: def.RewardItemTemplate, Count: grantedCount}); err != nil {
 			return 0, err
 		}
 	}
@@ -143,5 +150,11 @@ func (m *Quest) ClaimReward(questID string) (int64, error) {
 	if def.RewardGold > 0 && m.wallet != nil {
 		_, _ = m.wallet.Credit("quest_gold:"+questID, iface.CurrencyGold, def.RewardGold)
 	}
+	m.Emit(iface.EventQuestClaimed{
+		QuestID:            questID,
+		RewardGold:         def.RewardGold,
+		RewardItemTemplate: def.RewardItemTemplate,
+		RewardItemCount:    grantedCount,
+	})
 	return def.RewardGold, nil
 }

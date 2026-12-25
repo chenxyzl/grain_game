@@ -215,6 +215,13 @@ func (s *Services) NewPlayer() grain.Actor {
 				p.Logger().Warn("drain offline inbox on login failed", "charId", charID, "err", drainErr)
 			}
 		}
+		giface.Emit(p, iface.EventLogin{
+			CharID:    charID,
+			AccountID: identity.AccountID(prep.AccountId),
+			ServerID:  p.ServerID(),
+			IsNew:     firstInit,
+			At:        p.now().UTC(),
+		})
 		if s.gameplay != nil {
 			if prep.HasSpawn {
 				s.gameplay.SyncMovement(charID, &ret.Move_Reply{

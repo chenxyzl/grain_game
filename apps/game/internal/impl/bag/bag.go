@@ -52,7 +52,6 @@ type Bag struct {
 	equip         iface.IEquip
 	wallet        iface.IWallet
 	mount         iface.IMount
-	ach           iface.IAchievement
 	attr          iface.IAttr
 	hasTimedItems bool
 	lastSweepUnix int64
@@ -75,7 +74,6 @@ func (m *Bag) OnStarted() {
 	m.equip, _ = giface.Get[iface.IEquip](ent)
 	m.wallet, _ = giface.Get[iface.IWallet](ent)
 	m.mount, _ = giface.Get[iface.IMount](ent)
-	m.ach, _ = giface.Get[iface.IAchievement](ent)
 	m.attr, _ = giface.Get[iface.IAttr](ent)
 }
 
@@ -271,6 +269,15 @@ func (m *Bag) emitItemLog(event, txID string, itemUID identity.ItemUID, template
 		TxID:       txID,
 		Event:      event,
 		ItemUID:    int64(itemUID),
+		TemplateID: templateID,
+		Delta:      delta,
+		Before:     before,
+		After:      after,
+	})
+	m.Emit(iface.EventItemChanged{
+		Action:     event,
+		TxID:       txID,
+		ItemUID:    itemUID,
 		TemplateID: templateID,
 		Delta:      delta,
 		Before:     before,
@@ -706,7 +713,6 @@ func (m *Bag) Use(ctx context.Context, call *iface.ClientCall, req iface.ItemUse
 		Equip:    m.equip,
 		Wallet:   m.wallet,
 		Mount:    m.mount,
-		Ach:      m.ach,
 		Attr:     m.attr,
 		Now:      now,
 		Item:     itemSnap,

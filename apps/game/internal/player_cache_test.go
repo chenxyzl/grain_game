@@ -133,8 +133,9 @@ func TestCharacterUnifiedIncrementalDeltaRestartHydrationAndOptimisticLock(t *te
 	if _, err := equip1.Equip(swordUID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ach1.Unlock("first_equip", time.Now().UTC()); err != nil {
-		t.Fatal(err)
+	// Equip emits EventEquipChanged which auto-unlocks AchievementFirstEquip via EventBus.
+	if _, err := ach1.Unlock(iface.AchievementFirstEquip, time.Now().UTC()); !errors.Is(err, iface.ErrAchievementUnlocked) {
+		t.Fatalf("expected AchievementFirstEquip auto-unlocked via EventBus, got %v", err)
 	}
 	if _, err := quest1.Accept("q_frontier_hunt"); err != nil {
 		t.Fatal(err)

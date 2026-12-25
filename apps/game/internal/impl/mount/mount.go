@@ -67,14 +67,22 @@ func (m *Mount) Mount(mountID uint32) (iface.MountDef, error) {
 	d := m.Data()
 	if d.GetActiveMount() != mountID {
 		d.SetActiveMount(mountID)
+		m.Emit(iface.EventMountChanged{
+			MountID: mountID,
+			Mounted: true,
+		})
 	}
 	return def, nil
 }
 
 func (m *Mount) Dismount() {
 	d := m.Data()
-	if d.GetActiveMount() != 0 {
+	if prev := d.GetActiveMount(); prev != 0 {
 		d.SetActiveMount(0)
+		m.Emit(iface.EventMountChanged{
+			MountID: prev,
+			Mounted: false,
+		})
 	}
 }
 

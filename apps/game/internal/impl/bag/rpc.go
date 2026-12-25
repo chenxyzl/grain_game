@@ -90,9 +90,6 @@ func (m *Bag) EquipItem(ctx context.Context, call *iface.ClientCall, req *ret.Eq
 		return nil, err
 	}
 	snap := m.refreshAndSync(ctx, call)
-	if m.ach != nil {
-		_, _ = m.ach.Unlock(iface.AchievementFirstEquip, m.now())
-	}
 	return &ret.EquipItem_Reply{
 		Slot:        string(slot),
 		MaxHp:       snap.MaxHp,

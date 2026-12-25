@@ -429,7 +429,7 @@ func TestBagSplitSortLockDiscardTimedExpiryAndPersistence(t *testing.T) {
 
 func TestInventoryRPCUseItemHealAndBuffEndToEndWithWorldCombatActor(t *testing.T) {
 	hub, sys, _, _ := startCombatTestHub(t, 3*time.Second)
-	p := newBoundTestPlayer(9401, "PotionHero", 1, false)
+	p := newBoundTestPlayerWithHub(hub, 9401, "PotionHero", 1, false)
 	hub.RegisterPlayerCombat(p, true)
 	waitCombatUnitRegistered(t, sys, 9401, false)
 

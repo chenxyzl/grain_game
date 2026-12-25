@@ -40,7 +40,6 @@ type ItemUseContext struct {
 	Equip    IEquip
 	Wallet   IWallet
 	Mount    IMount
-	Ach      IAchievement
 	Attr     IAttr
 	Now      time.Time
 	Item     BagItem

@@ -27,6 +27,22 @@ func (m *Achievement) OnInit() {
 
 func (m *Achievement) OnStarted() {
 	m.wallet, _ = giface.Get[iface.IWallet](m.GetEntity())
+	m.Subscribe(func(ev iface.EventEquipChanged) {
+		if ev.Equipped {
+			at := ev.At
+			if at.IsZero() {
+				at = time.Now().UTC()
+			}
+			_, _ = m.Unlock(iface.AchievementFirstEquip, at)
+		}
+	})
+	m.Subscribe(func(ev iface.EventMonsterKilled) {
+		at := ev.At
+		if at.IsZero() {
+			at = time.Now().UTC()
+		}
+		_, _ = m.Unlock(iface.AchievementFirstKill, at)
+	})
 }
 
 func (m *Achievement) Unlock(id string, now time.Time) (bool, error) {
@@ -47,6 +63,11 @@ func (m *Achievement) Unlock(id string, now time.Time) (bool, error) {
 	if def.RewardGold > 0 && m.wallet != nil {
 		_, _ = m.wallet.Credit("ach:"+id, iface.CurrencyGold, def.RewardGold)
 	}
+	m.Emit(iface.EventAchievementUnlocked{
+		AchievementID: id,
+		RewardGold:    def.RewardGold,
+		At:            now.UTC(),
+	})
 	return true, nil
 }
 

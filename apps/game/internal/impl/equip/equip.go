@@ -105,6 +105,13 @@ func (m *Equip) Equip(itemUID identity.ItemUID) (iface.EquipSlot, error) {
 	if prev != nil {
 		_ = m.bag.PutBackItem(m.toBagItem(prev))
 	}
+	m.Emit(iface.EventEquipChanged{
+		Slot:       tpl.Slot,
+		ItemUID:    taken.UID,
+		TemplateID: taken.TemplateID,
+		Equipped:   true,
+		At:         time.Now().UTC(),
+	})
 	return tpl.Slot, nil
 }
 
@@ -119,6 +126,13 @@ func (m *Equip) Unequip(slot iface.EquipSlot) error {
 		return err
 	}
 	em.Remove(slotKey)
+	m.Emit(iface.EventEquipChanged{
+		Slot:       slot,
+		ItemUID:    identity.ItemUID(eq.GetUid()),
+		TemplateID: eq.GetTemplateId(),
+		Equipped:   false,
+		At:         time.Now().UTC(),
+	})
 	return nil
 }
 
@@ -126,10 +140,12 @@ func (m *Equip) RemoveEquipped(itemUID identity.ItemUID, templateID uint64, coun
 	em := m.Data().GetSlots()
 	if itemUID > 0 {
 		var matchedSlot string
+		var matchedTpl uint64
 		var removed int32
 		em.Range(func(slot string, eq *model.CharItem) bool {
 			if eq != nil && identity.ItemUID(eq.GetUid()) == itemUID {
 				matchedSlot = slot
+				matchedTpl = eq.GetTemplateId()
 				removed = eq.GetCount()
 				return false
 			}
@@ -139,6 +155,13 @@ func (m *Equip) RemoveEquipped(itemUID identity.ItemUID, templateID uint64, coun
 			return 0, iface.ErrItemNotFound
 		}
 		em.Remove(matchedSlot)
+		m.Emit(iface.EventEquipChanged{
+			Slot:       iface.EquipSlot(matchedSlot),
+			ItemUID:    itemUID,
+			TemplateID: matchedTpl,
+			Equipped:   false,
+			At:         time.Now().UTC(),
+		})
 		return removed, nil
 	}
 	var slots []string
@@ -155,7 +178,15 @@ func (m *Equip) RemoveEquipped(itemUID identity.ItemUID, templateID uint64, coun
 		eq := em.Get(slot)
 		if eq != nil && eq.GetTemplateId() == templateID {
 			removed += eq.GetCount()
+			uid := identity.ItemUID(eq.GetUid())
 			em.Remove(slot)
+			m.Emit(iface.EventEquipChanged{
+				Slot:       iface.EquipSlot(slot),
+				ItemUID:    uid,
+				TemplateID: templateID,
+				Equipped:   false,
+				At:         time.Now().UTC(),
+			})
 		}
 	}
 	if removed == 0 {

@@ -41,9 +41,6 @@ func (EquipItemHandler) Execute(u *iface.ItemUseContext) (*iface.ItemUseResult, 
 		return nil, err
 	}
 	snap := refreshAndSyncAttr(u.Ctx, u.Call, u.Attr)
-	if u.Ach != nil {
-		_, _ = u.Ach.Unlock(iface.AchievementFirstEquip, u.Now)
-	}
 	return &iface.ItemUseResult{
 		EffectType:     iface.EffectEquip,
 		EquippedSlot:   slot,

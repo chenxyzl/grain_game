@@ -54,6 +54,13 @@ func (m *Wallet) emitCurrencyLog(txID string, c iface.CurrencyType, delta, befor
 		Before:    before,
 		After:     after,
 	})
+	m.Emit(iface.EventCurrencyChanged{
+		TxID:     txID,
+		Currency: c,
+		Delta:    delta,
+		Before:   before,
+		After:    after,
+	})
 }
 
 func (m *Wallet) Credit(txID string, c iface.CurrencyType, amount int64) (int64, error) {

@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	combatActorName     = "overworld"
-	seasonRankActorName = "global"
+	combatActorName             = "overworld"
+	seasonRankActorName         = "global"
+	defaultMonsterNPCTemplate   = uint32(1)
+	defaultKillSeasonScoreDelta = int64(100)
 )
 
 var (
@@ -186,6 +188,15 @@ func (h *GameplayHub) BindPlayerRPCs(p *Player) {
 		h.mail.RegisterPlayerRPCs(p)
 	}
 	rpcx.BindAuto(d, playerGameplayRPC{h: h, p: p})
+	giface.Subscribe(p, func(ev iface.EventMonsterKilled) {
+		if sRef, ok := h.seasonRef(); ok {
+			sRef.Tell(&pbi.SeasonReportScore{
+				ReportId:    ev.KillEventID,
+				CharacterId: int64(p.CharID()),
+				Delta:       defaultKillSeasonScoreDelta,
+			})
+		}
+	})
 }
 
 func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error) {
@@ -249,12 +260,15 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 	castReply := cr.Result
 	if castReply != nil {
 		if castReply.TargetNpc && castReply.TargetDead {
-			killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, castReply.TargetId, time.Now().UTC().UnixNano())
-			giface.GetMust[iface.IQuest](g.p).RecordKill(killEvt, 1, iface.TplWolfPelt)
-			_, _ = giface.GetMust[iface.IAchievement](g.p).Unlock("first_kill", time.Now().UTC())
-			if sRef, ok := g.h.seasonRef(); ok {
-				sRef.Tell(&pbi.SeasonReportScore{ReportId: killEvt, CharacterId: int64(charID), Delta: 100})
-			}
+			now := time.Now().UTC()
+			killEvt := fmt.Sprintf("kill:%d:%d:%d", charID, castReply.TargetId, now.UnixNano())
+			giface.Emit(g.p, iface.EventMonsterKilled{
+				KillEventID:  killEvt,
+				TargetID:     castReply.TargetId,
+				NPCTemplate:  defaultMonsterNPCTemplate,
+				DropTemplate: iface.TplWolfPelt,
+				At:           now,
+			})
 		}
 		if castReply.Healed > 0 || castReply.CounterDamage > 0 {
 			g.h.RefreshPlayerStats(g.p)

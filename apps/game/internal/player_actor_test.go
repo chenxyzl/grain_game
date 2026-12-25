@@ -14,7 +14,16 @@ import (
 // newBoundTestPlayer creates a standard Player with all 9 IPlayerModule implementations
 // bound to an in-memory *model.Character. When starterInit is true, modules skip starter grants.
 func newBoundTestPlayer(charID identity.CharacterID, name string, faction uint32, starterInit bool) *Player {
+	return newBoundTestPlayerWithHub(nil, charID, name, faction, starterInit)
+}
+
+// newBoundTestPlayerWithHub mirrors production Services.NewPlayer() ordering:
+// NewPlayer -> hub.BindPlayerRPCs (before EventBus freezes) -> BindCharacter.
+func newBoundTestPlayerWithHub(hub *GameplayHub, charID identity.CharacterID, name string, faction uint32, starterInit bool) *Player {
 	p := NewPlayer()
+	if hub != nil {
+		hub.BindPlayerRPCs(p)
+	}
 	ch := new(model.Character)
 	ch.SetId(int64(charID))
 	ch.SetOwner(int64(charID))
