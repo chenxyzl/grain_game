@@ -40,6 +40,7 @@
 | 理解进程、模块、GM/Ops 后台、多协议与调用链 | [架构与实现](docs/architecture.md) |
 | 理解背包分包、道具分类与可插拔使用注册表 | [背包与道具系统设计](docs/inventory.md) |
 | 规划登录授权、角色归属与服务拆分 | [Auth、Game、World 与 Housing 设计](docs/server-design.md) |
+| 通用基础设施标准、大区解耦与角色转服设计 | [基础设施与大区解耦演进设计](docs/infrastructure-design.md) |
 | 面向万级/十万级 CCU 的前沿演进蓝图 | [前沿无缝大世界演进规划](docs/future-architecture.md) |
 | 操作 3D 客户端（聊天/邮箱/背包/TCP+TLS） | [Godot 客户端](docs/client.md) |
 | 理解空间索引、模拟、热点、迁移和协议 | [开放世界](docs/world.md) |

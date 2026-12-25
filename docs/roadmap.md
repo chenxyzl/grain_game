@@ -72,7 +72,7 @@
 | D03 | 已完成 | B05、B10、D02 | Match 接入副本和竞技场，验证取消、超时、掉线、实例结算与回收 |
 | D04 | 已完成 | D01 | Trade 接入交易和拍卖行，验证并发购买、撤单、失败退款及物品货币守恒 |
 | D05 | 已完成 | B10 | 从签到榜扩展赛季排行，验证重复上报、赛季切换和奖励幂等 |
-| D06 | 待验证 | C05、C07 | 发布前演练监控告警、滚动升级、数据备份恢复与版本回退。记录兼容范围、实测恢复时间和未解决风险 |
+| D06 | 待验证 | C05、C07 | 发布前演练监控告警、滚动升级、云端数据库备份恢复（阿里云等云服务 PITR/快照 RTO 实测）与版本回退。记录兼容范围、实测恢复时间和未解决风险 |
 
 ## P3.5 Demo 体验收口与管理/运维后台
 
@@ -100,6 +100,23 @@
 | H03 | 已完成 | H02、B07 | 3D 可视化战斗与技能闭环：鼠标点选/`Tab` 切目标、目标锁定光圈与顶部目标血条栏、底部技能快捷栏（`1` 斩击 / `2` 战吼 / `3` 治疗 / `4` 复活 + 冷却倒计时）、3D 技能特效、3D 飘字伤害/回血与敌对反击/死亡复活 |
 | H04 | 已完成 | B06、H02 | 可视化装备穿脱与 3D 外观同步：背包面板展示可读装备名与属性加成，穿戴武器（铁剑/边境大剑）与骑乘战马在主角及远端玩家 3D 模型实时可见 |
 | H05 | 已完成 | B10、H03、H04 | 右侧任务追踪面板（接取、实时击杀计数、一键领奖拿到边境大剑并穿戴），串通打怪→掉落→领奖→换装完整体验闭环 |
+
+## P3.8 生产级基础设施与大区解耦（I01 至 I10）
+
+详细架构标准与验收设计见 [基础设施与大区解耦演进设计](infrastructure-design.md)。MongoDB 物理备份/灾备交由云服务商托管，不建设传统停服合库，以“除 World 外全服务大区解绑 + 统一角色转服状态机”同时覆盖个人转服与批量软合服。
+
+| 编号 | 状态 | 依赖 | 实施内容与验收标准 |
+|---|---|---|---|
+| I01 | 待做 | G08 | 角色内部无锁强类型领域事件总线（Intra-Player Event Bus）：同步派发、递归深度保护与异常隔离，串联登录/击杀/资产/装备等核心事件 |
+| I02 | 待做 | I01 | 统一逻辑时钟（`gameclock`、时区/逻辑日切点/QA 时间偏移）、角色跨天/跨周持久化水位与惰性+在线双触发重置、集群级定时调度器（支持赛季榜定时结算） |
+| I03 | 待做 | I01、I02 | 接入 `条件.xlsx`/`常量.xlsx`/`邮件.xlsx`；落地通用条件引擎、原子消耗/发奖管线（预检→扣减→失败回滚→满包转邮件→统一 `eventlog`）、结构化业务错误码体系与通用红点推送框架 |
+| I04 | 待做 | A09、D02 | 无锁可热更 DFA/AC 自动机敏感词过滤（拦截/打码双模式）与角色名/公会名标准化唯一部分索引 |
+| I05 | 待做 | A14 | Gate 单连接/单 RPC 无锁令牌桶限流、最大连接数熔断与登录排队队列（Login Queue）、SIGTERM 优雅摘流（先摘 etcd→提示重连→等在途落盘）与全局停机超时兜底 |
+| I06 | 待做 | G05 | 全链路 `TraceID` 跨服务透传（预留 OpenTelemetry 采样）、受控内网 `pprof`、全部 9 类服务 `/healthz`+`/readyz` 探针、RPC/DB/存盘冲突细粒度 Prometheus 指标全量采集与 `slog.LevelVar` 动态调日志级别 |
+| I07 | 待做 | G05 | Admin/Ops 经 etcd 触发全集群配表热更广播（SHA256 校验、节点版本 ACK、失败保留旧快照）与文档 `schemaVersion` 惰性在线迁移链 |
+| I08 | 待做 | B05、G12 | 正式贯通多 `worldId` 寻址支撑单大区共享集群挂载多并行 `World`，并将 `Housing`/`Social`/`Match`/`Trade` 从单点 `"global"` 拆分为按实体/分片寻址的独立 Kind |
+| I09 | 待做 | I02、I03、I08 | 统一角色转服状态机（`Lock→Settle→Switch→Unlock`，同时支持个人转服与批量软合服）：开放世界家园以主服为准回收迁出服地皮打包蓝图退费、交易行锁定后撤单退货防双花、排行榜以主服为准旧服 `ZREM` 新服重入榜（含防双领/防偷榜守卫）、全服邮件水位推进防重领 |
+| I10 | 待做 | I05、I06 | 多阶段生产 `Dockerfile` 与 K8s/Helm 编排清单、TLS 证书 `GetCertificate` 零停机热轮转、CI 补齐 MongoDB 集成测试与 `web/admin` 构建及生成物漂移守卫 |
 
 ## P4 前沿无缝大世界演进规划
 
@@ -185,3 +202,4 @@
 | 2026-12-25 | 背包系统全面接入 `table/*.xlsx` 策划配置表与无锁热更 | [背包与道具系统设计](inventory.md#33-excel-配表驱动与热更tablexlsx--appssharedtable)、[table/别名.xlsx](../table/别名.xlsx)、[table/物品.xlsx](../table/物品.xlsx)、[table/效果.xlsx](../table/效果.xlsx)、[table/掉落包.xlsx](../table/掉落包.xlsx)、[1load.go](../apps/shared/table/1load.go)、[1rowloader.go](../apps/shared/table/1rowloader.go)、[item_table.go](../apps/shared/table/item_table.go)、[effect_table.go](../apps/shared/table/effect_table.go)、[drop_table.go](../apps/shared/table/drop_table.go)、[table_test.go](../apps/shared/table/table_test.go)、[base.toml](../config/base.toml)、[database.go](../apps/shared/config/database.go)、[item_catalog.go](../apps/game/internal/iface/item_catalog.go)、[bag.go](../apps/game/internal/impl/bag/bag.go)、[apps/game/cmd/main.go](../apps/game/cmd/main.go)：① 按 `table/_模板.xlsx` 规范补全 `别名.xlsx`（5 类中文枚举别名）、`物品.xlsx`（`物品-装备/消耗品/材料/任务` 4 分表）、`效果.xlsx` 与 `掉落包.xlsx`；② 修复并完善 `apps/shared/table` 加载引擎（修复 `parseHeader` 提前跳出、未导出字段反射赋值、别名错取、跨表打开错误，支持 `<sheet>-*` 自动分表合并、跨表外键 `check` 强校验、失败保底旧快照与原子热更，清理无效占位表并经 `make table` 重新生成）；③ `config/base.toml` 声明 `tableDir = "table"`（支持 `GRAIN_TABLE_DIR` 与 `bin/` 目录启动自动定位），Game 启动即 `table.Reload`，`iface.ActiveItemTemplates()` 基于 `atomic.Pointer` 缓存编译模板并随 `table.Reload` 零重启热更 | `make table`、`make config`、`go build ./apps/...`、`go test -race -count=1 ./apps/...` 全仓库 0 失败 0 竞态通过（含 `table_test.go` 真实分表/别名/坏外键拦截测试与 `TestBagDrivenByRealExcelTablesAndHotReload` 全表一致性/掉落包开箱/运行期热更回归） | 生产环境 Ops 后台触发集群级热重载指令留待后续按需接入 |
 | 2026-12-25 | 道具模板 ID 升级为 `CC_SS_NNNN` 结构化号段编码与 `Category/SubType` 三级 `UseRegistry` | [item_id.go](../apps/shared/table/item_id.go)、[item_table.go](../apps/shared/table/item_table.go)、[table/物品.xlsx](../table/物品.xlsx)、[table/别名.xlsx](../table/别名.xlsx)、[table/掉落包.xlsx](../table/掉落包.xlsx)、[item_types.go](../apps/game/internal/iface/item_types.go)、[use_registry.go](../apps/game/internal/impl/bag/use_registry.go)、[bag.go](../apps/game/internal/impl/bag/bag.go)、[bag_system_test.go](../apps/game/internal/bag_system_test.go)、[client/main.gd](../client/main.gd)、[web/admin](../web/admin/src/api/client.ts)、[docs/inventory.md](inventory.md)：① 统一采用 `100万位大类(CC) + 万位细分类(SS) + 4位子ID(NNNN)` 结构化模板 ID（`1010001..4010001`），提供 O(1) 无表解析函数 `ItemCategoryOf`/`ItemSubTypeOf`/`ItemSeqOf` 与加载期 `ValidateItemTemplateID` 位数/号段强校验，移除 `物品.xlsx` 冗余 `category`/`subType` 列；② `UseRegistry` 升级为 `EffectType(可选覆盖) -> SubType(细分类主力) -> Category(大类兜底)` 三级无锁路由（装备大类 `1` 统一走 `EquipItemHandler`，消耗品按 `201..206` 细分类注册，新增 `IBag.RegisterSubTypeHandler`）；③ 全栈同步 Game、Excel、Godot 客户端、Vue 3 Admin 与设计文档 | `make table`、`cd web/admin && npm run build`、`go build ./apps/...`、`go test -race -count=1 ./...` 全仓库 0 失败 0 竞态通过（含畸形号段 `101001` 拦截测试、自定义 `SubType=207` 零 Effect 注册测试与真实 Excel 热更回归） | 无 |
 | 2026-12-25 | 离线指令收件箱（`offline_inbox`）、GM 离线零激活路由与邮件系统可靠性/性能强化 | [offline_inbox.go](../apps/game/internal/offline_inbox.go)、[offline_inbox_mongo.go](../apps/game/internal/offline_inbox_mongo.go)、[mail_service.go](../apps/game/internal/mail_service.go)、[mail_store_mongo.go](../apps/game/internal/mail_store_mongo.go)、[admin_actor.go](../apps/game/internal/admin_actor.go)、[player_impl.go](../apps/game/internal/player_impl.go)、[player_actor.go](../apps/game/internal/player_actor.go)、[account_actor.go](../apps/game/internal/account_actor.go)、[services.go](../apps/game/internal/services.go)、[character.model.go](../apps/game/internal/player_model/character.model.go)、[game.proto](../proto/file/inner/game.proto)、[offline_inbox_test.go](../apps/game/internal/offline_inbox_test.go)、[architecture.md](architecture.md#正式版邮件系统离线收件箱与全链路服务接线)：① 新增 MongoDB 独立 `offline_inbox` 集合与无锁 `OfflineInboxService`，支持离线发道具/加减币/回收的幂等入队，角色在 `PlayerPrepare` 登录或 `PlayerDrainOfflineInbox` 时由 `PlayerActor` 串行消费（严格先 `SaveDirty` 落盘幂等键再 `MarkConsumed`，背包满自动转系统邮件，不可重试失败标记 `failed`）；② GM 离线只读 `get_character` 直读 `CharacterStore` getter，显式 `viaMail` 直发邮件、离线正向 `grant_item`/`adjust_gold(+)` 入队 `offline_inbox`，彻底避免无谓拉起离线 `PlayerActor`；离线强制扣款/回收/删角改用 `loadModeAdmin`（不污染 World `CombatActor`）并切为 10s 短空闲超时（`defaultEphemeralAdminTTL`）快速回收（干净文档 `PreStop` 跳过冗余 `SaveAll`），同时 `PlayerPrepare`/`execPlayerOp` 接入 `askPlayerWithReactivationRetry` 消除 `Poison` 瞬态 `actor stopped` 窗口；修复 `account_actor.go` 在线同步目标名统一为 `common.AdminSingletonName`；③ 邮件系统全链路强化：`Character` 新增持久化 `createdAt` 并接入 `ListMailHeaders` 触发真实全服邮件创建时间窗口筛选；新增无锁在线判定 `IsRecipientOnline` 与投影计数 `CountBadges`（离线发信 0 DB 读、0 广播，`ListHeaders` 拉取全服邮件无 N+1 读库）；`ClaimMail` 升级为两阶段崩溃安全顺序（先持久化角色资产与幂等键，再原子 CAS 标已领，重启重放零丢奖零双发） | `gsgen_tools`、`protoc`、`go build ./apps/...`、`go vet ./apps/game/... ./apps/admin/... ./apps/shared/common/...`、`go test -race -count=1 ./...` 及接入本地真实 `etcd` + 隔离库 MongoDB 实测通过 `TestGameAdminHandlerLifecycleItemsMailAndOps`、`TestAdminOfflineZeroActivationAndEphemeralAdminReclaim`、`TestMongoMailStoreIntegration`（含 `CountBadges` 投影）与 `TestMongoOfflineInboxStoreIntegration`（0 失败、0 竞态、0 业务锁） | 无 |
+| 2026-12-25 | 基础设施与大区解耦演进设计建档（I01–I10） | 新增 [基础设施与大区解耦演进设计](infrastructure-design.md)，同步更新 [roadmap.md](roadmap.md#p38-生产级基础设施与大区解耦i01-至-i10)、[server-design.md](server-design.md) 与 [README.md](../README.md)：明确云厂商托管物理备份/PITR 边界、除 `World` 外全服务大区解绑原则、以统一角色转服状态机替代传统合服（家园主服优先回收蓝图退费、交易行锁定撤单退货、排行榜主服为准重入榜）以及 I01–I10 生产级基础设施实施标准 | 文档审校与链接检查通过（纯设计建档，无代码改动） | 按 I01–I10 顺序择机实施 |
