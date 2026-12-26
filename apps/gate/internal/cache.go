@@ -118,7 +118,7 @@ func (c *areaCache) expire(now time.Time) {
 	}
 }
 func (c *areaCache) nearby(uid uint64) ([]*ret.Move_Nearby, bool) {
-	_, rows, ok := c.nearbyWithOrigin(uid, 1000, defaultAOIMaxVisible)
+	_, rows, ok := c.nearbyWithOrigin(uid, aoiDefaultNearbyRadius, defaultAOIMaxVisible)
 	return rows, ok
 }
 

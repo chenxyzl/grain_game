@@ -41,8 +41,6 @@ func (s *Scene) put(b *pbi.SpatialBody) {
 		p = &avatar{Entity: world.Entity{ID: id}}
 		s.players[id] = p
 	}
-	s.place(p, point{X: b.X, Y: b.Y})
-	p.Epoch = b.Epoch
 	p.speed = b.Speed
 	p.revision = b.Revision
 	p.credit = b.Credit
@@ -52,6 +50,15 @@ func (s *Scene) put(b *pbi.SpatialBody) {
 	p.hp = b.Hp
 	p.maxHP = b.MaxHp
 	p.mountID = b.MountId
+	s.place(p, point{X: b.X, Y: b.Y})
+	p.Epoch = b.Epoch
+	if s.soa != nil {
+		var flags world.EntityFlags
+		if id.NPC {
+			flags |= world.EntityFlagNPC
+		}
+		s.soa.Upsert(id, b.X, b.Y, 0, 0, p.hp, p.maxHP, p.speed, p.Epoch, flags)
+	}
 }
 
 // putGhost inserts or updates a read-only remote ghost entity in the spatial grid so local

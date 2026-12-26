@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	Radius = 40 // centimetres
-	limit  = 51200
-	lease  = 60 * time.Second
+	Radius         = 40 // centimetres
+	limit          = 51200
+	lease          = 60 * time.Second
+	nearbyRadiusCm = int32(1000)
 )
 
 type point = world.Point
@@ -229,12 +230,22 @@ func (s *Scene) advance(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error
 
 func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
 	var near world.Nearest
-	s.grid.Visit(p.Position, p.Position, 1000, func(id world.ID) bool {
-		if p.ID != id {
-			near.Consider(id, p.Position, s.players[id].Position)
-		}
-		return true
-	})
+	if s.soa != nil {
+		s.soa.QueryRadius(p.Position.X, p.Position.Y, nearbyRadiusCm, func(slot int32) bool {
+			id := s.soa.IDs[slot]
+			if p.ID != id {
+				near.Consider(id, p.Position, point{X: s.soa.PosX[slot], Y: s.soa.PosY[slot]})
+			}
+			return true
+		})
+	} else {
+		s.grid.Visit(p.Position, p.Position, nearbyRadiusCm, func(id world.ID) bool {
+			if p.ID != id {
+				near.Consider(id, p.Position, s.players[id].Position)
+			}
+			return true
+		})
+	}
 	result := make([]*ret.Move_Nearby, 0, len(near.IDs()))
 	for _, id := range near.IDs() {
 		q := s.players[id]

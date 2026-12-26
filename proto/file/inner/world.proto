@@ -342,6 +342,23 @@ message CombatCooldownSnapshot {
   int64 ready_at_unix_nano = 2;
 }
 
+message CombatGASEffectSnapshot {
+  string effect_id = 1;
+  uint64 source_uid = 2;
+  bool source_npc = 3;
+  repeated string granted_tags = 4;
+  int32 stacks = 5;
+  int32 attack_delta = 6;
+  int32 defense_delta = 7;
+  int32 periodic_damage = 8;
+  int32 periodic_heal = 9;
+  int64 tick_period_nano = 10;
+  int64 expires_at_unix_nano = 11;
+  int64 next_tick_at_unix_nano = 12;
+}
+
+message CombatGASEngineTick {}
+
 message CombatUnitSnapshot {
   uint64 uid = 1;
   bool npc = 2;
@@ -362,6 +379,7 @@ message CombatUnitSnapshot {
   repeated string seen_casts = 17;
   bool dead = 18;
   int64 npc_respawn_at_unix_nano = 19; // Remaining NPC respawn deadline when dead
+  repeated CombatGASEffectSnapshot gas_effects = 20;
 }
 
 message CombatInstanceSnapshot {

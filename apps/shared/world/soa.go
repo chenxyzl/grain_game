@@ -82,7 +82,8 @@ func (s *SoASpace) Slot(id ID) (int32, bool) {
 // Upsert inserts or updates an entity's hot components in O(1) time.
 func (s *SoASpace) Upsert(id ID, x, y, vx, vy, hp, maxHP int32, speed uint32, epoch uint64, flags EntityFlags) int32 {
 	if slot, ok := s.slotByID[id]; ok {
-		if s.PosX[slot]/soaSpatialCellCm != x/soaSpatialCellCm || s.PosY[slot]/soaSpatialCellCm != y/soaSpatialCellCm {
+		if floorDiv(s.PosX[slot], soaSpatialCellCm) != floorDiv(x, soaSpatialCellCm) ||
+			floorDiv(s.PosY[slot], soaSpatialCellCm) != floorDiv(y, soaSpatialCellCm) {
 			s.hashDirty = true
 		}
 		s.PosX[slot] = x

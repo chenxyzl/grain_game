@@ -77,6 +77,29 @@ func (c *Engine) ExportSnapshot(worldID string, combatEpoch uint64, npcRespawnDe
 			}
 			slices.Sort(us.SeenCasts)
 		}
+		if len(u.Effects) > 0 {
+			us.GasEffects = make([]*pbi.CombatGASEffectSnapshot, 0, len(u.Effects))
+			for _, ef := range u.Effects {
+				tags := make([]string, 0, len(ef.Def.GrantedTags))
+				for _, gt := range ef.Def.GrantedTags {
+					tags = append(tags, string(gt))
+				}
+				us.GasEffects = append(us.GasEffects, &pbi.CombatGASEffectSnapshot{
+					EffectId:          ef.Def.EffectID,
+					SourceUid:         ef.SourceID.Number,
+					SourceNpc:         ef.SourceID.NPC,
+					GrantedTags:       tags,
+					Stacks:            ef.Stacks,
+					AttackDelta:       ef.Def.AttackDelta,
+					DefenseDelta:      ef.Def.DefenseDelta,
+					PeriodicDamage:    ef.Def.PeriodicDamage,
+					PeriodicHeal:      ef.Def.PeriodicHeal,
+					TickPeriodNano:    ef.Def.TickPeriod.Nanoseconds(),
+					ExpiresAtUnixNano: ef.ExpiresAt.UnixNano(),
+					NextTickAtUnixNano: ef.NextTickAt.UnixNano(),
+				})
+			}
+		}
 		if u.ID.NPC && u.Dead && npcRespawnDeadlines != nil {
 			if dl, ok := npcRespawnDeadlines[u.ID.Number]; ok && !dl.IsZero() {
 				us.NpcRespawnAtUnixNano = dl.UnixNano()
@@ -138,6 +161,38 @@ func (c *Engine) ImportSnapshot(snap *pbi.CombatSnapshot) map[uint64]time.Time {
 		}
 		for _, cid := range us.SeenCasts {
 			u.SeenCasts[cid] = true
+		}
+		if len(us.GasEffects) > 0 {
+			u.Effects = make([]ActiveEffect, 0, len(us.GasEffects))
+			for _, gs := range us.GasEffects {
+				if gs == nil {
+					continue
+				}
+				tags := make([]GameplayTag, 0, len(gs.GrantedTags))
+				for _, t := range gs.GrantedTags {
+					gt := GameplayTag(t)
+					tags = append(tags, gt)
+					u.Tags.Add(gt)
+				}
+				ef := ActiveEffect{
+					Def: GameplayEffectDef{
+						EffectID:       gs.EffectId,
+						GrantedTags:    tags,
+						AttackDelta:    gs.AttackDelta,
+						DefenseDelta:   gs.DefenseDelta,
+						PeriodicDamage: gs.PeriodicDamage,
+						PeriodicHeal:   gs.PeriodicHeal,
+						TickPeriod:     time.Duration(gs.TickPeriodNano),
+					},
+					SourceID:  world.ID{Number: gs.SourceUid, NPC: gs.SourceNpc},
+					Stacks:    gs.Stacks,
+					ExpiresAt: time.Unix(0, gs.ExpiresAtUnixNano).UTC(),
+				}
+				if gs.NextTickAtUnixNano > 0 {
+					ef.NextTickAt = time.Unix(0, gs.NextTickAtUnixNano).UTC()
+				}
+				u.Effects = append(u.Effects, ef)
+			}
 		}
 		if id.NPC && u.Dead && us.NpcRespawnAtUnixNano > 0 {
 			deadlines[id.Number] = time.Unix(0, us.NpcRespawnAtUnixNano).UTC()

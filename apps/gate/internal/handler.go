@@ -174,7 +174,7 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				st.sock.watch(watch, &g.cache, g.interest, uid, g.aoiPolicy, opt.AcceptPacked)
+				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked)
 			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}
@@ -193,7 +193,9 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 		if uid, err := strconv.ParseUint(st.uid, 10, 63); err == nil && g.interest != nil {
 			var mv ret.Move_Reply
 			if proto.Unmarshal(reply.Data, &mv) == nil {
-				g.interest.UpdateWatcher(uid, world.Point{X: mv.X, Y: mv.Y})
+				if g.interest.UpdateWatcher(uid, world.Point{X: mv.X, Y: mv.Y}) {
+					g.notifyInterestChanged()
+				}
 			}
 		}
 	}
@@ -274,7 +276,7 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				st.sock.watch(watch, &g.cache, g.interest, uid, g.aoiPolicy, opt.AcceptPacked)
+				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked)
 			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}
@@ -283,8 +285,8 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 	if req.RpcId == int32(ret.Rpc_LeaveWorld) {
 		st.stopArea()
 		if charID := st.verified.CharacterID(); charID > 0 {
-			if g.interest != nil {
-				g.interest.RemoveWatcher(uint64(charID))
+			if g.interest != nil && g.interest.RemoveWatcher(uint64(charID)) {
+				g.notifyInterestChanged()
 			}
 			g.unbindCharSocket(charID, st.sock)
 		}
@@ -301,7 +303,9 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 		if charID := st.verified.CharacterID(); charID > 0 {
 			var mv ret.Move_Reply
 			if proto.Unmarshal(reply.Data, &mv) == nil {
-				g.interest.UpdateWatcher(uint64(charID), world.Point{X: mv.X, Y: mv.Y})
+				if g.interest.UpdateWatcher(uint64(charID), world.Point{X: mv.X, Y: mv.Y}) {
+					g.notifyInterestChanged()
+				}
 			}
 		}
 	}
@@ -321,6 +325,11 @@ func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
 			metrics.Connections.Dec()
 		}
 		st.stopArea()
+		if g.interest != nil {
+			if uid, err := strconv.ParseUint(st.uid, 10, 63); err == nil && g.interest.RemoveWatcher(uid) {
+				g.notifyInterestChanged()
+			}
+		}
 		if st.sess != nil {
 			if sys := g.system(); sys != nil {
 				sys.Poison(st.sess)
@@ -340,8 +349,8 @@ func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
 		}
 		if st.verified != nil {
 			if charID := st.verified.CharacterID(); charID > 0 {
-				if g.interest != nil {
-					g.interest.RemoveWatcher(uint64(charID))
+				if g.interest != nil && g.interest.RemoveWatcher(uint64(charID)) {
+					g.notifyInterestChanged()
 				}
 				g.unbindCharSocket(charID, st.sock)
 				if sys := g.system(); sys != nil {

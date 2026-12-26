@@ -150,6 +150,8 @@ func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 				exp := traceid.NewOTLPExporter(traceid.OTLPExporterOptions{
 					Endpoint:         telCfg.OTLPEndpoint,
 					ServiceNamespace: telCfg.ServiceNamespace,
+					SampleRate:       telCfg.SampleRate,
+					SampleRateSet:    true,
 					OnExported: func(count int) {
 						metrics.OTLPSpansExported.Add(float64(count))
 					},

@@ -9,6 +9,7 @@ import (
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/hotscript"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/table"
 	"grain_game/apps/shared/world"
@@ -96,6 +97,17 @@ func (a *Agent) Receive(ctx grain.Context) {
 			world.PublishCityOverflow(msg)
 		}
 	}
+}
+
+// ReloadHotScript verifies and atomically hot-reloads the process-wide declarative rule sandbox.
+func (a *Agent) ReloadHotScript(raw []byte, expectedSHA256 string) (*hotscript.CompiledBundle, error) {
+	compiled, err := hotscript.Default().ReloadJSON(raw, expectedSHA256)
+	if err != nil {
+		a.logWarn("ops hotscript reload rejected", "role", a.role, "err", err)
+		return nil, err
+	}
+	a.logWarn("ops hotscript reloaded", "role", a.role, "version", compiled.Version, "sha256", compiled.SHA256)
+	return compiled, nil
 }
 
 // ApplyOpsConfig processes a single OpsRuntimeConfig broadcast synchronously inside the Actor.

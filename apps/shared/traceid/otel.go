@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,8 +19,21 @@ import (
 const (
 	spanByteLen              = 8
 	w3cTraceVersion          = "00"
+	w3cTraceIDHexLen         = 32
+	w3cSpanIDHexLen          = 16
+	w3cFlagsHexLen           = 2
+	w3cTraceparentParts      = 4
 	w3cFlagsSampled          = "01"
 	w3cFlagsUnsampled        = "00"
+	w3cSampledBitMask        = 0x01
+	defaultServiceNamespace  = "grain_game"
+	defaultUnknownService    = "unknown"
+	otlpAttrServiceName      = "service.name"
+	otlpAttrServiceNamespace = "service.namespace"
+	otlpContentTypeJSON      = "application/json"
+	otlpHTTPStatusMinOK      = 200
+	otlpHTTPStatusMaxOK      = 300
+	defaultSampleRate        = 1.0
 	defaultOTLPQueueSize     = 1024
 	defaultOTLPBatchSize     = 64
 	defaultOTLPFlushInterval = 2 * time.Second
@@ -59,7 +74,8 @@ func FormatTraceparent(tc TraceContext) string {
 // ParseTraceparent parses a W3C traceparent header into TraceContext.
 func ParseTraceparent(header string) (TraceContext, bool) {
 	parts := strings.Split(strings.TrimSpace(header), "-")
-	if len(parts) != 4 || parts[0] != w3cTraceVersion || len(parts[1]) != 32 || len(parts[2]) != 16 || len(parts[3]) != 2 {
+	if len(parts) != w3cTraceparentParts || parts[0] != w3cTraceVersion ||
+		len(parts[1]) != w3cTraceIDHexLen || len(parts[2]) != w3cSpanIDHexLen || len(parts[3]) != w3cFlagsHexLen {
 		return TraceContext{}, false
 	}
 	flags, err := strconv.ParseUint(parts[3], 16, 8)
@@ -69,7 +85,7 @@ func ParseTraceparent(header string) (TraceContext, bool) {
 	return TraceContext{
 		TraceID: parts[1],
 		SpanID:  parts[2],
-		Sampled: flags&0x01 != 0,
+		Sampled: flags&w3cSampledBitMask != 0,
 	}, true
 }
 
@@ -89,6 +105,8 @@ type OTLPSpanRecord struct {
 type OTLPExporterOptions struct {
 	Endpoint         string
 	ServiceNamespace string
+	SampleRate       float64 // Deterministic head-based sampling ratio in [0, 1]; <=0 defaults to 1.0 unless SampleRateSet is true
+	SampleRateSet    bool
 	QueueSize        int
 	BatchSize        int
 	FlushInterval    time.Duration
@@ -101,12 +119,14 @@ type OTLPExporterOptions struct {
 type OTLPExporter struct {
 	endpoint         string
 	serviceNamespace string
+	sampleRate       float64
 	batchSize        int
 	flushInterval    time.Duration
 	client           *http.Client
 	onExported       func(count int)
 	ch               chan OTLPSpanRecord
 	dropped          atomic.Uint64
+	sampledOut       atomic.Uint64
 	exported         atomic.Uint64
 	stop             chan struct{}
 	done             chan struct{}
@@ -131,11 +151,21 @@ func NewOTLPExporter(opts OTLPExporterOptions) *OTLPExporter {
 	}
 	ns := opts.ServiceNamespace
 	if ns == "" {
-		ns = "grain_game"
+		ns = defaultServiceNamespace
+	}
+	sr := opts.SampleRate
+	if !opts.SampleRateSet && sr <= 0 {
+		sr = defaultSampleRate
+	}
+	if sr < 0 {
+		sr = 0
+	} else if sr > defaultSampleRate {
+		sr = defaultSampleRate
 	}
 	e := &OTLPExporter{
 		endpoint:         strings.TrimRight(strings.TrimSpace(opts.Endpoint), "/"),
 		serviceNamespace: ns,
+		sampleRate:       sr,
 		batchSize:        bSize,
 		flushInterval:    flush,
 		client:           client,
@@ -148,13 +178,32 @@ func NewOTLPExporter(opts OTLPExporterOptions) *OTLPExporter {
 	return e
 }
 
-// Enqueue submits a span non-blockingly; drops gracefully if the queue is saturated.
+// shouldSample performs deterministic head-based sampling keyed by TraceID so every hop
+// of a cross-service request makes the exact same sampling decision.
+func (e *OTLPExporter) shouldSample(traceID string) bool {
+	if e.sampleRate >= defaultSampleRate {
+		return true
+	}
+	if e.sampleRate <= 0 {
+		return false
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(traceID))
+	ratio := float64(h.Sum64()) / float64(math.MaxUint64)
+	return ratio < e.sampleRate
+}
+
+// Enqueue submits a span non-blockingly; applies deterministic TraceID sampling and drops gracefully if saturated.
 func (e *OTLPExporter) Enqueue(sp OTLPSpanRecord) bool {
 	if e == nil || e.endpoint == "" {
 		return false
 	}
 	if sp.TraceID == "" {
 		sp.TraceID = New()
+	}
+	if !e.shouldSample(sp.TraceID) {
+		e.sampledOut.Add(1)
+		return false
 	}
 	if sp.SpanID == "" {
 		sp.SpanID = NewSpanID()
@@ -189,8 +238,9 @@ func (e *OTLPExporter) Hook() SpanHook {
 	}
 }
 
-func (e *OTLPExporter) ExportedCount() uint64 { return e.exported.Load() }
-func (e *OTLPExporter) DroppedCount() uint64  { return e.dropped.Load() }
+func (e *OTLPExporter) ExportedCount() uint64   { return e.exported.Load() }
+func (e *OTLPExporter) DroppedCount() uint64    { return e.dropped.Load() }
+func (e *OTLPExporter) SampledOutCount() uint64 { return e.sampledOut.Load() }
 
 // Shutdown flushes queued spans and stops the exporter goroutine cleanly.
 func (e *OTLPExporter) Shutdown(ctx context.Context) {
@@ -293,7 +343,7 @@ func (e *OTLPExporter) sendBatch(batch []OTLPSpanRecord) {
 	for _, r := range batch {
 		svc := r.Service
 		if svc == "" {
-			svc = "unknown"
+			svc = defaultUnknownService
 		}
 		st := otlpStatus{Code: otlpStatusOK}
 		if r.ErrMsg != "" {
@@ -314,8 +364,8 @@ func (e *OTLPExporter) sendBatch(batch []OTLPSpanRecord) {
 	for svc, spans := range bySvc {
 		payload.ResourceSpans = append(payload.ResourceSpans, otlpResourceSpan{
 			Resource: otlpResource{Attributes: []otlpKV{
-				{Key: "service.name", Value: otlpAnyVal{StringValue: svc}},
-				{Key: "service.namespace", Value: otlpAnyVal{StringValue: e.serviceNamespace}},
+				{Key: otlpAttrServiceName, Value: otlpAnyVal{StringValue: svc}},
+				{Key: otlpAttrServiceNamespace, Value: otlpAnyVal{StringValue: e.serviceNamespace}},
 			}},
 			ScopeSpans: []otlpScopeSpan{{Spans: spans}},
 		})
@@ -328,13 +378,13 @@ func (e *OTLPExporter) sendBatch(batch []OTLPSpanRecord) {
 	if err != nil {
 		return
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", otlpContentTypeJSON)
 	resp, err := e.client.Do(req)
 	if err != nil {
 		return
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+	if resp.StatusCode >= otlpHTTPStatusMinOK && resp.StatusCode < otlpHTTPStatusMaxOK {
 		e.exported.Add(uint64(len(batch)))
 		if e.onExported != nil {
 			e.onExported(len(batch))

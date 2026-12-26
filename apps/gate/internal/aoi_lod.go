@@ -39,6 +39,11 @@ const (
 	aoiEstBytesLeftEntry   = 10
 	aoiFrameHeaderOverhead = 24
 	aoiBossMaxHPThreshold  = int32(1000)
+	aoiTier2MinMoveDeltaCm = 10.0
+	aoiNeighborGridCount   = 9
+	aoiBurstDivisor        = 4
+	aoiMinBurstTicks       = 2
+	aoiDefaultNearbyRadius = int32(1000)
 )
 
 // AOITier classifies an entity's replication frequency and payload fidelity.
@@ -70,37 +75,67 @@ func (p AOIPolicy) normalized() AOIPolicy {
 // regionInterestTracker aggregates the union of active Regions (+ 3x3 neighbors) and MeshCells
 // watched by all online connections on this Gate node (shared connection infrastructure).
 type regionInterestTracker struct {
-	mu       sync.RWMutex
-	worldID  string
-	watchers map[uint64]world.Point // watcher uid -> last observed world position (cm)
-	keys     map[string]struct{}    // cached union of canonical keys ("r:x:y" / "m:cellId")
-	sorted   []string
-	version  uint64
+	mu          sync.RWMutex
+	worldID     string
+	topoEpoch   uint64
+	watchers    map[uint64]world.Point // watcher uid -> last observed world position (cm)
+	watcherCell map[uint64]string      // watcher uid -> last observed dynamic MeshCell ID (when meshing active)
+	keys        map[string]struct{}    // cached union of canonical keys ("r:x:y" / "m:cellId")
+	sorted      []string
+	version     uint64
 }
 
 func newRegionInterestTracker(worldID string) *regionInterestTracker {
 	return &regionInterestTracker{
-		worldID:  worldID,
-		watchers: make(map[uint64]world.Point),
-		keys:     make(map[string]struct{}),
+		worldID:     worldID,
+		watchers:    make(map[uint64]world.Point),
+		watcherCell: make(map[uint64]string),
+		keys:        make(map[string]struct{}),
 	}
 }
 
 // UpdateWatcher registers or refreshes a watcher's world position and rebuilds the active Region interest set
-// only when the watcher enters/exits or crosses into a different Region.
+// whenever the watcher enters/exits, crosses a 256m Region, crosses a dynamic MeshCell, or observes a new MeshTopology epoch.
 func (t *regionInterestTracker) UpdateWatcher(uid uint64, pos world.Point) (changed bool) {
 	if uid == 0 {
 		return false
 	}
 	reg := pos.Region()
+	topo := world.ActiveMeshTopology(t.worldID)
+	var topoEpoch uint64
+	var cellID string
+	if topo != nil {
+		topoEpoch = topo.TopologyEpoch
+		if mc, ok := topo.ResolvePoint(pos); ok {
+			cellID = mc.CellID
+		}
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if prev, ok := t.watchers[uid]; ok && prev.Region() == reg {
+	prev, ok := t.watchers[uid]
+	prevCell := t.watcherCell[uid]
+	if ok && prev.Region() == reg && prevCell == cellID && t.topoEpoch == topoEpoch {
 		return false
 	}
 	t.watchers[uid] = pos
-	t.rebuildLocked()
-	return true
+	t.watcherCell[uid] = cellID
+	t.topoEpoch = topoEpoch
+	return t.rebuildLocked(topo)
+}
+
+// RefreshTopology rebuilds active MeshCell interest keys immediately when a new MeshTopologySnapshot arrives.
+func (t *regionInterestTracker) RefreshTopology(topo *world.MeshTopology) (changed bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if topo != nil {
+		t.topoEpoch = topo.TopologyEpoch
+		for uid, pos := range t.watchers {
+			if mc, ok := topo.ResolvePoint(pos); ok {
+				t.watcherCell[uid] = mc.CellID
+			}
+		}
+	}
+	return t.rebuildLocked(topo)
 }
 
 // RemoveWatcher unregisters a watcher when WatchArea stops or the connection closes.
@@ -114,13 +149,12 @@ func (t *regionInterestTracker) RemoveWatcher(uid uint64) (changed bool) {
 		return false
 	}
 	delete(t.watchers, uid)
-	t.rebuildLocked()
-	return true
+	delete(t.watcherCell, uid)
+	return t.rebuildLocked(world.ActiveMeshTopology(t.worldID))
 }
 
-func (t *regionInterestTracker) rebuildLocked() {
-	next := make(map[string]struct{}, len(t.watchers)*9)
-	topo := world.ActiveMeshTopology(t.worldID)
+func (t *regionInterestTracker) rebuildLocked(topo *world.MeshTopology) bool {
+	next := make(map[string]struct{}, len(t.watchers)*aoiNeighborGridCount)
 	for _, pos := range t.watchers {
 		centerReg := pos.Region()
 		for _, k := range world.NeighborRegionKeys(centerReg) {
@@ -148,7 +182,9 @@ func (t *regionInterestTracker) rebuildLocked() {
 		t.keys = next
 		t.sorted = sorted
 		t.version++
+		return true
 	}
+	return false
 }
 
 // ActiveKeys returns a snapshot copy of all canonical Region/MeshCell keys currently subscribed by this Gate.
@@ -208,9 +244,9 @@ func newAOIScheduler(policy AOIPolicy, acceptPacked bool) *aoiScheduler {
 	if perTick < aoiFrameHeaderOverhead+aoiEstBytesLegacyEntry {
 		perTick = aoiFrameHeaderOverhead + aoiEstBytesLegacyEntry
 	}
-	burst := int64(p.BudgetBytesPerSec) / 4
-	if burst < perTick*2 {
-		burst = perTick * 2
+	burst := int64(p.BudgetBytesPerSec) / aoiBurstDivisor
+	if burst < perTick*aoiMinBurstTicks {
+		burst = perTick * aoiMinBurstTicks
 	}
 	return &aoiScheduler{
 		policy:        p,
@@ -306,12 +342,10 @@ func (s *aoiScheduler) step(origin world.Point, rows []*ret.Move_Nearby) (*ret.A
 
 	// 1. Always emit Left immediately so departing entities never linger as ghosts.
 	var left []*ret.Move_Nearby
-	for id, tr := range s.tracks {
+	for id := range s.tracks {
 		if present[id] == nil {
 			left = append(left, &ret.Move_Nearby{Id: id.Number, Npc: id.NPC})
 			delete(s.tracks, id)
-		} else if tr != nil && tr.sent == nil {
-			// Still awaiting initial entry; handled below.
 		}
 	}
 
@@ -463,10 +497,10 @@ func (s *aoiScheduler) step(origin world.Point, rows []*ret.Move_Nearby) (*ret.A
 
 func aoiChangedForTier(prev, cur *ret.Move_Nearby, tier AOITier) bool {
 	if tier == AOITier2 {
-		// Distant Tier-2 crowd only replicates meaningful movement (>= 10cm) to save bandwidth.
+		// Distant Tier-2 crowd only replicates meaningful movement (>= aoiTier2MinMoveDeltaCm) to save bandwidth.
 		dx := math.Abs(float64(cur.X - prev.X))
 		dy := math.Abs(float64(cur.Y - prev.Y))
-		return dx >= 10 || dy >= 10
+		return dx >= aoiTier2MinMoveDeltaCm || dy >= aoiTier2MinMoveDeltaCm
 	}
 	return !proto.Equal(prev, cur)
 }

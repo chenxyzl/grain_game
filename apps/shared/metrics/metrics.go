@@ -50,6 +50,7 @@ var (
 	GhostHandovers       = counter("ghost_handovers", "Lock-free one-way ghost authority handovers committed across boundaries")
 	HysteresisSuppressed = counter("hysteresis_suppressed", "Boundary crossing ping-pongs suppressed within hysteresis band")
 	BatchesPruned        = counter("area_batches_pruned", "World region batches pruned because no Gate subscribed to the region")
+	GateBatchesPruned    = counter("gate_area_batches_pruned", "Incoming region batches dropped by Gate because no local watcher subscribed")
 	AOIBudgetDeferred    = counter("aoi_budget_deferred", "AOI entity updates deferred to subsequent ticks by per-connection bandwidth budget")
 	AOIPackedBytesSaved  = counter("aoi_packed_bytes_saved", "Outgoing bytes saved by quantized bit-packed and zstd AOI snapshots")
 	KCPMigrations        = counter("kcp_migrations", "Seamless KCP/UDP Wi-Fi/5G connection address migrations completed")

@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	ledgerCollectionName = "asset_ledger_tx"
-	outboxCollectionName = "asset_outbox"
+	ledgerCollectionName  = "asset_ledger_tx"
+	outboxCollectionName  = "asset_outbox"
+	mongoErrCodeIllegalOp = 20 // Standalone MongoDB returns code 20 when transactions require a replica set
 )
 
 // MongoStore persists double-entry LedgerTx and OutboxEvent into MongoDB with unique _id idempotency
@@ -78,9 +79,9 @@ func (m *MongoStore) CommitTxAndOutbox(ctx context.Context, tx *LedgerTx, events
 			if txErr == nil || errors.Is(txErr, ErrDuplicateTx) {
 				return txErr
 			}
-			// Fallback gracefully on standalone dev MongoDB (non-replica-set returns IllegalOperation/code 20).
+			// Fallback gracefully on standalone dev MongoDB (non-replica-set returns IllegalOperation).
 			var cmdErr mongo.CommandError
-			if !errors.As(txErr, &cmdErr) || cmdErr.Code != 20 {
+			if !errors.As(txErr, &cmdErr) || cmdErr.Code != mongoErrCodeIllegalOp {
 				return txErr
 			}
 		}

@@ -1,11 +1,62 @@
 package trade
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/identity"
 )
+
+type testLedgerMemStore struct {
+	txs []*economy.LedgerTx
+}
+
+func (s *testLedgerMemStore) CommitTxAndOutbox(_ context.Context, tx *economy.LedgerTx, _ []*economy.OutboxEvent) error {
+	cp := *tx
+	s.txs = append(s.txs, &cp)
+	return nil
+}
+func (s *testLedgerMemStore) ListDueOutbox(_ context.Context, _ time.Time, _ int) ([]*economy.OutboxEvent, error) {
+	return nil, nil
+}
+func (s *testLedgerMemStore) MarkOutboxAcked(_ context.Context, _ string, _ time.Time) error { return nil }
+func (s *testLedgerMemStore) MarkOutboxRetry(_ context.Context, _ string, _ int, _ time.Time, _ string, _ bool) error {
+	return nil
+}
+func (s *testLedgerMemStore) ListAllTxs(_ context.Context) ([]*economy.LedgerTx, error) { return s.txs, nil }
+func (s *testLedgerMemStore) CountOutboxByStatus(_ context.Context) (int64, int64, error) {
+	return 0, 0, nil
+}
+
+func TestTradeServiceDoubleEntryLedgerWiring(t *testing.T) {
+	store := &testLedgerMemStore{}
+	ledger, err := economy.NewLedgerService(store, nil)
+	if err != nil {
+		t.Fatalf("new ledger: %v", err)
+	}
+	svc := NewTradeService(nil)
+	svc.SetLedger(ledger)
+	svc.InitAccount(10, 1000, Item{UID: 1001, TemplateID: 1})
+	svc.InitAccount(20, 500)
+
+	if err := svc.DirectTrade(10, 20, nil, 200, nil, 0); err != nil {
+		t.Fatalf("direct trade: %v", err)
+	}
+	lst, err := svc.ListAuction(10, 1001, 300)
+	if err != nil {
+		t.Fatalf("list auction: %v", err)
+	}
+	if err := svc.Buyout(20, lst.ListingID); err != nil {
+		t.Fatalf("buyout: %v", err)
+	}
+	rep, err := ledger.Reconcile(context.Background())
+	if err != nil || !rep.Balanced || rep.TxCount != 2 {
+		t.Fatalf("expected balanced 2-tx ledger report, got rep=%+v err=%v", rep, err)
+	}
+}
 
 func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	svc := NewTradeService(nil)

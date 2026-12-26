@@ -12,6 +12,10 @@ const (
 	DefaultMaxClimbCm int32 = 80
 	// DefaultWallHeightCm is default vertical height for 2D static box obstacles when projected into 3D LOS.
 	DefaultWallHeightCm int32 = 400
+	defaultNavTileCm    int32 = 200
+	minPolyVerts              = 3
+	navPolyTolMultiplier      = 2
+	navTileClearanceDiv       = 3
 	navLOSMinSampleStepCm     = 50.0
 	navSpatialBucketCm        = 400
 )
@@ -73,7 +77,7 @@ type NavPoly struct {
 
 // ContainsXY reports whether (x, y) lies inside or on the boundary of this convex polygon (2D projection).
 func (p *NavPoly) ContainsXY(x, y int32) bool {
-	if x < p.MinX || x > p.MaxX || y < p.MinY || y > p.MaxY || len(p.Verts) < 3 {
+	if x < p.MinX || x > p.MaxX || y < p.MinY || y > p.MaxY || len(p.Verts) < minPolyVerts {
 		return false
 	}
 	var pos, neg bool
@@ -222,7 +226,7 @@ func (m *NavMesh) AddObstacle3D(box Box3D) {
 func BuildGridNavMesh(minX, minY, maxX, maxY, tileCm int32, statics *StaticMap, terrainCheck bool) *NavMesh {
 	nm := NewNavMesh(terrainCheck)
 	if tileCm <= 0 {
-		tileCm = 200
+		tileCm = defaultNavTileCm
 	}
 	// Project StaticMap obstacles into 3D LOS volumes.
 	if statics != nil {
@@ -279,7 +283,7 @@ func BuildGridNavMesh(minX, minY, maxX, maxY, tileCm int32, statics *StaticMap, 
 			x1 := x0 + tileCm
 			y1 := y0 + tileCm
 			center := Point{X: (x0 + x1) / 2, Y: (y0 + y1) / 2}
-			if statics != nil && statics.SegmentBlocked(center, center, tileCm/3) {
+			if statics != nil && statics.SegmentBlocked(center, center, tileCm/navTileClearanceDiv) {
 				continue
 			}
 			z00, z10, z11, z01 := int32(0), int32(0), int32(0), int32(0)
@@ -332,7 +336,7 @@ func (m *NavMesh) FindPoly(p Vec3, maxVerticalToleranceCm int32) (int, int32, bo
 		return -1, 0, false
 	}
 	if maxVerticalToleranceCm <= 0 {
-		maxVerticalToleranceCm = DefaultMaxClimbCm * 2
+		maxVerticalToleranceCm = DefaultMaxClimbCm * navPolyTolMultiplier
 	}
 	k := [2]int32{floorDiv(p.X, navSpatialBucketCm), floorDiv(p.Y, navSpatialBucketCm)}
 	cands := m.buckets[k]
@@ -462,8 +466,8 @@ func (m *NavMesh) FindPath(start, goal Vec3) ([]Vec3, bool) {
 	if m == nil || len(m.Polys) == 0 {
 		return nil, false
 	}
-	startID, startZ, okStart := m.FindPoly(start, DefaultMaxClimbCm*2)
-	goalID, goalZ, okGoal := m.FindPoly(goal, DefaultMaxClimbCm*2)
+	startID, startZ, okStart := m.FindPoly(start, DefaultMaxClimbCm*navPolyTolMultiplier)
+	goalID, goalZ, okGoal := m.FindPoly(goal, DefaultMaxClimbCm*navPolyTolMultiplier)
 	if !okStart || !okGoal {
 		return nil, false
 	}

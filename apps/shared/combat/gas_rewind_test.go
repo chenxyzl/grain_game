@@ -170,3 +170,41 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 		t.Fatalf("expected TagImmuneFire to block burn application")
 	}
 }
+
+func TestCombatSnapshotPreservesGASEffectsAndTagsAcrossHandover(t *testing.T) {
+	eng := NewEngine()
+	u := world.ID{Number: 55}
+	eng.UpsertUnit(u, world.Point{X: 100, Y: 200}, 500, 30, 10)
+	now := time.Unix(1700000500, 0).UTC()
+	_, err := eng.ApplyEffect(u, u, GameplayEffectDef{
+		EffectID:    "ge_shield",
+		GrantedTags: []GameplayTag{TagBuffShield, TagImmuneFire},
+		Duration:    10 * time.Second,
+		DefenseDelta: 25,
+		StackPolicy: StackPolicyAdd,
+		MaxStacks:   3,
+	}, now)
+	if err != nil {
+		t.Fatalf("apply effect: %v", err)
+	}
+	_, _ = eng.ApplyEffect(u, u, GameplayEffectDef{
+		EffectID:    "ge_shield",
+		GrantedTags: []GameplayTag{TagBuffShield, TagImmuneFire},
+		Duration:    10 * time.Second,
+		DefenseDelta: 25,
+		StackPolicy: StackPolicyAdd,
+		MaxStacks:   3,
+	}, now.Add(time.Second))
+
+	snap := eng.ExportSnapshot("world-1", 3, nil, nil)
+	restored := NewEngine()
+	restored.ImportSnapshot(snap)
+
+	ru := restored.units[u]
+	if ru == nil || len(ru.Effects) != 1 || ru.Effects[0].Stacks != 2 {
+		t.Fatalf("expected restored unit to retain 2-stack GAS effect, got %+v", ru)
+	}
+	if !ru.Tags.HasTag(TagBuffShield) || !ru.Tags.HasTag(TagImmuneFire) {
+		t.Fatalf("expected restored unit tags preserved after handover")
+	}
+}

@@ -85,3 +85,47 @@ func TestOTLPExporterAsyncBatchingAndSpanHook(t *testing.T) {
 		t.Fatalf("expected 2 spans received by OTLP collector, got %d", totalSpans)
 	}
 }
+
+func TestOTLPExporterDeterministicHeadSampling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// SampleRate = 0.0 must drop 100% of spans.
+	zeroExp := NewOTLPExporter(OTLPExporterOptions{
+		Endpoint:      srv.URL + "/v1/traces",
+		SampleRate:    0,
+		SampleRateSet: true,
+		FlushInterval: 20 * time.Millisecond,
+	})
+	for i := 0; i < 10; i++ {
+		if zeroExp.Enqueue(OTLPSpanRecord{TraceID: New(), Service: "gate", Name: "op"}) {
+			t.Fatalf("expected SampleRate=0 to sample out all spans")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	zeroExp.Shutdown(ctx)
+	cancel()
+	if zeroExp.SampledOutCount() != 10 || zeroExp.ExportedCount() != 0 {
+		t.Fatalf("unexpected zero-sample stats: sampledOut=%d exported=%d", zeroExp.SampledOutCount(), zeroExp.ExportedCount())
+	}
+
+	// SampleRate = 0.5 must be 100% deterministic for the same TraceID across services.
+	halfExp := NewOTLPExporter(OTLPExporterOptions{
+		Endpoint:      srv.URL + "/v1/traces",
+		SampleRate:    0.5,
+		SampleRateSet: true,
+		FlushInterval: 20 * time.Millisecond,
+	})
+	tid := New()
+	firstDecision := halfExp.shouldSample(tid)
+	for i := 0; i < 5; i++ {
+		if halfExp.shouldSample(tid) != firstDecision {
+			t.Fatalf("expected deterministic sampling decision for same traceId %q", tid)
+		}
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	halfExp.Shutdown(ctx2)
+	cancel2()
+}

@@ -1,8 +1,8 @@
 package scene
 
 import (
+	"context"
 	"crypto/rand"
-	"fmt"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	regionSideCm  int32 = 25600
-	ghostStaleTTL       = 10 * time.Second
+	regionSideCm         int32 = 25600
+	ghostStaleTTL              = 10 * time.Second
+	ghostHandoverTimeout       = 2 * time.Second
 )
 
 // ghostEntry holds a read-only ghost entity replicated asynchronously from an adjacent Region/MeshCell.
@@ -33,10 +34,7 @@ type ghostTarget struct {
 }
 
 func (a *regionActor) selfGhostKey() string {
-	if a.meshCellID != "" {
-		return "m:" + a.meshCellID
-	}
-	return fmt.Sprintf("r:%d:%d", a.feed.key.X, a.feed.key.Y)
+	return a.canonicalInterestKey()
 }
 
 func (a *regionActor) effectiveBounds() (minX, minY, maxX, maxY int32) {
@@ -123,7 +121,7 @@ func (a *regionActor) overlapNeighborTargets(p point) []ghostTarget {
 		cells := topo.CellsInBox(lo, hi)
 		out := make([]ghostTarget, 0, len(cells))
 		for _, mc := range cells {
-			k := "m:" + mc.CellID
+			k := world.CanonicalMeshCellKey(mc.CellID)
 			if k == selfKey {
 				continue
 			}
@@ -138,7 +136,7 @@ func (a *regionActor) overlapNeighborTargets(p point) []ghostTarget {
 	for rx := rLo.X; rx <= rHi.X; rx++ {
 		for ry := rLo.Y; ry <= rHi.Y; ry++ {
 			rk := point{X: rx, Y: ry}
-			k := fmt.Sprintf("r:%d:%d", rx, ry)
+			k := world.CanonicalRegionKey(rk)
 			if k == selfKey {
 				continue
 			}
@@ -156,14 +154,14 @@ func (a *regionActor) resolveDestinationTarget(p point) (ghostTarget, bool) {
 		if !ok {
 			return ghostTarget{}, false
 		}
-		k := "m:" + mc.CellID
+		k := world.CanonicalMeshCellKey(mc.CellID)
 		if k == selfKey {
 			return ghostTarget{}, false
 		}
 		return ghostTarget{key: k, isMesh: true, cell: mc}, true
 	}
 	rk := p.Region()
-	k := fmt.Sprintf("r:%d:%d", rk.X, rk.Y)
+	k := world.CanonicalRegionKey(rk)
 	if k == selfKey {
 		return ghostTarget{}, false
 	}
@@ -304,8 +302,8 @@ func (a *regionActor) handleGhostHandover(ctx grain.Context, req *pbi.GhostHando
 	// Monotonic Epoch idempotency guard: ignore stale/reordered handover retries.
 	if existing := a.bodies[id]; existing != nil && existing.Epoch >= b.Epoch {
 		var nodeID uint64
-		if a.System() != nil {
-			nodeID = a.System().NodeID()
+		if sys := a.safeSystem(); sys != nil {
+			nodeID = sys.NodeID()
 		}
 		ctx.Reply(&pbi.GhostHandoverReply{
 			Ok:           true,
@@ -340,8 +338,8 @@ func (a *regionActor) handleGhostHandover(ctx grain.Context, req *pbi.GhostHando
 	a.syncEntityGhosts(b)
 
 	var nodeID uint64
-	if a.System() != nil {
-		nodeID = a.System().NodeID()
+	if sys := a.safeSystem(); sys != nil {
+		nodeID = sys.NodeID()
 	}
 	ctx.Reply(&pbi.GhostHandoverReply{
 		Ok:           true,
@@ -366,15 +364,14 @@ func (a *regionActor) executeLockFreeHandover(prev, next *pbi.SpatialBody, now t
 	}
 	handoverBody := proto.CloneOf(next)
 	handoverBody.Epoch = max(prev.Epoch+1, handoverBody.Epoch)
-	if handoverBody.Epoch <= prev.Epoch {
-		handoverBody.Epoch = prev.Epoch + 1
-	}
 
-	reply, err := a.Ask[*pbi.GhostHandoverReply](ref, &pbi.GhostHandoverReq{
+	askCtx, cancel := context.WithTimeout(context.Background(), ghostHandoverTimeout)
+	reply, err := a.AskContext[*pbi.GhostHandoverReply](askCtx, ref, &pbi.GhostHandoverReq{
 		HandoverToken: rand.Text(),
 		FromKey:       a.selfGhostKey(),
 		Body:          handoverBody,
 	})
+	cancel()
 	if err != nil || reply == nil || !reply.Ok {
 		return reply, false
 	}

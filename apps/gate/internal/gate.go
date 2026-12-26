@@ -85,6 +85,7 @@ type GateServer struct {
 	formalMu           sync.Mutex
 	formalConns        map[identity.AccountID]*activeFormalConn
 	charSockets        map[identity.CharacterID]*socket
+	kcpMigrator        atomic.Pointer[security.MigratingPacketConn]
 }
 
 type activeFormalConn struct {
@@ -598,11 +599,13 @@ func (g *GateServer) Receive(ctx grain.Context) {
 		}
 		if g.aoiPolicy.RegionPruning && g.interest != nil && g.interest.HasWatchers() {
 			if !g.interest.InterestedIn(replicaKey(msg)) {
-				metrics.BatchesPruned.Inc()
+				metrics.GateBatchesPruned.Inc()
 				return
 			}
 		}
 		g.cache.accept(msg, time.Now())
+	case *pbi.RegionInterestSync:
+		g.publishRegionInterest(time.Now())
 	case *pbi.AreaFlush:
 		now := time.Now()
 		g.cache.expire(now)
@@ -617,7 +620,11 @@ func (g *GateServer) Receive(ctx grain.Context) {
 		g.DeliverDirectPush(msg)
 	case *pbi.MeshTopologySnapshot:
 		if msg != nil {
-			world.PublishMeshTopology(world.MeshTopologyFromProto(msg))
+			topo := world.MeshTopologyFromProto(msg)
+			world.PublishMeshTopology(topo)
+			if g.interest != nil && g.interest.RefreshTopology(topo) {
+				g.publishRegionInterest(time.Now())
+			}
 		}
 	case *pbi.CityOverflowUpdate:
 		if msg != nil {
@@ -649,6 +656,38 @@ func (g *GateServer) Receive(ctx grain.Context) {
 const (
 	regionInterestHeartbeat = 2 * time.Second
 )
+
+// notifyInterestChanged wakes GateServer immediately to push RegionInterestSync when active regions change.
+func (g *GateServer) notifyInterestChanged() {
+	if !g.aoiPolicy.RegionPruning || !g.started.Load() {
+		return
+	}
+	if self := g.Self(); self != nil {
+		self.Tell(&pbi.RegionInterestSync{})
+	}
+}
+
+// AttachKCPMigrator binds a QUIC-style MigratingPacketConn to GateServer and wires
+// seamless Wi-Fi <-> 5G address migration telemetry into metrics.KCPMigrations.
+func (g *GateServer) AttachKCPMigrator(raw net.PacketConn) *security.MigratingPacketConn {
+	mig := security.NewMigratingPacketConn(raw, func(ev security.MigrationEvent) {
+		metrics.KCPMigrations.Inc()
+		if g.system() != nil {
+			g.Logger().Info("gate kcp connection migrated",
+				"sessionId", ev.SessionID,
+				"oldAddr", ev.OldAddr,
+				"newAddr", ev.NewAddr,
+			)
+		}
+	})
+	g.kcpMigrator.Store(mig)
+	return mig
+}
+
+// KCPMigrator returns the attached KCP session migration wrapper, if enabled.
+func (g *GateServer) KCPMigrator() *security.MigratingPacketConn {
+	return g.kcpMigrator.Load()
+}
 
 // publishRegionInterest broadcasts this Gate's active Region (+ 3x3 neighbor) and MeshCell interest set
 // to World Region actors when interest changes or periodically to refresh the World TTL.

@@ -41,7 +41,13 @@ const (
 	aoiZstdMinBytes = 96
 
 	// Quantized heading resolution: 256 buckets across 360 degrees.
-	aoiHeadingBuckets = 256.0
+	aoiHeadingBuckets    = 256.0
+	aoiHeadingMask       = 0xFF
+	aoiPackFixedHdrBytes = 4
+	aoiRelCoordPairBytes = 4
+	aoiEstHeaderBytes    = 24
+	aoiEstEntityBytes    = 18
+	aoiEstLeftBytes      = 6
 )
 
 var (
@@ -84,7 +90,7 @@ func QuantizeHeading(dx, dy int32) uint8 {
 		rad += 2 * math.Pi
 	}
 	bucket := int(math.Round(rad / (2 * math.Pi) * aoiHeadingBuckets))
-	return uint8(bucket & 0xFF)
+	return uint8(bucket & aoiHeadingMask)
 }
 
 // EncodeAreaDeltaPacked encodes an AreaDelta relative to (originX, originY) using
@@ -94,7 +100,7 @@ func EncodeAreaDeltaPacked(delta *ret.AreaDelta, originX, originY int32, meta ma
 	if delta == nil {
 		return nil, AOICodecProtobuf, errInvalidPackedAOI
 	}
-	estSize := 24 + (len(delta.Entered)+len(delta.Updated))*18 + len(delta.Left)*6
+	estSize := aoiEstHeaderBytes + (len(delta.Entered)+len(delta.Updated))*aoiEstEntityBytes + len(delta.Left)*aoiEstLeftBytes
 	buf := make([]byte, 0, estSize)
 
 	var hFlags byte
@@ -224,11 +230,11 @@ func DecodeAreaDeltaPacked(payload []byte, codec uint32) (*ret.AreaDelta, map[ID
 		return nil, nil, errInvalidPackedAOI
 	}
 
-	if len(raw) < 4 || raw[0] != aoiPackMagic0 || raw[1] != aoiPackMagic1 || raw[2] != aoiPackVersion {
+	if len(raw) < aoiPackFixedHdrBytes || raw[0] != aoiPackMagic0 || raw[1] != aoiPackMagic1 || raw[2] != aoiPackVersion {
 		return nil, nil, errInvalidPackedAOI
 	}
 	hFlags := raw[3]
-	pos := 4
+	pos := aoiPackFixedHdrBytes
 
 	readUvarint := func() (uint64, error) {
 		v, n := binary.Uvarint(raw[pos:])
@@ -296,12 +302,12 @@ func DecodeAreaDeltaPacked(payload []byte, codec uint32) (*ret.AreaDelta, map[ID
 			}
 			nb.X, nb.Y = int32(x), int32(y)
 		} else {
-			if pos+4 > len(raw) {
+			if pos+aoiRelCoordPairBytes > len(raw) {
 				return nil, errInvalidPackedAOI
 			}
 			dx := int16(binary.LittleEndian.Uint16(raw[pos : pos+2]))
-			dy := int16(binary.LittleEndian.Uint16(raw[pos+2 : pos+4]))
-			pos += 4
+			dy := int16(binary.LittleEndian.Uint16(raw[pos+2 : pos+aoiRelCoordPairBytes]))
+			pos += aoiRelCoordPairBytes
 			nb.X = originX + int32(dx)
 			nb.Y = originY + int32(dy)
 		}

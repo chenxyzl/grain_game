@@ -55,6 +55,22 @@ func TestSoASpaceDenseCompactionSpatialHashAndCollision(t *testing.T) {
 	}
 }
 
+func TestSoASpaceUpsertAcrossZeroAxisMarksHashDirty(t *testing.T) {
+	soa := NewSoASpace(16)
+	mover := ID{Number: 1}
+	probe := ID{Number: 2}
+
+	// Start mover at X=-100 (floorDiv=-1, truncDiv=0) and rebuild spatial hash.
+	soa.Upsert(mover, -100, 0, 0, 0, 100, 100, 600, 1, 0)
+	soa.RebuildHash()
+
+	// Move mover via Upsert to X=+100 (floorDiv=0, truncDiv=0): hash MUST be marked dirty!
+	soa.Upsert(mover, 100, 0, 0, 0, 100, 100, 600, 2, 0)
+	if !soa.SegmentBlocked(probe, 80, 0, 120, 0, 80, false) {
+		t.Fatalf("expected collision at X=+100 after Upsert crossed X=0 from -100")
+	}
+}
+
 func BenchmarkSoASpaceCollisionQuery(b *testing.B) {
 	soa := NewSoASpace(500)
 	for i := 0; i < 500; i++ {

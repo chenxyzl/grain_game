@@ -19,11 +19,20 @@ const (
 	// Movement risk thresholds.
 	defaultSpeedToleranceRatio = 1.25 // Allow 25% jitter margin before flagging sustained speedhack
 	defaultTeleportStepCm      = 450.0
+	minAllowedStepCm           = 60.0
+	teleportDistMultiplier     = 2.5
+	fallbackMoveDeltaSec       = 0.05
 	scoreSpeedHack             = 25
 	scoreTeleportHack          = 60
 	scoreFlyHack               = 45
 	scoreEconomyBurst          = 40
 	scoreRapidTradeLoop        = 35
+
+	// Deterministic replay event type tags.
+	ReplayEventMove      = "move"
+	ReplayEventGold      = "gold"
+	ReplayEventTrade     = "trade"
+	ReplayEventViolation = "violation"
 
 	// Economy sliding window thresholds.
 	defaultGoldWindow        = time.Minute
@@ -211,7 +220,7 @@ func (d *CharacterDetector) InspectMove(pos world.Vec3, maxSpeedCm uint32, now t
 
 	d.appendReplay(ReplayEntry{
 		At:        now,
-		EventType: "move",
+		EventType: ReplayEventMove,
 		Pos:       pos,
 		SpeedCm:   maxSpeedCm,
 		Score:     d.score,
@@ -225,7 +234,7 @@ func (d *CharacterDetector) InspectMove(pos world.Vec3, maxSpeedCm uint32, now t
 			res.ScoreDelta = scoreFlyHack
 			res.TotalScore = d.score
 			res.Action = d.actionForScore()
-			d.appendReplay(ReplayEntry{At: now, EventType: "violation", Pos: pos, Violation: ViolationFlyOrClip, Score: d.score})
+			d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventViolation, Pos: pos, Violation: ViolationFlyOrClip, Score: d.score})
 			d.hasLastMove = true
 			d.lastPos = pos
 			d.lastMoveAt = now
@@ -238,26 +247,26 @@ func (d *CharacterDetector) InspectMove(pos world.Vec3, maxSpeedCm uint32, now t
 		dt := now.Sub(d.lastMoveAt).Seconds()
 		dist := math.Hypot(float64(pos.X-d.lastPos.X), float64(pos.Y-d.lastPos.Y))
 		if dt <= 0 {
-			dt = 0.05
+			dt = fallbackMoveDeltaSec
 		}
 		allowedDist := float64(maxSpeedCm) * dt * d.policy.SpeedTolerance
-		if allowedDist < 60 {
-			allowedDist = 60
+		if allowedDist < minAllowedStepCm {
+			allowedDist = minAllowedStepCm
 		}
-		if dist >= d.policy.TeleportStepCm && dist > allowedDist*2.5 {
+		if dist >= d.policy.TeleportStepCm && dist > allowedDist*teleportDistMultiplier {
 			d.score += scoreTeleportHack
 			res.Violation = ViolationTeleport
 			res.ScoreDelta = scoreTeleportHack
 			res.TotalScore = d.score
 			res.Action = d.actionForScore()
-			d.appendReplay(ReplayEntry{At: now, EventType: "violation", Pos: pos, Violation: ViolationTeleport, Score: d.score})
+			d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventViolation, Pos: pos, Violation: ViolationTeleport, Score: d.score})
 		} else if dist > allowedDist {
 			d.score += scoreSpeedHack
 			res.Violation = ViolationSpeedHack
 			res.ScoreDelta = scoreSpeedHack
 			res.TotalScore = d.score
 			res.Action = d.actionForScore()
-			d.appendReplay(ReplayEntry{At: now, EventType: "violation", Pos: pos, Violation: ViolationSpeedHack, Score: d.score})
+			d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventViolation, Pos: pos, Violation: ViolationSpeedHack, Score: d.score})
 		}
 	}
 
@@ -287,14 +296,14 @@ func (d *CharacterDetector) InspectGoldGain(delta int64, now time.Time) RiskAsse
 	sum += delta
 	d.goldWindow = kept
 
-	d.appendReplay(ReplayEntry{At: now, EventType: "gold", GoldDelta: delta, Score: d.score})
+	d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventGold, GoldDelta: delta, Score: d.score})
 	if sum > d.policy.MaxGoldPerMinute {
 		d.score += scoreEconomyBurst
 		res.Violation = ViolationGoldBurst
 		res.ScoreDelta = scoreEconomyBurst
 		res.TotalScore = d.score
 		res.Action = d.actionForScore()
-		d.appendReplay(ReplayEntry{At: now, EventType: "violation", GoldDelta: delta, Violation: ViolationGoldBurst, Score: d.score})
+		d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventViolation, GoldDelta: delta, Violation: ViolationGoldBurst, Score: d.score})
 	}
 	return res
 }
@@ -313,14 +322,14 @@ func (d *CharacterDetector) InspectTrade(peerID int64, now time.Time) RiskAssess
 	kept = append(kept, now)
 	d.tradeWindow = kept
 
-	d.appendReplay(ReplayEntry{At: now, EventType: "trade", PeerID: peerID, Score: d.score})
+	d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventTrade, PeerID: peerID, Score: d.score})
 	if len(d.tradeWindow) > d.policy.MaxTradesPerMin {
 		d.score += scoreRapidTradeLoop
 		res.Violation = ViolationRapidTradeLoop
 		res.ScoreDelta = scoreRapidTradeLoop
 		res.TotalScore = d.score
 		res.Action = d.actionForScore()
-		d.appendReplay(ReplayEntry{At: now, EventType: "violation", PeerID: peerID, Violation: ViolationRapidTradeLoop, Score: d.score})
+		d.appendReplay(ReplayEntry{At: now, EventType: ReplayEventViolation, PeerID: peerID, Violation: ViolationRapidTradeLoop, Score: d.score})
 	}
 	return res
 }

@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	MaxEvalSteps = 256
-	MaxEvalDepth = 16
-	MaxBundleRules = 512
+	MaxEvalSteps      = 256
+	MaxEvalDepth      = 16
+	MaxBundleRules    = 512
+	shortVersionChars = 12
 )
 
 // OpKind identifies safe declarative rule expression operations.
@@ -98,6 +99,13 @@ type Engine struct {
 	active atomic.Pointer[CompiledBundle]
 }
 
+var defaultEngine = NewEngine()
+
+// Default returns the process-wide lock-free hot-script rule engine (matching table.ActiveRelease pattern).
+func Default() *Engine {
+	return defaultEngine
+}
+
 func NewEngine() *Engine {
 	return &Engine{}
 }
@@ -143,7 +151,7 @@ func (e *Engine) ReloadJSON(raw []byte, expectedSHA256 string) (*CompiledBundle,
 	}
 	ver := src.Version
 	if ver == "" {
-		ver = digest[:12]
+		ver = digest[:shortVersionChars]
 	}
 	compiled := &CompiledBundle{
 		Version:      ver,

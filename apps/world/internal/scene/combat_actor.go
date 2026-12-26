@@ -13,7 +13,11 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-const defaultWorldNPCRespawnDelay = 3 * time.Second
+const (
+	defaultWorldNPCRespawnDelay = 3 * time.Second
+	combatNavHalfCm             = int32(6400)
+	combatNavTileCm             = int32(400)
+)
 
 // combatActor 是 World 侧无锁权威战斗与副本管理 Actor：
 // 私有持有 *combat.Engine 与 *world.InstanceManager，使用 Actor ScheduleOnce 定时器驱动 NPC 复活，
@@ -32,6 +36,7 @@ type combatActor struct {
 	respawnDelay        time.Duration
 	npcCancels          map[uint64]context.CancelFunc
 	npcRespawnDeadlines map[uint64]time.Time
+	stopGASTick         context.CancelFunc
 }
 
 func NewCombatActor() grain.Actor {
@@ -55,6 +60,7 @@ func NewCombatActorForWorldSlot(worldID, slotID string, delay time.Duration) gra
 
 func (a *combatActor) Started() error {
 	a.eng = combat.NewDefaultEngine()
+	a.eng.SetNavMesh(world.BuildGridNavMesh(-combatNavHalfCm, -combatNavHalfCm, combatNavHalfCm, combatNavHalfCm, combatNavTileCm, world.DefaultStaticMap(), true))
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	a.instances.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
@@ -65,10 +71,17 @@ func (a *combatActor) Started() error {
 	_, _ = a.instances.CreateInstance(wID, "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
 	a.npcRespawnDeadlines = make(map[uint64]time.Time)
+	if cancel, err := a.ScheduleRepeated(combat.RewindTickPeriod, combat.RewindTickPeriod, &pbi.CombatGASEngineTick{}); err == nil {
+		a.stopGASTick = cancel
+	}
 	return nil
 }
 
 func (a *combatActor) PreStop() {
+	if a.stopGASTick != nil {
+		a.stopGASTick()
+		a.stopGASTick = nil
+	}
 	for _, pctx := range a.handoverPending {
 		pctx.ReplyError(errMeshRedirect)
 	}
@@ -92,6 +105,15 @@ func (a *combatActor) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
 
 func (a *combatActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
+	case *pbi.CombatGASEngineTick:
+		if a.handingOver || a.handoverCommitted || a.eng == nil {
+			return
+		}
+		now := time.Now().UTC()
+		a.eng.RecordHistoryFrame(now)
+		a.eng.TickGAS(now)
+		return
+
 	case *pbi.CombatHandoverExportReq:
 		if msg == nil || msg.HandoverId == "" {
 			ctx.Reply(&pbi.CombatHandoverExportReply{Ok: false, Msg: "handover_id required"})

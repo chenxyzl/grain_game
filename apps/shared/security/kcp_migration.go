@@ -19,8 +19,10 @@ const (
 	kcpMigHeaderPrefix      = 20 // Magic(2) + Ver(1) + Flags(1) + SessionID(8) + Seq(8)
 	kcpMigHMACLen           = 16 // Truncated HMAC-SHA256 (128-bit)
 	KCPMigHeaderLen         = kcpMigHeaderPrefix + kcpMigHMACLen
-	kcpMigReplayWin         = uint64(64)
-	kcpMigMaxPacket         = 65536
+	kcpMigReplayWin    = uint64(64)
+	kcpMigMaxPacket    = 65536
+	kcpMigNetworkName  = "kcp-session"
+	kcpMigUDPNetwork   = "udp"
 )
 
 var (
@@ -36,7 +38,7 @@ type VirtualSessionAddr struct {
 	SessionID uint64
 }
 
-func (a VirtualSessionAddr) Network() string { return "kcp-session" }
+func (a VirtualSessionAddr) Network() string { return kcpMigNetworkName }
 func (a VirtualSessionAddr) String() string  { return fmt.Sprintf("sid:%d", a.SessionID) }
 
 // slidingReplayWindow implements a 64-packet anti-replay window (RFC 6479 style).
@@ -281,11 +283,11 @@ type MigratingClientConn struct {
 }
 
 func NewMigratingClientConn(serverAddr string, sessionID uint64, sessionKey []byte) (*MigratingClientConn, error) {
-	raddr, err := net.ResolveUDPAddr("udp", serverAddr)
+	raddr, err := net.ResolveUDPAddr(kcpMigUDPNetwork, serverAddr)
 	if err != nil {
 		return nil, err
 	}
-	c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	c, err := net.ListenUDP(kcpMigUDPNetwork, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +302,7 @@ func NewMigratingClientConn(serverAddr string, sessionID uint64, sessionKey []by
 // MigrateSocket binds a brand new local UDP socket/port (simulating Wi-Fi -> 5G network handoff)
 // and closes the old socket while retaining SessionID, HMAC key, and monotonic sequence numbers.
 func (c *MigratingClientConn) MigrateSocket() (oldLocal, newLocal string, err error) {
-	nextConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	nextConn, err := net.ListenUDP(kcpMigUDPNetwork, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {
 		return "", "", err
 	}

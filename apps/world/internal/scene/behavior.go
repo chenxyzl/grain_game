@@ -3,7 +3,10 @@ package scene
 import (
 	"errors"
 	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/anticheat"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
@@ -37,6 +40,35 @@ type behavior struct {
 	npcHP      int32
 	npcMaxHP   int32
 	npcDead    bool
+	detector   *anticheat.CharacterDetector
+}
+
+func (b *behavior) inspectPlayerMove(uid uint64, pos point, maxSpeed uint32, isTeleport bool, now time.Time) {
+	if b.npc || isTeleport {
+		return
+	}
+	tel := config.Telemetry()
+	if tel.AntiCheatEnabled != nil && !*tel.AntiCheatEnabled {
+		return
+	}
+	if b.detector == nil {
+		b.detector = anticheat.NewCharacterDetector(int64(uid), anticheat.Policy{
+			KickThreshold: tel.AntiCheatKickScore,
+		}, nil)
+	}
+	vec := world.Vec3{X: pos.X, Y: pos.Y, Z: world.TerrainHeightCm(pos.X, pos.Y)}
+	res := b.detector.InspectMove(vec, maxSpeed, now)
+	if res.Violation != "" {
+		metrics.AntiCheatAlerts.Inc()
+		if b.Self() != nil && b.Logger() != nil {
+			b.Logger().Warn("anticheat movement anomaly flagged",
+				"charId", uid,
+				"violation", res.Violation,
+				"score", res.TotalScore,
+				"action", res.Action,
+			)
+		}
+	}
 }
 
 func parseActorID(name string) (uint64, error) {
@@ -258,6 +290,9 @@ func (b *behavior) Receive(ctx grain.Context) {
 	if err != nil {
 		ctx.ReplyError(err)
 		return
+	}
+	if !out.Blocked {
+		b.inspectPlayerMove(id, point{X: out.X, Y: out.Y}, b.speed, r.Teleport || hasSpawn, time.Now().UTC())
 	}
 	ctx.Reply(out)
 }

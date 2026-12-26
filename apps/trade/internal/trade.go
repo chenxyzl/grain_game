@@ -11,8 +11,15 @@ import (
 
 	"github.com/chenxyzl/gsgen/gsmodel"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/identity"
 	model "grain_game/apps/trade/internal/trade_model"
+)
+
+const (
+	ledgerBizDirectTrade   = "direct_trade"
+	ledgerBizAuctionBuyout = "auction_buyout"
+	ledgerCommitTimeout    = 3 * time.Second
 )
 
 var (
@@ -56,11 +63,34 @@ type TradeService struct {
 	accountDocs map[identity.CharacterID]*model.AccountLedgerDoc
 	listingDocs map[string]*model.ListingDoc
 	store       TradeStore
+	ledger      *economy.LedgerService
 	scopeID     string
 	shard       int
 	scopeFrozen bool
 	seq         uint64
 	now         func() time.Time
+}
+
+// SetLedger attaches an optional double-entry economy.LedgerService to record every gold transfer
+// atomically for cross-service Outbox & daily circulation reconciliation (lock-free, Actor-private).
+func (t *TradeService) SetLedger(ledger *economy.LedgerService) {
+	t.ledger = ledger
+}
+
+func (t *TradeService) recordGoldTransfer(bizType, txID string, from, to identity.CharacterID, amount int64) {
+	if t.ledger == nil || amount <= 0 || from == to {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ledgerCommitTimeout)
+	defer cancel()
+	_ = t.ledger.Commit(ctx, &economy.LedgerTx{
+		TxID:    txID,
+		BizType: bizType,
+		Entries: []economy.LedgerLine{
+			{Account: economy.AccountPrefixPlayer + strconv.FormatInt(int64(from), 10), Currency: economy.CurrencyGold, Delta: -amount},
+			{Account: economy.AccountPrefixPlayer + strconv.FormatInt(int64(to), 10), Currency: economy.CurrencyGold, Delta: amount},
+		},
+	}, nil)
 }
 
 // SetScopeFrozen freezes or unfreezes new listings and buyouts in this auction scope
@@ -364,6 +394,15 @@ func (t *TradeService) DirectTrade(a, b identity.CharacterID, aItems []identity.
 	}
 	t.persistAccount(docA, false)
 	t.persistAccount(docB, false)
+	if aGold != bGold {
+		t.seq++
+		txID := fmt.Sprintf("dt_%d_%d_%d", a, b, t.seq)
+		if aGold > bGold {
+			t.recordGoldTransfer(ledgerBizDirectTrade, txID, a, b, aGold-bGold)
+		} else {
+			t.recordGoldTransfer(ledgerBizDirectTrade, txID, b, a, bGold-aGold)
+		}
+	}
 	return nil
 }
 
@@ -471,6 +510,7 @@ func (t *TradeService) Buyout(buyer identity.CharacterID, listingID string) erro
 	t.persistAccount(docBuyer, false)
 	t.persistAccount(docSeller, false)
 	t.persistListing(lDoc, false)
+	t.recordGoldTransfer(ledgerBizAuctionBuyout, "buyout_"+listingID, buyer, seller, price)
 	return nil
 }
 

@@ -195,4 +195,34 @@ func TestRegionInterestTrackerNineGridAndMeshCellPruning(t *testing.T) {
 	if len(keysAfter) != 0 || ver2 <= ver1 {
 		t.Fatalf("expected empty keys after removal, got %v (ver %d -> %d)", keysAfter, ver1, ver2)
 	}
+
+	// Dynamic MeshTopology BSP split refresh must immediately update MeshCell interest keys.
+	topo1 := &world.MeshTopology{
+		WorldID:       "world-e03",
+		TopologyEpoch: 1,
+		Cells: []world.MeshCell{
+			{CellID: "cell-root", MinX: -6400, MinY: -6400, MaxX: 6400, MaxY: 6400},
+		},
+	}
+	world.PublishMeshTopology(topo1)
+	defer world.PublishMeshTopology(&world.MeshTopology{WorldID: "world-e03"})
+	tracker.UpdateWatcher(2, world.Point{X: 100, Y: 100})
+	if !tracker.InterestedIn(world.CanonicalMeshCellKey("cell-root")) {
+		t.Fatalf("expected cell-root subscribed")
+	}
+	topo2 := &world.MeshTopology{
+		WorldID:       "world-e03",
+		TopologyEpoch: 2,
+		Cells: []world.MeshCell{
+			{CellID: "cell-west", MinX: -6400, MinY: -6400, MaxX: 0, MaxY: 6400},
+			{CellID: "cell-east", MinX: 0, MinY: -6400, MaxX: 6400, MaxY: 6400},
+		},
+	}
+	world.PublishMeshTopology(topo2)
+	if !tracker.RefreshTopology(topo2) {
+		t.Fatalf("expected RefreshTopology after BSP split to mark interest changed")
+	}
+	if !tracker.InterestedIn(world.CanonicalMeshCellKey("cell-east")) || !tracker.InterestedIn(world.CanonicalMeshCellKey("cell-west")) {
+		t.Fatalf("expected both split cells within 80m view radius to be subscribed")
+	}
 }
