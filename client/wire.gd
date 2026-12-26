@@ -366,6 +366,93 @@ static func decode_select_reply(payload: PackedByteArray) -> Dictionary:
 		"spawn": spawn,
 	}
 
+static func decode_city_info(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw, true)
+	var sat_ids := []
+	for sraw in f.get(10, []):
+		sat_ids.append(decode_string(sraw))
+	var city_id_arr = f.get(1, [])
+	var name_arr = f.get(2, [])
+	var load_arr = f.get(7, [])
+	var ov_arr = f.get(8, [])
+	return {
+		"city_id": decode_string(city_id_arr[0]) if city_id_arr is Array and not city_id_arr.is_empty() else "",
+		"name": decode_string(name_arr[0]) if name_arr is Array and not name_arr.is_empty() else "",
+		"spawn_x": signed(int(f.get(3, 0))),
+		"spawn_y": signed(int(f.get(4, 0))),
+		"population": int(f.get(5, 0)),
+		"capacity": int(f.get(6, 0)),
+		"load_level": decode_string(load_arr[0]) if load_arr is Array and not load_arr.is_empty() else "idle",
+		"overflow_state": decode_string(ov_arr[0]) if ov_arr is Array and not ov_arr.is_empty() else "idle",
+		"close_at_unix": int(f.get(9, 0)),
+		"satellite_ids": sat_ids,
+	}
+
+static func decode_satellite_town_info(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw, true)
+	var svcs := []
+	for sraw in f.get(9, []):
+		svcs.append(decode_string(sraw))
+	var tid_arr = f.get(1, [])
+	var name_arr = f.get(2, [])
+	var pid_arr = f.get(3, [])
+	return {
+		"town_id": decode_string(tid_arr[0]) if tid_arr is Array and not tid_arr.is_empty() else "",
+		"name": decode_string(name_arr[0]) if name_arr is Array and not name_arr.is_empty() else "",
+		"parent_city_id": decode_string(pid_arr[0]) if pid_arr is Array and not pid_arr.is_empty() else "",
+		"spawn_x": signed(int(f.get(4, 0))),
+		"spawn_y": signed(int(f.get(5, 0))),
+		"active": int(f.get(6, 0)) == 1,
+		"closing": int(f.get(7, 0)) == 1,
+		"close_at_unix": int(f.get(8, 0)),
+		"open_services": svcs,
+	}
+
+static func decode_list_cities_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var wid_arr = f.get(1, [])
+	var rec_arr = f.get(2, [])
+	var cities := []
+	for raw in f.get(3, []):
+		cities.append(decode_city_info(raw))
+	var satellites := []
+	for raw in f.get(4, []):
+		satellites.append(decode_satellite_town_info(raw))
+	return {
+		"world_id": decode_string(wid_arr[0]) if wid_arr is Array and not wid_arr.is_empty() else "",
+		"recommended_city_id": decode_string(rec_arr[0]) if rec_arr is Array and not rec_arr.is_empty() else "",
+		"cities": cities,
+		"satellites": satellites,
+	}
+
+static func teleport_city_req(target_id: String, auto_fallback: bool) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, target_id)
+	if auto_fallback:
+		field(buf, 2, 1)
+	return buf
+
+static func decode_teleport_city_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"actual_target_id": decode_string(f.get(1, PackedByteArray())),
+		"actual_target_name": decode_string(f.get(2, PackedByteArray())),
+		"redirected": int(f.get(3, 0)) == 1,
+		"redirect_reason": decode_string(f.get(4, PackedByteArray())),
+		"x": signed(int(f.get(5, 0))),
+		"y": signed(int(f.get(6, 0))),
+	}
+
+static func decode_reddot_entries(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var dots := {}
+	for raw in f.get(1, []):
+		var e := new().decode(raw)
+		var dtype: int = int(e.get(1, 0))
+		if dtype > 0:
+			dots[dtype] = int(e.get(2, 0))
+	return dots
+
 var data: PackedByteArray
 var offset := 0
 

@@ -259,6 +259,7 @@ func (s CityRuntimeState) IsSatelliteOpen() bool {
 
 // CityOverflowTracker is a single-actor lock-free hysteresis state machine managing
 // satellite-town overflow service activation and graceful countdown closure.
+// Supports aggregating population reports across multiple split MeshCells covering the same city.
 type CityOverflowTracker struct {
 	worldID    string
 	catalog    *CityCatalog
@@ -267,6 +268,7 @@ type CityOverflowTracker struct {
 	closeDelay time.Duration
 	version    uint64
 	states     map[string]*CityRuntimeState
+	byReporter map[string]map[string]uint32 // cityID -> reporterID -> population
 }
 
 func NewCityOverflowTracker(worldID string, catalog *CityCatalog, highPct, lowPct int, closeDelay time.Duration) *CityOverflowTracker {
@@ -286,6 +288,7 @@ func NewCityOverflowTracker(worldID string, catalog *CityCatalog, highPct, lowPc
 		closeDelay = DefaultCityOverflowCloseDelay
 	}
 	states := make(map[string]*CityRuntimeState, len(catalog.Cities))
+	byReporter := make(map[string]map[string]uint32, len(catalog.Cities))
 	for _, c := range catalog.Cities {
 		states[c.CityID] = &CityRuntimeState{
 			CityID:        c.CityID,
@@ -293,6 +296,7 @@ func NewCityOverflowTracker(worldID string, catalog *CityCatalog, highPct, lowPc
 			LoadLevel:     CityLoadIdle,
 			OverflowState: CityOverflowIdle,
 		}
+		byReporter[c.CityID] = make(map[string]uint32)
 	}
 	return &CityOverflowTracker{
 		worldID:    worldID,
@@ -301,22 +305,50 @@ func NewCityOverflowTracker(worldID string, catalog *CityCatalog, highPct, lowPc
 		lowPct:     lowPct,
 		closeDelay: closeDelay,
 		states:     states,
+		byReporter: byReporter,
 	}
 }
 
-// UpdatePopulation updates city population and advances the overflow hysteresis state machine.
-// Returns true when any observable load/overflow field changed and callers should broadcast an update.
+const defaultCityReporterID = "_default"
+
+// UpdatePopulation updates a city's population using the default single-reporter slot.
 func (tr *CityOverflowTracker) UpdatePopulation(cityID string, pop uint32, now time.Time) (changed bool, st CityRuntimeState) {
+	return tr.UpdateReporterPopulation(cityID, defaultCityReporterID, pop, now)
+}
+
+// UpdateReporterPopulation records a per-region/per-cell population contribution for cityID,
+// sums all active reporters covering that city, and advances the overflow hysteresis state machine.
+// Reporting pop == 0 removes that reporter's contribution (used on cell handover/merge commit).
+func (tr *CityOverflowTracker) UpdateReporterPopulation(cityID, reporterID string, pop uint32, now time.Time) (changed bool, st CityRuntimeState) {
 	cur, ok := tr.states[cityID]
 	if !ok {
 		return false, CityRuntimeState{}
 	}
+	rid := strings.TrimSpace(reporterID)
+	if rid == "" {
+		rid = defaultCityReporterID
+	}
+	reps := tr.byReporter[cityID]
+	if reps == nil {
+		reps = make(map[string]uint32)
+		tr.byReporter[cityID] = reps
+	}
+	if pop == 0 {
+		delete(reps, rid)
+	} else {
+		reps[rid] = pop
+	}
+	var total uint32
+	for _, v := range reps {
+		total += v
+	}
+
 	prev := *cur
-	cur.Population = pop
-	cur.LoadLevel = ComputeCityLoadLevel(pop, cur.Capacity)
+	cur.Population = total
+	cur.LoadLevel = ComputeCityLoadLevel(total, cur.Capacity)
 	pct := 0
 	if cur.Capacity > 0 {
-		pct = int((pop * 100) / cur.Capacity)
+		pct = int((total * 100) / cur.Capacity)
 	}
 	switch cur.OverflowState {
 	case CityOverflowIdle:

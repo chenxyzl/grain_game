@@ -21,6 +21,9 @@ message AttrSnapshot {
   uint32 mount_id = 11;
   int32 current_hp = 12;
   bool has_current_hp = 13;
+  bool has_pos = 14;
+  sint32 pos_x = 15;
+  sint32 pos_y = 16;
 }
 
 message AttrSyncReply {

@@ -3,6 +3,7 @@ package scene
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"github.com/chenxyzl/grain"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
@@ -353,13 +354,24 @@ func regionRef(sys *grain.System, worldID string, k point) (*grain.ActorRef, err
 	}
 	return sys.ClusterRef(scopedKind, actorName)
 }
+func ghostKey(peer *pbi.RegionCursor) string {
+	if peer != nil && peer.Generation != "" {
+		return "m:" + peer.Generation
+	}
+	if peer == nil {
+		return ""
+	}
+	return fmt.Sprintf("r:%d:%d", peer.X, peer.Y)
+}
+
 func (a *regionActor) refresh(r *pbi.RegionOp) error {
 	if a.ghosts == nil {
-		a.ghosts = make(map[point]*mirror)
+		a.ghosts = make(map[string]*mirror)
 	}
 	topo := world.ActiveMeshTopology(a.worldID)
 	for _, peer := range r.Peers {
 		key := point{X: peer.X, Y: peer.Y}
+		gKey := ghostKey(peer)
 		var (
 			ref *grain.ActorRef
 			err error
@@ -375,10 +387,10 @@ func (a *regionActor) refresh(r *pbi.RegionOp) error {
 		if err != nil {
 			return err
 		}
-		m := a.ghosts[key]
+		m := a.ghosts[gKey]
 		if m == nil {
 			m = &mirror{}
-			a.ghosts[key] = m
+			a.ghosts[gKey] = m
 		}
 		c := m.cursor
 		if c == nil {

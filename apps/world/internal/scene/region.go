@@ -34,7 +34,7 @@ type regionActor struct {
 	index             *Scene
 	sweep             time.Time
 	log               journal
-	ghosts            map[point]*mirror
+	ghosts            map[string]*mirror
 	waiting           []grain.Context
 	frame             uint64
 	capacity          int
@@ -101,6 +101,9 @@ type waiter struct {
 }
 
 func (a *regionActor) drain(now time.Time) {
+	if a.handingOver || a.handoverCommitted {
+		return
+	}
 	for len(a.queue) > 0 {
 		w := a.queue[0]
 		expired := !now.Before(w.deadline)
@@ -137,6 +140,9 @@ func (a *regionActor) Receive(ctx grain.Context) {
 		return
 	}
 	if _, ok := ctx.Message().(*pbi.FrameTick); ok {
+		if a.handingOver || a.handoverCommitted {
+			return
+		}
 		a.flush(time.Now())
 		a.scheduleFeed()
 		return
@@ -327,7 +333,7 @@ func (a *regionActor) solve(r *pbi.RegionOp, now time.Time) (*pbi.RegionView, er
 	}
 	idx.grid.Visit(center, center, pad, func(id world.ID) bool { s.put(a.bodies[id]); return true })
 	for _, peer := range r.Peers {
-		m := a.ghosts[point{X: peer.X, Y: peer.Y}]
+		m := a.ghosts[ghostKey(peer)]
 		if m == nil {
 			return out, nil
 		}

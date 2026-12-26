@@ -357,10 +357,20 @@ func (s *Services) NewPlayer() grain.Actor {
 		reqCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if _, _, err := ensureLoaded(reqCtx, 0, charID, false, loadModeEnterWorld); err == nil {
+			var snap *pbi.AttrSnapshot
 			if s.gameplay != nil {
-				return s.gameplay.RefreshPlayerStats(p), nil
+				snap = s.gameplay.RefreshPlayerStats(p)
+			} else {
+				snap = giface.GetMust[iface.IAttr](p).Snapshot()
 			}
-			return giface.GetMust[iface.IAttr](p).Snapshot(), nil
+			if snap != nil {
+				snap = proto.CloneOf(snap)
+				baseMod := giface.GetMust[iface.IBase](p)
+				snap.HasPos = true
+				snap.PosX = baseMod.GetPosX()
+				snap.PosY = baseMod.GetPosY()
+			}
+			return snap, nil
 		}
 		p.InitModules()
 		return giface.GetMust[iface.IAttr](p).Snapshot(), nil

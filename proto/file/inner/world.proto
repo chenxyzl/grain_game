@@ -126,6 +126,7 @@ message RegionBatch {
   uint64 base_version = 4;
   RegionDelta delta = 5;
   string world_id = 6;
+  string cell_id = 7;
 }
 
 message LeaseWake {}
@@ -461,6 +462,7 @@ message CityLoadReport {
   string world_id = 1;
   string city_id = 2;
   uint32 population = 3;
+  string reporter_id = 4;
 }
 
 message CityOverflowEntry {

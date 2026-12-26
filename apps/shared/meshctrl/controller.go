@@ -186,7 +186,7 @@ func (a *ControllerActor) Receive(ctx grain.Context) {
 		}
 		wID := normalizeWorldID(msg.WorldId)
 		tr := a.cityTracker(wID)
-		if changed, _ := tr.UpdatePopulation(msg.CityId, msg.Population, a.now()); changed {
+		if changed, _ := tr.UpdateReporterPopulation(msg.CityId, msg.ReporterId, msg.Population, a.now()); changed {
 			a.publishCityOverflow(wID)
 		}
 

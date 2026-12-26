@@ -362,7 +362,14 @@ GRAIN_WORLD_ID=s1 GRAIN_WORLD_MESH_SLOT=slot-v2 bin/world -c config/base.toml -c
 # 4. 确认响应 migrated_cells / combat_migrated 完成且指标平稳后，对老 World 进程发送 SIGTERM 优雅下线
 ```
 
-> 热点区域动态扩容/缩容同理可经 `POST /api/ops/mesh/split` 与 `POST /api/ops/mesh/merge` 在线执行；主城负载与卫星城镇溢出态可通过 `GET /api/ops/cities/status?worldId=s1` 实时观测。
+> 热点区域动态扩容/缩容同理可经 `POST /api/ops/mesh/split` 与 `POST /api/ops/mesh/merge` 在线执行；主城负载与卫星城镇溢出态可通过 `GET /api/ops/cities/status?worldId=s1` 实时观测。也可在 Vue 3 Admin 后台 **「Ops 运维控制 → 动态网格与主城热替换」** 与 **「区服维护与热调控」** 页面直接可视化操作（含 RPC 熔断、动态日志级别与集群配表热更 ACK），或使用一键双槽位验收脚本：
+> ```bash
+> # 交互模式：启动双槽位 World(slot-v1/slot-v2) + Admin + Gate，配合 Godot (F3 观察节点、T 键多主城传送) 与 Admin UI 实测零停服热替换
+> MESH_KEEP_RUNNING=1 bash tools/mesh-hot-upgrade.sh
+>
+> # 自动化验收模式（Robot 多主城传送验收 + 持续移动期间经 Scoped API Key 自动排空 slot-v1 并停老进程）
+> GRAIN_ADMIN_API_KEY=<ops_api_key> bash tools/mesh-hot-upgrade.sh
+> ```
 
 ### 4. `PlayerActor` 与 `World` 侧 Actor 专项异常处理
 

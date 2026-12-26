@@ -58,20 +58,35 @@ func main() {
 			panic(err)
 		}
 		if meshSlot != "" {
-			if ctrlRef, cErr := system.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName); cErr == nil {
-				regCtx, regCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				if rep, askErr := grain.Ask[*pbi.MeshRegisterSlotReply](regCtx, ctrlRef, &pbi.MeshRegisterSlotReq{
-					WorldId: worldID,
-					SlotId:  meshSlot,
-					NodeId:  system.NodeID(),
-				}); askErr == nil && rep != nil && rep.Ok && rep.Topology != nil {
-					world.PublishMeshTopology(world.MeshTopologyFromProto(rep.Topology))
-					logger.Warn("registered world mesh slot", "worldId", worldID, "meshSlot", meshSlot, "topologyEpoch", rep.Topology.TopologyEpoch)
-				} else {
-					logger.Warn("world mesh slot registration pending controller", "worldId", worldID, "meshSlot", meshSlot, "err", askErr)
+			go func() {
+				const maxAttempts = 20
+				const retryDelay = 500 * time.Millisecond
+				for attempt := range maxAttempts {
+					if ctrlRef, cErr := system.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName); cErr == nil {
+						regCtx, regCancel := context.WithTimeout(context.Background(), 3*time.Second)
+						rep, askErr := grain.Ask[*pbi.MeshRegisterSlotReply](regCtx, ctrlRef, &pbi.MeshRegisterSlotReq{
+							WorldId: worldID,
+							SlotId:  meshSlot,
+							NodeId:  system.NodeID(),
+						})
+						regCancel()
+						if askErr == nil && rep != nil && rep.Ok && rep.Topology != nil {
+							world.PublishMeshTopology(world.MeshTopologyFromProto(rep.Topology))
+							logger.Warn("registered world mesh slot", "worldId", worldID, "meshSlot", meshSlot, "topologyEpoch", rep.Topology.TopologyEpoch)
+							return
+						}
+						if attempt+1 == maxAttempts {
+							logger.Error("world mesh slot registration exhausted retries", "worldId", worldID, "meshSlot", meshSlot, "err", askErr)
+							return
+						}
+					}
+					select {
+					case <-system.Done():
+						return
+					case <-time.After(retryDelay):
+					}
 				}
-				regCancel()
-			}
+			}()
 		}
 		defer metrics.Start(system)()
 		//

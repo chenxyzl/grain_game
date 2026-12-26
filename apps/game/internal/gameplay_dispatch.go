@@ -21,10 +21,12 @@ import (
 )
 
 const (
-	combatActorName             = common.CombatOverworldActorName
-	seasonRankActorName         = common.SeasonRankSingletonName
-	defaultMonsterNPCTemplate   = uint32(1)
-	defaultKillSeasonScoreDelta = int64(100)
+	combatActorName                   = common.CombatOverworldActorName
+	seasonRankActorName               = common.SeasonRankSingletonName
+	defaultMonsterNPCTemplate         = uint32(1)
+	defaultKillSeasonScoreDelta       = int64(100)
+	redirectReasonCityFullSatellite   = "city_full_redirect_satellite"
+	redirectReasonCityFullRecommended = "city_full_redirect_recommended_city"
 )
 
 var (
@@ -454,7 +456,7 @@ func (g playerGameplayRPC) TeleportCity(ctx context.Context, _ *iface.ClientCall
 					actualName = sat.Name
 					dest = sat.Spawn
 					redirected = true
-					redirectReason = "city_full_redirect_satellite"
+					redirectReason = redirectReasonCityFullSatellite
 					break
 				}
 			}
@@ -465,7 +467,7 @@ func (g playerGameplayRPC) TeleportCity(ctx context.Context, _ *iface.ClientCall
 					actualName = recCity.Name
 					dest = recCity.Spawn
 					redirected = true
-					redirectReason = "city_full_redirect_recommended_city"
+					redirectReason = redirectReasonCityFullRecommended
 				} else {
 					return nil, errcode.ErrCityFull.WithParams(city.CityID)
 				}

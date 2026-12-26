@@ -52,10 +52,16 @@ func (a *regionActor) localStep(input *pbi.SceneMove, n uint64, now time.Time) *
 		return nil
 	}
 	const margin = 3800
-	lo := point{X: b.X - margin, Y: b.Y - margin}
-	hi := point{X: b.X + margin, Y: b.Y + margin}
-	if lo.Region() != hi.Region() {
-		return nil
+	if a.meshCellID != "" && a.boundsMaxX > a.boundsMinX && a.boundsMaxY > a.boundsMinY {
+		if b.X-margin < a.boundsMinX || b.X+margin >= a.boundsMaxX || b.Y-margin < a.boundsMinY || b.Y+margin >= a.boundsMaxY {
+			return nil
+		}
+	} else {
+		lo := point{X: b.X - margin, Y: b.Y - margin}
+		hi := point{X: b.X + margin, Y: b.Y + margin}
+		if lo.Region() != hi.Region() {
+			return nil
+		}
 	}
 	s := a.spatial(now)
 	tick := frameTime(n)

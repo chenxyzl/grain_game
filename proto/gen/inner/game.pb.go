@@ -37,6 +37,9 @@ type AttrSnapshot struct {
 	MountId       uint32                 `protobuf:"varint,11,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
 	CurrentHp     int32                  `protobuf:"varint,12,opt,name=current_hp,json=currentHp,proto3" json:"current_hp,omitempty"`
 	HasCurrentHp  bool                   `protobuf:"varint,13,opt,name=has_current_hp,json=hasCurrentHp,proto3" json:"has_current_hp,omitempty"`
+	HasPos        bool                   `protobuf:"varint,14,opt,name=has_pos,json=hasPos,proto3" json:"has_pos,omitempty"`
+	PosX          int32                  `protobuf:"zigzag32,15,opt,name=pos_x,json=posX,proto3" json:"pos_x,omitempty"`
+	PosY          int32                  `protobuf:"zigzag32,16,opt,name=pos_y,json=posY,proto3" json:"pos_y,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -160,6 +163,27 @@ func (x *AttrSnapshot) GetHasCurrentHp() bool {
 		return x.HasCurrentHp
 	}
 	return false
+}
+
+func (x *AttrSnapshot) GetHasPos() bool {
+	if x != nil {
+		return x.HasPos
+	}
+	return false
+}
+
+func (x *AttrSnapshot) GetPosX() int32 {
+	if x != nil {
+		return x.PosX
+	}
+	return 0
+}
+
+func (x *AttrSnapshot) GetPosY() int32 {
+	if x != nil {
+		return x.PosY
+	}
+	return 0
 }
 
 type AttrSyncReply struct {
@@ -1705,7 +1729,7 @@ var File_inner_game_proto protoreflect.FileDescriptor
 
 const file_inner_game_proto_rawDesc = "" +
 	"\n" +
-	"\x10inner/game.proto\x12\x05inner\x1a\x0eret/move.proto\x1a\x15ret/progression.proto\"\x82\x03\n" +
+	"\x10inner/game.proto\x12\x05inner\x1a\x0eret/move.proto\x1a\x15ret/progression.proto\"\xc5\x03\n" +
 	"\fAttrSnapshot\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x15\n" +
@@ -1721,7 +1745,10 @@ const file_inner_game_proto_rawDesc = "" +
 	"\bmount_id\x18\v \x01(\rR\amountId\x12\x1d\n" +
 	"\n" +
 	"current_hp\x18\f \x01(\x05R\tcurrentHp\x12$\n" +
-	"\x0ehas_current_hp\x18\r \x01(\bR\fhasCurrentHp\"\x85\x01\n" +
+	"\x0ehas_current_hp\x18\r \x01(\bR\fhasCurrentHp\x12\x17\n" +
+	"\ahas_pos\x18\x0e \x01(\bR\x06hasPos\x12\x13\n" +
+	"\x05pos_x\x18\x0f \x01(\x11R\x04posX\x12\x13\n" +
+	"\x05pos_y\x18\x10 \x01(\x11R\x04posY\"\x85\x01\n" +
 	"\rAttrSyncReply\x12\x18\n" +
 	"\aapplied\x18\x01 \x01(\bR\aapplied\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12\x1d\n" +

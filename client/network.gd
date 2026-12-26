@@ -21,6 +21,9 @@ signal skill_cast_result(res: Dictionary)
 signal respawned(res: Dictionary)
 signal quests_loaded(quests: Array)
 signal mount_changed(mount_id: int, speed_cm: int)
+signal cities_loaded(data: Dictionary)
+signal city_teleported(res: Dictionary)
+signal red_dots_updated(dots: Dictionary)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
@@ -497,6 +500,18 @@ func sort_bag(bag_type := 0):
 	if joined and formal_mode:
 		send(RpcIDs.SORT_BAG, Wire.sort_bag_req(bag_type))
 
+func list_cities():
+	if joined and formal_mode:
+		send(RpcIDs.LIST_CITIES)
+
+func teleport_city(target_id: String, auto_fallback := true):
+	if joined and formal_mode and not target_id.strip_edges().is_empty():
+		send(RpcIDs.TELEPORT_CITY, Wire.teleport_city_req(target_id.strip_edges(), auto_fallback))
+
+func get_red_dots():
+	if joined and formal_mode:
+		send(RpcIDs.GET_RED_DOTS)
+
 func send_chat(raw_text: String):
 	if not joined or not formal_mode:
 		return
@@ -560,6 +575,9 @@ func receive(buf: PackedByteArray):
 		var line := "[%s] %s: %s" % [Wire.decode_string(chat.get(1, PackedByteArray())), sender_name, Wire.decode_string(chat.get(5, PackedByteArray()))]
 		chat_received.emit(line)
 		gameplay_notice.emit(line)
+		return
+	if rpc == RpcIDs.RED_DOT_PUSH and id == 0:
+		red_dots_updated.emit(Wire.decode_reddot_entries(payload))
 		return
 	if not sent.has(id) or sent[id][0] != rpc:
 		disconnect_gate(not formal_mode)
@@ -629,6 +647,8 @@ func receive(buf: PackedByteArray):
 			list_mails()
 			get_inventory()
 			list_quests()
+			get_red_dots()
+			list_cities()
 		RpcIDs.LIST_MAIL_HEADERS:
 			var mdata := Wire.decode_mail_headers_reply(payload)
 			mail_badge_updated.emit(int(mdata.get("unread", 0)), int(mdata.get("unclaimed", 0)))
@@ -713,6 +733,18 @@ func receive(buf: PackedByteArray):
 			gameplay_notice.emit("Mount %s (speed %d cm/s)" % ["ON" if mid > 0 else "OFF", spd])
 		RpcIDs.CLAIM_PLOT:
 			gameplay_notice.emit("Plot claimed!")
+		RpcIDs.GET_RED_DOTS:
+			red_dots_updated.emit(Wire.decode_reddot_entries(payload))
+		RpcIDs.LIST_CITIES:
+			cities_loaded.emit(Wire.decode_list_cities_reply(payload))
+		RpcIDs.TELEPORT_CITY:
+			var tp := Wire.decode_teleport_city_reply(payload)
+			city_teleported.emit(tp)
+			if bool(tp.get("redirected", false)):
+				gameplay_notice.emit("目标主城已满，已自动导流至 %s (%d,%d)" % [str(tp.get("actual_target_name", "")), int(tp.get("x", 0)), int(tp.get("y", 0))])
+			else:
+				gameplay_notice.emit("已传送至 %s (%d,%d)" % [str(tp.get("actual_target_name", "")), int(tp.get("x", 0)), int(tp.get("y", 0))])
+			list_cities()
 		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"

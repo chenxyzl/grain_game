@@ -2,7 +2,6 @@ package scene
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -211,8 +210,11 @@ func (a *regionActor) applyImport(req *pbi.RegionHandoverImportReq) {
 	if snap.JournalVersion > a.log.version {
 		a.log.version = snap.JournalVersion
 	}
-	if snap.FeedStarted > a.feed.started {
-		a.feed.started = snap.FeedStarted
+	// Guarantee strictly newer feed.started on the receiving node so Gate areaCache
+	// always accepts the first full RegionBatch after live handover cutover.
+	nextStarted := max(time.Now().UnixNano(), snap.FeedStarted+1)
+	if nextStarted > a.feed.started {
+		a.feed.started = nextStarted
 	}
 	// Reset spatial index so next access rebuilds accurately from imported bodies + closed zones.
 	a.index = nil
@@ -235,6 +237,7 @@ func (a *regionActor) handleHandoverCommit(ctx grain.Context, req *pbi.RegionHan
 		w.ctx.ReplyError(errMeshRedirect)
 	}
 	a.queue = nil
+	a.clearCityLoads()
 	a.bodies = make(map[world.ID]*pbi.SpatialBody)
 	a.zones = nil
 	a.index = nil
@@ -290,18 +293,4 @@ func OptionsForWorldMesh(worldID, slotID string, capacity int) []grain.Option {
 			return NewCombatActorForWorldSlot(wID, slot, 0)
 		}, grain.WithIdleTimeout(10*time.Minute)),
 	}
-}
-
-// CombatRefForWorld resolves the active CombatActor for worldID:
-// when Dynamic Server Meshing has an authoritative CombatSlotID, routes to that slot-pinned CombatActor;
-// otherwise routes to the default world-scoped CombatKind.
-func CombatRefForWorld(sys *grain.System, worldID string) (*grain.ActorRef, error) {
-	if sys == nil {
-		return nil, fmt.Errorf("grain system unavailable")
-	}
-	wID := strings.TrimSpace(worldID)
-	if topo := world.ActiveMeshTopology(wID); topo != nil && topo.CombatSlotID != "" {
-		return sys.ClusterRef(common.MeshSlotCombatKind(wID, topo.CombatSlotID), common.CombatOverworldActorName)
-	}
-	return sys.ClusterRef(common.WorldScopedKind(wID, common.CombatKind), common.CombatOverworldActorName)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -265,6 +266,9 @@ func (f *formalClient) call(id ret.Rpc_Id, out proto.Message, in ...proto.Messag
 			f.seq = d.Sequence
 			continue
 		}
+		if reply.Sn == 0 {
+			continue
+		}
 		if reply.Sn != f.sn || reply.RpcId != int32(id) {
 			return fmt.Errorf("mismatched reply sn=%d rpc=%d", reply.Sn, reply.RpcId)
 		}
@@ -278,4 +282,36 @@ func (f *formalClient) call(id ret.Rpc_Id, out proto.Message, in ...proto.Messag
 		}
 		return nil
 	}
+}
+
+func runFormalCityCheck(opt formalOptions) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	fc, err := connectFormal(ctx, opt)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer fc.Close()
+
+	listRep := new(ret.ListCities_Reply)
+	if err := fc.call(ret.Rpc_ListCities, listRep, &ret.ListCities_Request{}); err != nil {
+		log.Fatalf("ListCities failed: %v", err)
+	}
+	if len(listRep.Cities) < 3 || len(listRep.Satellites) < 3 {
+		log.Fatalf("expected >=3 cities and >=3 satellites, got %d / %d", len(listRep.Cities), len(listRep.Satellites))
+	}
+	tpEmber := new(ret.TeleportCity_Reply)
+	if err := fc.call(ret.Rpc_TeleportCity, tpEmber, &ret.TeleportCity_Request{TargetId: "city_ember", AutoFallback: true}); err != nil {
+		log.Fatalf("TeleportCity(city_ember) failed: %v", err)
+	}
+	if tpEmber.ActualTargetId != "city_ember" || tpEmber.X != -25600 {
+		log.Fatalf("unexpected Ember teleport reply: %+v", tpEmber)
+	}
+	tpDawn := new(ret.TeleportCity_Reply)
+	if err := fc.call(ret.Rpc_TeleportCity, tpDawn, &ret.TeleportCity_Request{TargetId: "city_dawn", AutoFallback: true}); err != nil {
+		log.Fatalf("TeleportCity(city_dawn) failed: %v", err)
+	}
+	fmt.Printf("CITY OK world=%s cities=%d satellites=%d recommended=%s ember=(%d,%d) dawn=(%d,%d)\n",
+		listRep.WorldId, len(listRep.Cities), len(listRep.Satellites), listRep.RecommendedCityId,
+		tpEmber.X, tpEmber.Y, tpDawn.X, tpDawn.Y)
 }

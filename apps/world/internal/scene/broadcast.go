@@ -66,6 +66,7 @@ func (a *regionActor) reportCityLoads() {
 	if wID == "" {
 		wID = common.DefaultWorldID
 	}
+	reporterID := a.cityReporterID()
 	for _, c := range cat.Cities {
 		pop := counts[c.CityID]
 		prev, seen := a.lastCityPop[c.CityID]
@@ -80,8 +81,51 @@ func (a *regionActor) reportCityLoads() {
 			WorldId:    wID,
 			CityId:     c.CityID,
 			Population: pop,
+			ReporterId: reporterID,
 		})
 	}
+}
+
+func (a *regionActor) cityReporterID() string {
+	if a.Self() != nil && a.Self().Name() != "" {
+		if a.meshSlotID != "" {
+			return a.meshSlotID + ":" + a.Self().Name()
+		}
+		return a.Self().Name()
+	}
+	return a.meshCellID
+}
+
+func (a *regionActor) clearCityLoads() {
+	if len(a.lastCityPop) == 0 {
+		return
+	}
+	sys := a.System()
+	if sys == nil {
+		clear(a.lastCityPop)
+		return
+	}
+	ref, err := sys.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName)
+	if err != nil {
+		clear(a.lastCityPop)
+		return
+	}
+	wID := a.worldID
+	if wID == "" {
+		wID = common.DefaultWorldID
+	}
+	reporterID := a.cityReporterID()
+	for cityID, prev := range a.lastCityPop {
+		if prev > 0 {
+			ref.Tell(&pbi.CityLoadReport{
+				WorldId:    wID,
+				CityId:     cityID,
+				Population: 0,
+				ReporterId: reporterID,
+			})
+		}
+	}
+	clear(a.lastCityPop)
 }
 
 func (a *regionActor) scheduleFeed() {
@@ -126,6 +170,7 @@ func (a *regionActor) publish(now time.Time) {
 		BaseVersion: c.Version,
 		Delta:       d,
 		WorldId:     a.worldID,
+		CellId:      a.meshCellID,
 	})
 	f.cursor = d.Cursor
 }

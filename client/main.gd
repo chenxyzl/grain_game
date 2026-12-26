@@ -112,6 +112,13 @@ var chat_input: LineEdit
 var chat_lines: Array = []
 var sys_menu_panel: ColorRect
 var sys_menu_visible := false
+var city_panel: ColorRect
+var city_list: ItemList
+var city_info_label: Label
+var city_auto_fallback_cb: CheckBox
+var city_visible := false
+var known_city_targets: Array = []
+var red_dot_counts := {}
 var last_notice := ""
 var mounted := false
 
@@ -564,7 +571,7 @@ func _ready():
 	layer.add_child(hud)
 	var controls := Label.new()
 	controls.position = Vector2(18, 692)
-	controls.text = "WASD 移动 | Tab/左键 选目标 | 1斩击 2战吼 3治疗 4复活 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | Enter 聊天 | B 建造 | ESC 菜单"
+	controls.text = "WASD 移动 | Tab/左键 选目标 | 1斩击 2战吼 3治疗 4复活 | T 主城传送 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | Enter 聊天 | B 建造 | ESC 菜单"
 	controls.add_theme_font_size_override("font_size", 13)
 	controls.add_theme_constant_override("outline_size", 5)
 	layer.add_child(controls)
@@ -576,6 +583,7 @@ func _ready():
 	_build_debug_overlay(layer)
 	_build_mail_ui(layer)
 	_build_bag_ui(layer)
+	_build_city_ui(layer)
 	_build_chat_ui(layer)
 	_build_sys_menu_ui(layer)
 	_build_auth_ui(layer)
@@ -596,6 +604,9 @@ func _ready():
 	net.respawned.connect(_on_respawned)
 	net.quests_loaded.connect(_on_quests_loaded)
 	net.mount_changed.connect(_on_mount_changed)
+	net.cities_loaded.connect(_on_cities_loaded)
+	net.city_teleported.connect(_on_city_teleported)
+	net.red_dots_updated.connect(_on_red_dots_updated)
 	net.gameplay_notice.connect(_on_gameplay_notice)
 	add_child(net)
 
@@ -1340,6 +1351,141 @@ func _on_respawned(res: Dictionary):
 	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
 	net.step(Vector2i.ZERO)
 
+func _build_city_ui(layer: CanvasLayer):
+	city_panel = ColorRect.new()
+	city_panel.color = Color(0.04, 0.08, 0.13, 0.94)
+	city_panel.position = Vector2(360, 110)
+	city_panel.size = Vector2(560, 440)
+	city_panel.visible = false
+	layer.add_child(city_panel)
+	var v := VBoxContainer.new()
+	v.position = Vector2(14, 12)
+	v.size = Vector2(532, 416)
+	city_panel.add_child(v)
+	var hdr := HBoxContainer.new()
+	var title := Label.new()
+	title.text = "多主城自由传送 & 溢出卫星城镇 [T]"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 16)
+	title.modulate = Color("7dd3fc")
+	hdr.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.pressed.connect(_close_city)
+	hdr.add_child(close_btn)
+	v.add_child(hdr)
+
+	city_info_label = Label.new()
+	city_info_label.text = "点击刷新加载主城实时负载..."
+	city_info_label.add_theme_font_size_override("font_size", 12)
+	city_info_label.modulate = Color("cbd5e1")
+	v.add_child(city_info_label)
+
+	city_list = ItemList.new()
+	city_list.custom_minimum_size = Vector2(528, 280)
+	v.add_child(city_list)
+
+	var opt_row := HBoxContainer.new()
+	city_auto_fallback_cb = CheckBox.new()
+	city_auto_fallback_cb.text = "主城爆满时自动导流至开放中卫星城镇/空闲主城"
+	city_auto_fallback_cb.button_pressed = true
+	city_auto_fallback_cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_row.add_child(city_auto_fallback_cb)
+	v.add_child(opt_row)
+
+	var btn_row := HBoxContainer.new()
+	var refresh_btn := Button.new()
+	refresh_btn.text = "刷新负载"
+	refresh_btn.pressed.connect(func(): net.list_cities())
+	btn_row.add_child(refresh_btn)
+	var tp_btn := Button.new()
+	tp_btn.text = "立即传送选中目标"
+	tp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tp_btn.pressed.connect(func():
+		var sel := city_list.get_selected_items()
+		if sel.is_empty():
+			return
+		var idx: int = int(sel[0])
+		if idx >= 0 and idx < known_city_targets.size():
+			var item: Dictionary = known_city_targets[idx]
+			net.teleport_city(str(item.get("id", "")), city_auto_fallback_cb.button_pressed)
+	)
+	btn_row.add_child(tp_btn)
+	v.add_child(btn_row)
+
+func _close_city():
+	city_visible = false
+	if city_panel != null:
+		city_panel.visible = false
+
+func _on_cities_loaded(data: Dictionary):
+	known_city_targets.clear()
+	if city_list == null:
+		return
+	city_list.clear()
+	var rec_id: String = str(data.get("recommended_city_id", ""))
+	if city_info_label != null:
+		city_info_label.text = "世界: %s | 推荐空闲主城: %s | 无位面唯一大世界（满载自动开放周边城镇服务）" % [str(data.get("world_id", "")), rec_id]
+	for c in data.get("cities", []):
+		var cid: String = str(c.get("city_id", ""))
+		var cname: String = str(c.get("name", cid))
+		var load_lv: String = str(c.get("load_level", "idle"))
+		var ov: String = str(c.get("overflow_state", "idle"))
+		var rec_tag := " [推荐]" if cid == rec_id else ""
+		var ov_tag := ""
+		if ov == "active":
+			ov_tag = " | 卫星城镇已开临时集市"
+		elif ov == "closing":
+			ov_tag = " | 卫星城镇收摊倒计时"
+		var line := "[主城] %s%s (%d/%d, %s) (%d,%d)%s" % [
+			cname, rec_tag, int(c.get("population", 0)), int(c.get("capacity", 0)),
+			load_lv, int(c.get("spawn_x", 0)), int(c.get("spawn_y", 0)), ov_tag,
+		]
+		known_city_targets.append({"id": cid, "kind": "city"})
+		city_list.add_item(line)
+	for s in data.get("satellites", []):
+		var tid: String = str(s.get("town_id", ""))
+		var tname: String = str(s.get("name", tid))
+		var active: bool = bool(s.get("active", false))
+		var closing: bool = bool(s.get("closing", false))
+		var status_txt := "未开放"
+		if closing:
+			status_txt = "收摊倒计时中"
+		elif active:
+			status_txt = "临时集市开放中: " + ",".join(PackedStringArray(s.get("open_services", [])))
+		var sline := "  ↳ [卫星城镇] %s (归属:%s) (%d,%d) [%s]" % [
+			tname, str(s.get("parent_city_id", "")), int(s.get("spawn_x", 0)), int(s.get("spawn_y", 0)), status_txt,
+		]
+		known_city_targets.append({"id": tid, "kind": "satellite"})
+		city_list.add_item(sline)
+
+func _on_city_teleported(res: Dictionary):
+	var rx: float = float(res.get("x", 0)) / 100.0
+	var rz: float = float(res.get("y", 0)) / 100.0
+	var dst := Vector3(rx, terrain_height(rx, rz), rz)
+	net.pending_inputs.clear()
+	goal = dst
+	if hero != null:
+		hero.position = dst
+		_spawn_ring_vfx(hero.position, Color("38bdf8"), 3.4)
+		_spawn_floating_text(hero.position, "传送: %s" % str(res.get("actual_target_name", "")), Color("7dd3fc"))
+	_close_city()
+	net.step(Vector2i.ZERO)
+
+func _on_red_dots_updated(dots: Dictionary):
+	for k in dots.keys():
+		red_dot_counts[int(k)] = int(dots[k])
+	var total := 0
+	for k in red_dot_counts.keys():
+		if int(red_dot_counts[k]) > 0:
+			total += int(red_dot_counts[k])
+	if total > 0:
+		_on_gameplay_notice("红点提醒: 邮件=%d 任务可领=%d 成就=%d" % [
+			int(red_dot_counts.get(1, 0)),
+			int(red_dot_counts.get(2, 0)),
+			int(red_dot_counts.get(3, 0)),
+		])
+
 func _update_combat_hud():
 	var now_ms := Time.get_ticks_msec()
 	var base_labels := {1: "[1] 斩击", 2: "[2] 战吼", 3: "[3] 治疗"}
@@ -1870,9 +2016,10 @@ func _input(event):
 			_close_sys_menu()
 			get_viewport().set_input_as_handled()
 			return
-		if mail_visible or bag_visible or debug_visible or build_mode:
+		if mail_visible or bag_visible or city_visible or debug_visible or build_mode:
 			_close_mail()
 			_close_bag()
+			_close_city()
 			_close_debug()
 			_close_build_mode()
 			get_viewport().set_input_as_handled()
@@ -1917,6 +2064,12 @@ func _unhandled_input(event):
 			bag_panel.visible = bag_visible
 			if bag_visible:
 				net.get_inventory()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T:
+		if net.joined and net.formal_mode:
+			city_visible = not city_visible
+			city_panel.visible = city_visible
+			if city_visible:
+				net.list_cities()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
 		_trigger_hotbar_action(1)
 	if not build_mode and event is InputEventKey and event.pressed and not event.echo:

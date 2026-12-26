@@ -139,8 +139,8 @@ func TestRegionSnapshotSplitPartitionAndMergeAppend(t *testing.T) {
 	dstB := &regionActor{capacity: 128, policy: src.policy}
 	dstA.applyImport(&pbi.RegionHandoverImportReq{HandoverId: "ho-split-1", Snapshot: snaps[0]})
 	dstB.applyImport(&pbi.RegionHandoverImportReq{HandoverId: "ho-split-1", Snapshot: snaps[1]})
-	if dstA.log.version != 42 || dstA.feed.started != 777 || dstB.meshEpoch != childB.CellEpoch {
-		t.Fatalf("journal/feed/epoch not preserved: A=%d/%d B_epoch=%d", dstA.log.version, dstA.feed.started, dstB.meshEpoch)
+	if dstA.log.version != 42 || dstA.feed.started <= 777 || dstB.meshEpoch != childB.CellEpoch {
+		t.Fatalf("journal/feed/epoch not preserved or bumped: A=%d/%d B_epoch=%d", dstA.log.version, dstA.feed.started, dstB.meshEpoch)
 	}
 
 	merged := &regionActor{capacity: 128, policy: src.policy}
@@ -148,6 +148,44 @@ func TestRegionSnapshotSplitPartitionAndMergeAppend(t *testing.T) {
 	merged.applyImport(&pbi.RegionHandoverImportReq{HandoverId: "ho-merge-1", Snapshot: snaps[1], MergeAppend: true})
 	if len(merged.bodies) != 2 || len(merged.zones) != 2 {
 		t.Fatalf("expected 2 bodies and 2 zones after merge append, got %d / %d", len(merged.bodies), len(merged.zones))
+	}
+}
+
+func TestLocalStepRespectsDynamicMeshCellBoundaryAndHandoverFreeze(t *testing.T) {
+	now := time.Now().UTC()
+	frame := frameNumber(now)
+	// A split MeshCell covering X in [0, 12800), Y in [0, 25600) inside legacy Region (0,0).
+	r := &regionActor{
+		worldID:    "s1",
+		sceneID:    "overworld",
+		meshCellID: "split_left",
+		boundsMinX: 0,
+		boundsMaxX: 12800,
+		boundsMinY: 0,
+		boundsMaxY: 25600,
+		capacity:   128,
+		policy:     policy{half: 51200, safe: 256},
+		bodies: map[world.ID]*pbi.SpatialBody{
+			// Near dynamic split edge X=12800 (distance 1000cm < 3800cm margin) -> MUST return nil to force cross-cell transaction.
+			{Number: 1}: {Uid: 1, X: 11800, Y: 10000, Speed: 600, Revision: 1, Credit: 150, Updated: now.UnixNano()},
+			// Safely inside [3800, 9000) x [3800, 21800) -> localStep fast path succeeds!
+			{Number: 2}: {Uid: 2, X: 6400, Y: 10000, Speed: 600, Revision: 1, Credit: 150, Updated: now.UnixNano()},
+		},
+	}
+
+	if rep := r.localStep(&pbi.SceneMove{Uid: 1, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{Dx: 40}}, frame, now); rep != nil {
+		t.Fatalf("expected localStep nil near dynamic BSP split boundary X=12800, got %+v", rep)
+	}
+	if rep := r.localStep(&pbi.SceneMove{Uid: 2, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{Dx: 40}}, frame, now); rep == nil || rep.X != 6440 {
+		t.Fatalf("expected localStep fast path inside split cell interior, got %+v", rep)
+	}
+
+	// While handingOver == true, drain() must NOT touch queued waiters or mutate token.
+	r.handingOver = true
+	r.queue = []waiter{{deadline: now.Add(-time.Second)}}
+	r.drain(now)
+	if len(r.queue) != 1 {
+		t.Fatalf("expected drain() to be no-op while handingOver, queue len=%d", len(r.queue))
 	}
 }
 

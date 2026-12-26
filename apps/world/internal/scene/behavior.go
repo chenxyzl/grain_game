@@ -182,13 +182,21 @@ func (b *behavior) Receive(ctx grain.Context) {
 		}
 		b.connGen = r.ConnGen
 	}
-	// If Avatar was rebuilt and has not received an attribute snapshot yet, pull full snapshot from Player.
+	// If Avatar was rebuilt (e.g. after old World node shutdown during zero-downtime handover)
+	// and has not received an attribute snapshot yet, pull full snapshot + authoritative saved
+	// coordinates from PlayerActor so the entity seamlessly reconnects to its migrated Region
+	// without teleporting back to origin (0,0).
+	var pulledPos *point
 	if !b.npc && b.stats.NeedsResync() && strings.HasPrefix(b.Self().Name(), "c:") {
 		if ref, e := b.System().ClusterRef(common.PlayerKind, b.Self().Name()); e == nil {
 			if pulled, e := b.Ask[*pbi.AttrSnapshot](ref, &pbi.AttrPullRequest{Uid: id}); e == nil && pulled != nil {
 				if rep := b.stats.ApplySnapshot(pulled); rep.Applied {
 					b.revision = b.stats.Revision()
 					b.speed = b.stats.SpeedCm()
+				}
+				if pulled.HasPos {
+					pt := point{X: pulled.PosX, Y: pulled.PosY}
+					pulledPos = &pt
 				}
 			}
 		}
@@ -205,6 +213,14 @@ func (b *behavior) Receive(ctx grain.Context) {
 	defer func() { b.busy = false }()
 	if r.Teleport && !b.last.IsZero() {
 		_ = b.leave(id)
+	}
+	hasSpawn := r.HasSpawn
+	spawnX := r.SpawnX
+	spawnY := r.SpawnY
+	if !hasSpawn && b.last.IsZero() && pulledPos != nil {
+		hasSpawn = true
+		spawnX = pulledPos.X
+		spawnY = pulledPos.Y
 	}
 	weaponModel := r.WeaponModel
 	faction := r.Faction
@@ -227,9 +243,9 @@ func (b *behavior) Receive(ctx grain.Context) {
 		SpeedCm:     b.speed,
 		Input:       r.Input,
 		ConnGen:     b.connGen,
-		HasSpawn:    r.HasSpawn,
-		SpawnX:      r.SpawnX,
-		SpawnY:      r.SpawnY,
+		HasSpawn:    hasSpawn,
+		SpawnX:      spawnX,
+		SpawnY:      spawnY,
 		WeaponModel: weaponModel,
 		Faction:     faction,
 		Hp:          hp,

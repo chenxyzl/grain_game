@@ -1152,6 +1152,7 @@ type RegionBatch struct {
 	BaseVersion   uint64                 `protobuf:"varint,4,opt,name=base_version,json=baseVersion,proto3" json:"base_version,omitempty"`
 	Delta         *RegionDelta           `protobuf:"bytes,5,opt,name=delta,proto3" json:"delta,omitempty"`
 	WorldId       string                 `protobuf:"bytes,6,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	CellId        string                 `protobuf:"bytes,7,opt,name=cell_id,json=cellId,proto3" json:"cell_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1224,6 +1225,13 @@ func (x *RegionBatch) GetDelta() *RegionDelta {
 func (x *RegionBatch) GetWorldId() string {
 	if x != nil {
 		return x.WorldId
+	}
+	return ""
+}
+
+func (x *RegionBatch) GetCellId() string {
+	if x != nil {
+		return x.CellId
 	}
 	return ""
 }
@@ -4318,6 +4326,7 @@ type CityLoadReport struct {
 	WorldId       string                 `protobuf:"bytes,1,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
 	CityId        string                 `protobuf:"bytes,2,opt,name=city_id,json=cityId,proto3" json:"city_id,omitempty"`
 	Population    uint32                 `protobuf:"varint,3,opt,name=population,proto3" json:"population,omitempty"`
+	ReporterId    string                 `protobuf:"bytes,4,opt,name=reporter_id,json=reporterId,proto3" json:"reporter_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4371,6 +4380,13 @@ func (x *CityLoadReport) GetPopulation() uint32 {
 		return x.Population
 	}
 	return 0
+}
+
+func (x *CityLoadReport) GetReporterId() string {
+	if x != nil {
+		return x.ReporterId
+	}
+	return ""
 }
 
 type CityOverflowEntry struct {
@@ -4672,14 +4688,15 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
 	"\x04dead\x18\x04 \x01(\bR\x04dead\"\v\n" +
-	"\tAreaFlush\"\xab\x01\n" +
+	"\tAreaFlush\"\xc4\x01\n" +
 	"\vRegionBatch\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x18\n" +
 	"\astarted\x18\x03 \x01(\x03R\astarted\x12!\n" +
 	"\fbase_version\x18\x04 \x01(\x04R\vbaseVersion\x12(\n" +
 	"\x05delta\x18\x05 \x01(\v2\x12.inner.RegionDeltaR\x05delta\x12\x19\n" +
-	"\bworld_id\x18\x06 \x01(\tR\aworldId\"\v\n" +
+	"\bworld_id\x18\x06 \x01(\tR\aworldId\x12\x17\n" +
+	"\acell_id\x18\a \x01(\tR\x06cellId\"\v\n" +
 	"\tLeaseWake\"\xa8\x02\n" +
 	"\x10CombatUpsertUnit\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x10\n" +
@@ -4935,13 +4952,15 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x127\n" +
 	"\btopology\x18\x03 \x01(\v2\x1b.inner.MeshTopologySnapshotR\btopology\".\n" +
 	"\x11MeshTopologyQuery\x12\x19\n" +
-	"\bworld_id\x18\x01 \x01(\tR\aworldId\"d\n" +
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\"\x85\x01\n" +
 	"\x0eCityLoadReport\x12\x19\n" +
 	"\bworld_id\x18\x01 \x01(\tR\aworldId\x12\x17\n" +
 	"\acity_id\x18\x02 \x01(\tR\x06cityId\x12\x1e\n" +
 	"\n" +
 	"population\x18\x03 \x01(\rR\n" +
-	"population\"\xd2\x01\n" +
+	"population\x12\x1f\n" +
+	"\vreporter_id\x18\x04 \x01(\tR\n" +
+	"reporterId\"\xd2\x01\n" +
 	"\x11CityOverflowEntry\x12\x17\n" +
 	"\acity_id\x18\x01 \x01(\tR\x06cityId\x12\x1e\n" +
 	"\n" +

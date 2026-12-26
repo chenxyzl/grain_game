@@ -13,6 +13,7 @@ import ItemsView from '@/views/gm/ItemsView.vue'
 import MailsView from '@/views/gm/MailsView.vue'
 import OverviewView from '@/views/ops/OverviewView.vue'
 import ControlView from '@/views/ops/ControlView.vue'
+import MeshCityView from '@/views/ops/MeshCityView.vue'
 import TransferView from '@/views/ops/TransferView.vue'
 import MetricsAuditView from '@/views/ops/MetricsAuditView.vue'
 
@@ -121,6 +122,9 @@ async function onLogout() {
           <el-menu-item v-if="hasAnyPerm('ops:maintenance', 'ops:runtime_config')" index="ops-control">
             <el-icon><Setting /></el-icon><span>区服维护与热调控</span>
           </el-menu-item>
+          <el-menu-item v-if="hasAnyPerm('ops:cluster_read', 'ops:runtime_config')" index="ops-mesh">
+            <el-icon><Grid /></el-icon><span>动态网格与主城热替换</span>
+          </el-menu-item>
           <el-menu-item v-if="hasAnyPerm('transfer:apply', 'transfer:review', 'ops:maintenance')" index="ops-transfer">
             <el-icon><Switch /></el-icon><span>转服申请与合服</span>
           </el-menu-item>
@@ -184,6 +188,7 @@ async function onLogout() {
         <MailsView v-else-if="activeMenu === 'gm-mails'" :initial-char-id="selectedCharId" />
         <OverviewView v-else-if="activeMenu === 'ops-overview'" />
         <ControlView v-else-if="activeMenu === 'ops-control'" />
+        <MeshCityView v-else-if="activeMenu === 'ops-mesh'" />
         <TransferView v-else-if="activeMenu === 'ops-transfer'" />
         <MetricsAuditView v-else-if="activeMenu === 'ops-metrics'" />
         <ApprovalsView v-else-if="activeMenu === 'admin-approvals'" />

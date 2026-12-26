@@ -128,3 +128,24 @@ func TestCityOverflowHysteresisAndSatelliteServiceGate(t *testing.T) {
 		t.Fatal("expected satellite town service closed after countdown elapsed")
 	}
 }
+
+func TestCityOverflowTrackerAggregatesSplitMeshReportersAndClearsOnCommit(t *testing.T) {
+	tr := NewCityOverflowTracker("s1", DefaultCityCatalog(), 85, 70, 5*time.Minute)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+
+	// City Dawn Capital split across two MeshCells: 120 + 110 = 230 / 256 (89% >= 85%) -> Active!
+	_, st1 := tr.UpdateReporterPopulation(CityIDDawnCapital, "slot-a:s1:overworld:root_a", 120, now)
+	if st1.Population != 120 || st1.OverflowState != CityOverflowIdle {
+		t.Fatalf("expected 120 idle after first half report, got %+v", st1)
+	}
+	changed, st2 := tr.UpdateReporterPopulation(CityIDDawnCapital, "slot-b:s1:overworld:root_b", 110, now)
+	if !changed || st2.Population != 230 || st2.OverflowState != CityOverflowActive {
+		t.Fatalf("expected summed 230 active across split cells, got changed=%v st=%+v", changed, st2)
+	}
+
+	// Old cell clears its count to 0 on handover commit -> total drops to 110 (42% <= 70%) -> Closing!
+	changed, st3 := tr.UpdateReporterPopulation(CityIDDawnCapital, "slot-a:s1:overworld:root_a", 0, now.Add(time.Minute))
+	if !changed || st3.Population != 110 || st3.OverflowState != CityOverflowClosing {
+		t.Fatalf("expected total 110 closing after old reporter cleared, got changed=%v st=%+v", changed, st3)
+	}
+}

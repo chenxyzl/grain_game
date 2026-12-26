@@ -29,6 +29,7 @@ func main() {
 	charName := flag.String("char", "", "character name to select or create")
 	cross := flag.Bool("cross-node", false, "verify east-west round trip in an empty world")
 	watch := flag.Bool("watch", false, "verify stationary AOI observer sees a patrolling NPC")
+	cityCheck := flag.Bool("city-check", false, "verify layerless multi-city list & free teleportation")
 	connections := flag.Int("connections", 0, "run one Gate heartbeat burst")
 	players := flag.Int("players", 0, "concurrent moving AOI subscribers")
 	steps := flag.Int("steps", 40, "movement requests per player")
@@ -77,6 +78,10 @@ func main() {
 		}
 		if *players != 0 {
 			gameplayFormal(opt, *players, *steps)
+			return
+		}
+		if *cityCheck {
+			runFormalCityCheck(opt)
 			return
 		}
 		runFormal(opt, *cross, *watch)
