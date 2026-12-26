@@ -58,6 +58,10 @@ var sn := 0
 var input_seq := 0
 var pending_inputs: Array = []
 var sequence := 0
+var last_aoi_codec := Wire.AOI_CODEC_PROTOBUF
+var last_aoi_bytes := 0
+var aoi_bitpack_frames := 0
+var aoi_proto_frames := 0
 var rtt := 0
 var packets := 0
 var sent := {}
@@ -545,7 +549,7 @@ func step(delta: Vector2i):
 
 func subscribe():
 	sequence = 0
-	send(RpcIDs.WATCH_AREA, PackedByteArray([8, 1]))
+	send(RpcIDs.WATCH_AREA, Wire.watch_area_req(true, true, false))
 
 func receive(buf: PackedByteArray):
 	packets += 1
@@ -556,11 +560,17 @@ func receive(buf: PackedByteArray):
 	var payload: PackedByteArray = packet.get(4, PackedByteArray())
 	var err_msg := Wire.decode_string(packet.get(5, PackedByteArray()))
 	if rpc == RpcIDs.AREA_DELTA and id == 0:
-		var change := wire.decode(payload, true)
-		if change.get(1) != sequence + 1:
+		var change := Wire.decode_area_delta(payload)
+		if not bool(change.get("ok", false)) or int(change.get("sequence", 0)) != sequence + 1:
 			disconnect_gate(not formal_mode)
 			return
 		sequence += 1
+		last_aoi_codec = int(change.get("codec", Wire.AOI_CODEC_PROTOBUF))
+		last_aoi_bytes = int(change.get("raw_bytes", payload.size()))
+		if last_aoi_codec == Wire.AOI_CODEC_BITPACK:
+			aoi_bitpack_frames += 1
+		else:
+			aoi_proto_frames += 1
 		area.emit(change)
 		return
 	if rpc == RpcIDs.NEW_MAIL and id == 0:

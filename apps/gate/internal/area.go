@@ -72,8 +72,8 @@ func (s *socket) send(r *ret.ReplyPack) error {
 
 // watch 以 20Hz（50ms）基础周期运行三级距离 LOD 频率调度、单连接下行带宽预算与可选位压缩快照下发，
 // 并实时刷新 Gate 的按需活跃 Region 兴趣集；兴趣变化时立即通知 Gate 同步至 World 避免跨区延迟。
-func (s *socket) watch(ctx context.Context, cache *areaCache, interest *regionInterestTracker, onInterestChanged func(), uid uint64, policy AOIPolicy, acceptPacked bool) {
-	sched := newAOIScheduler(policy, acceptPacked)
+func (s *socket) watch(ctx context.Context, cache *areaCache, interest *regionInterestTracker, onInterestChanged func(), uid uint64, policy AOIPolicy, acceptPacked, acceptZstd bool) {
+	sched := newAOISchedulerWithZstd(policy, acceptPacked, acceptZstd)
 	if interest != nil {
 		defer func() {
 			if interest.RemoveWatcher(uid) && onInterestChanged != nil {

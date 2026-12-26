@@ -4,9 +4,11 @@ import (
 	"context"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
+	"grain_game/apps/shared/table"
 	"grain_game/apps/shared/world"
 	"grain_game/apps/world/internal/scene"
 	pbi "grain_game/proto/gen/inner"
@@ -21,6 +23,13 @@ import (
 
 func main() {
 	runner.Run(func(logger *slog.Logger) {
+		if evLog, err := eventlog.OpenFromConfig(logger); err == nil {
+			eventlog.SetDefault(evLog)
+			defer evLog.Close()
+		}
+		if _, err := table.ReloadVerified(config.TableDir(), "", ""); err != nil {
+			logger.Warn("world initial Excel table load skipped, using defaults", "dir", config.TableDir(), "err", err)
+		}
 		worldID := strings.TrimSpace(config.World().WorldID)
 		if worldID == "" {
 			worldID = config.Get().GetApp()
@@ -52,7 +61,9 @@ func main() {
 		}
 		if _, err := system.Spawn(func() grain.Actor {
 			return opsagent.New(opsagent.Options{
-				Role: common.OpsTargetWorld,
+				Role:              common.OpsTargetWorld,
+				EnableTableReload: true,
+				DefaultTableDir:   config.TableDir,
 			})
 		}, grain.WithKindName(common.NodeOpsAgentKind)); err != nil {
 			panic(err)

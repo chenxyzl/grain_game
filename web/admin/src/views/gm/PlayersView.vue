@@ -112,6 +112,28 @@ async function deleteCharacter(row: CharacterView) {
     if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
   }
 }
+
+async function evictDiscardMemory(row: CharacterView) {
+  try {
+    const { value: reason } = await ElMessageBox.prompt(
+      `高危应急：强制踢下线角色「${row.name}」(#${row.characterId}) 并丢弃当前 PlayerActor 内存（跳过 PreStop SaveAll，不写回 MongoDB），仅在内存态疑似损坏或乐观锁冲突时使用！`,
+      '丢弃内存强驱逐（跳过存盘）',
+      { inputValue: 'suspected_memory_corruption', confirmButtonText: '确认强驱逐', cancelButtonText: '取消', type: 'error' },
+    )
+    const res = await apiRequest<{ evicted: boolean; note?: string }>(
+      'POST',
+      `/api/gm/characters/${row.characterId}/evict-discard`,
+      { reason },
+    )
+    if (res.evicted) {
+      ElMessage.warning(`角色 #${row.characterId} 已踢下线并丢弃内存（未刷盘）`)
+    } else {
+      ElMessage.info(res.note || '角色当前未在线')
+    }
+  } catch (e: any) {
+    if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
+  }
+}
 </script>
 
 <template>
@@ -170,6 +192,7 @@ async function deleteCharacter(row: CharacterView) {
         <template #default="{ row }">
           <el-button type="primary" link @click="emit('manage-items', row.characterId)">道具/金币</el-button>
           <el-button type="primary" link @click="emit('manage-mails', row.characterId)">邮件管理</el-button>
+          <el-button v-if="hasPerm('player:moderate')" type="warning" link @click="evictDiscardMemory(row)">丢弃内存强驱逐</el-button>
           <el-button v-if="hasPerm('player:delete')" type="danger" link @click="deleteCharacter(row)">注销角色(需审批)</el-button>
         </template>
       </el-table-column>

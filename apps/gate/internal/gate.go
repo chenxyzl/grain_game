@@ -37,6 +37,11 @@ const (
 	drainPollInterval       = 20 * time.Millisecond
 	drainNoticeChannel      = "system"
 	drainNoticeText         = "server draining for maintenance, please reconnect"
+	// KCPMigrateProbeSessionID is the deterministic session ID registered on Gate's KCP migration
+	// listener when kcpKey is configured, enabling Robot/ops Wi-Fi<->5G migration health probes.
+	KCPMigrateProbeSessionID uint64 = 0x677261696E6D6967
+	kcpMigrateBufSize               = 4096
+	kcpMigrateAckPrefix             = "mig-ok:"
 )
 
 var _ grain.Actor = (*GateServer)(nil)
@@ -61,6 +66,7 @@ type GateServer struct {
 	publicHost         string
 	tcpPort            string
 	kcpPort            string
+	kcpMigratePort     string
 	kcpKey             string
 	kcpDataShards      int
 	kcpParityShards    int
@@ -119,6 +125,7 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 		publicHost:         opts.PublicHost,
 		tcpPort:            opts.TCPPort,
 		kcpPort:            opts.KCPPort,
+		kcpMigratePort:     opts.KCPMigratePort,
 		kcpKey:             opts.KCPKey,
 		kcpDataShards:      opts.KCPDataShards,
 		kcpParityShards:    opts.KCPParityShards,
@@ -190,7 +197,43 @@ func (g *GateServer) StartServer(ctx context.Context) (*aconn.Server, error) {
 		return nil, err
 	}
 	g.transportSrv.Store(srv)
+	if g.kcpMigratePort != "" {
+		if err := g.startKCPMigrationListener(); err != nil {
+			_ = srv.Shutdown(context.Background())
+			return nil, err
+		}
+	}
 	return srv, nil
+}
+
+// startKCPMigrationListener opens Gate's dedicated QUIC-style SessionID+HMAC UDP migration listener
+// so mobile clients switching Wi-Fi <-> 5G seamlessly migrate peer addresses with zero reconnect.
+func (g *GateServer) startKCPMigrationListener() error {
+	rawConn, err := net.ListenPacket("udp", net.JoinHostPort(g.host, g.kcpMigratePort))
+	if err != nil {
+		return fmt.Errorf("gate kcp migration listen failed: %w", err)
+	}
+	mig := g.AttachKCPMigrator(rawConn)
+	if g.kcpKey != "" {
+		mig.RegisterSession(KCPMigrateProbeSessionID, []byte(g.kcpKey))
+	}
+	go func() {
+		buf := make([]byte, kcpMigrateBufSize)
+		for {
+			n, vaddr, rErr := mig.ReadFrom(buf)
+			if rErr != nil {
+				return
+			}
+			reply := make([]byte, 0, len(kcpMigrateAckPrefix)+n)
+			reply = append(reply, kcpMigrateAckPrefix...)
+			reply = append(reply, buf[:n]...)
+			_, _ = mig.WriteTo(reply, vaddr)
+		}
+	}()
+	if g.started.Load() {
+		g.Logger().Info("gate kcp migration listener ready", "addr", rawConn.LocalAddr().String())
+	}
+	return nil
 }
 
 func (g *GateServer) handleReadyz(w http.ResponseWriter, _ *http.Request) {
@@ -580,6 +623,9 @@ func (g *GateServer) PreStop() {
 	g.System().Unsubscribe(g.Self(), &pbi.OpsRuntimeConfig{})
 	g.System().Unsubscribe(g.Self(), &pbi.MeshTopologySnapshot{})
 	g.System().Unsubscribe(g.Self(), &pbi.CityOverflowUpdate{})
+	if mig := g.kcpMigrator.Swap(nil); mig != nil {
+		_ = mig.Close()
+	}
 	if srv := g.transportSrv.Swap(nil); srv != nil {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = srv.Shutdown(shutCtx)

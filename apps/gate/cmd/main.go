@@ -68,6 +68,7 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 		PublicHost:         gateCfg.PublicHost,
 		TCPPort:            gateCfg.TCPPort,
 		KCPPort:            gateCfg.KCPPort,
+		KCPMigratePort:     gateCfg.KCPMigratePort,
 		KCPKey:             gateCfg.KCPKey,
 		ServerID:           serverID,
 		DirectMove:         directMove,

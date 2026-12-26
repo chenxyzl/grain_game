@@ -6,13 +6,19 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
+const playerTickPanicEvictReason = "tick_panic_discard"
+
 func (p *Player) onTick() {
 	defer utils.Recover(func(e any, trace string) {
 		if err, ok := e.(*ret.Error); ok {
 			p.safeLogger().Warn("tick catch err code", "code", err.Code, "des", err.Des)
 		} else {
-			//todo 应该踢下线，避免错误扩大
-			p.safeLogger().Error("tick unexpect panic", "err", e)
+			p.safeLogger().Error("tick unexpected panic: evicting player actor without saving dirty memory",
+				"charId", p.CharID(),
+				"err", e,
+				"trace", trace,
+			)
+			p.EvictDiscardMemory(playerTickPanicEvictReason)
 		}
 	})
 	now := p.now()

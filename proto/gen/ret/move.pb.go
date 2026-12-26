@@ -539,8 +539,10 @@ func (x *Move_Reply) GetAckSeq() uint64 {
 type WatchArea_Request struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// When true, Gate encodes AreaDelta into quantized bit-packed (+ optional zstd) packed_snapshot.
-	AcceptPacked  bool `protobuf:"varint,2,opt,name=accept_packed,json=acceptPacked,proto3" json:"accept_packed,omitempty"`
+	// When true, Gate encodes AreaDelta into quantized bit-packed packed_snapshot.
+	AcceptPacked bool `protobuf:"varint,2,opt,name=accept_packed,json=acceptPacked,proto3" json:"accept_packed,omitempty"`
+	// When true alongside accept_packed, allows zstd compression on larger packed batches.
+	AcceptZstd    bool `protobuf:"varint,3,opt,name=accept_zstd,json=acceptZstd,proto3" json:"accept_zstd,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -585,6 +587,13 @@ func (x *WatchArea_Request) GetEnabled() bool {
 func (x *WatchArea_Request) GetAcceptPacked() bool {
 	if x != nil {
 		return x.AcceptPacked
+	}
+	return false
+}
+
+func (x *WatchArea_Request) GetAcceptZstd() bool {
+	if x != nil {
+		return x.AcceptZstd
 	}
 	return false
 }
@@ -667,11 +676,13 @@ const file_ret_move_proto_rawDesc = "" +
 	"\bcapacity\x18\r \x01(\rR\bcapacity\x12\x18\n" +
 	"\ahotspot\x18\x0e \x01(\bR\ahotspot\x12\"\n" +
 	"\rworld_half_cm\x18\x0f \x01(\rR\vworldHalfCm\x12\x17\n" +
-	"\aack_seq\x18\x10 \x01(\x04R\x06ackSeq\"^\n" +
-	"\tWatchArea\x1aH\n" +
+	"\aack_seq\x18\x10 \x01(\x04R\x06ackSeq\"\x7f\n" +
+	"\tWatchArea\x1ai\n" +
 	"\aRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12#\n" +
-	"\raccept_packed\x18\x02 \x01(\bR\facceptPacked\x1a\a\n" +
+	"\raccept_packed\x18\x02 \x01(\bR\facceptPacked\x12\x1f\n" +
+	"\vaccept_zstd\x18\x03 \x01(\bR\n" +
+	"acceptZstd\x1a\a\n" +
 	"\x05Reply\"\x8b\x02\n" +
 	"\tAreaDelta\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x18\n" +

@@ -2,10 +2,12 @@ package world
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"grain_game/apps/shared/table"
 	pbi "grain_game/proto/gen/inner"
 )
 
@@ -86,9 +88,79 @@ type CityCatalog struct {
 	Satellites []SatelliteTown
 }
 
-// DefaultCityCatalog provides three spatially distributed capital cities (one central, two peripheral
-// across distinct regions) paired with overflow satellite towns to support layerless crowd relief.
+func cityCatalogFromTable() *CityCatalog {
+	tbl := table.Get()
+	if tbl == nil || tbl.CityTable == nil {
+		return nil
+	}
+	var rows []*table.CityElem
+	tbl.CityTable.Range(func(_ uint32, elem *table.CityElem) bool {
+		if elem != nil {
+			rows = append(rows, elem)
+		}
+		return true
+	})
+	if len(rows) == 0 {
+		return nil
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].GetId() < rows[j].GetId() })
+
+	var cities []CityZone
+	var sats []SatelliteTown
+	satByParent := make(map[string][]string)
+	for _, r := range rows {
+		cid := strings.TrimSpace(r.GetCityId())
+		cx, cy := r.GetCenterX(), r.GetCenterY()
+		hw, hh := r.GetHalfW(), r.GetHalfH()
+		switch strings.TrimSpace(r.GetKind()) {
+		case table.CityKindCapital:
+			cities = append(cities, CityZone{
+				CityID:   cid,
+				Name:     r.GetName(),
+				MinX:     cx - hw,
+				MinY:     cy - hh,
+				MaxX:     cx + hw,
+				MaxY:     cy + hh,
+				Spawn:    Point{X: cx, Y: cy},
+				Capacity: r.GetCapacity(),
+			})
+		case table.CityKindSatellite:
+			parent := strings.TrimSpace(r.GetParentCityId())
+			var svcs []CityServiceType
+			for _, part := range strings.Split(r.GetServices(), ",") {
+				if s := strings.TrimSpace(part); s != "" {
+					svcs = append(svcs, CityServiceType(s))
+				}
+			}
+			sats = append(sats, SatelliteTown{
+				TownID:           cid,
+				Name:             r.GetName(),
+				ParentCityID:     parent,
+				MinX:             cx - hw,
+				MinY:             cy - hh,
+				MaxX:             cx + hw,
+				MaxY:             cy + hh,
+				Spawn:            Point{X: cx, Y: cy},
+				OverflowServices: svcs,
+			})
+			satByParent[parent] = append(satByParent[parent], cid)
+		}
+	}
+	if len(cities) == 0 {
+		return nil
+	}
+	for i := range cities {
+		cities[i].SatelliteIDs = satByParent[cities[i].CityID]
+	}
+	return &CityCatalog{Cities: cities, Satellites: sats}
+}
+
+// DefaultCityCatalog loads multi-center capital cities and overflow satellite towns from
+// the active Excel table (table/主城.xlsx) when loaded, falling back to canonical built-in defaults in minimal unit tests.
 func DefaultCityCatalog() *CityCatalog {
+	if cat := cityCatalogFromTable(); cat != nil {
+		return cat
+	}
 	allOverflowServices := []CityServiceType{
 		CityServiceAuction,
 		CityServiceMail,

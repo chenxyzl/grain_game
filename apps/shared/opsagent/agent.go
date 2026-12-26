@@ -123,6 +123,9 @@ func (a *Agent) ApplyOpsConfig(msg *pbi.OpsRuntimeConfig) (common.TableNodeAckRe
 			a.logWarn("ops runtime config updated log level", "role", a.role, "level", runner.LogLevel())
 		}
 	}
+	if msg.HasReloadHotscript {
+		_, _ = a.ReloadHotScript(msg.HotscriptJson, msg.HotscriptSha256)
+	}
 	if !msg.HasReloadTable || !a.enableTableReload {
 		return common.TableNodeAckRecord{}, false
 	}

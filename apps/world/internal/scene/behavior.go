@@ -6,6 +6,7 @@ import (
 	"grain_game/apps/shared/anticheat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
@@ -60,6 +61,20 @@ func (b *behavior) inspectPlayerMove(uid uint64, pos point, maxSpeed uint32, isT
 	res := b.detector.InspectMove(vec, maxSpeed, now)
 	if res.Violation != "" {
 		metrics.AntiCheatAlerts.Inc()
+		replayRaw, _ := b.detector.ExportReplayJSON()
+		eventlog.Default().Behavior(eventlog.BehaviorEvent{
+			ServerID: b.worldID,
+			CharID:   int64(uid),
+			Event:    anticheat.BehaviorEventAlert,
+			Detail:   string(res.Violation),
+			Extra: map[string]any{
+				"violation":  string(res.Violation),
+				"score":      res.TotalScore,
+				"scoreDelta": res.ScoreDelta,
+				"action":     int(res.Action),
+				"replay":     string(replayRaw),
+			},
+		})
 		if b.Self() != nil && b.Logger() != nil {
 			b.Logger().Warn("anticheat movement anomaly flagged",
 				"charId", uid,

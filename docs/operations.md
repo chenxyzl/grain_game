@@ -236,6 +236,7 @@ Gate 默认开启 `GRAIN_GATE_DIRECT_MOVE=true`。需要回退时设置 `GRAIN_G
 | `GRAIN_GATE_PORT` / `[gate].port` | `8080`（`formal-world.sh` 为 `8444`） | WebSocket / WSS（Web）监听端口 |
 | `GRAIN_GATE_TCP_PORT` / `[gate].tcpPort` | 空（关闭；`formal-world.sh` 为 `8445`） | PC 端 TCP / TCP+TLS 监听端口（复用 `[gate].tlsCert`/`tlsKey`） |
 | `GRAIN_GATE_KCP_PORT` / `[gate].kcpPort` | 空（关闭；`formal-world.sh` 为 `8446`） | 移动端 KCP/UDP 监听端口 |
+| `GRAIN_GATE_KCP_MIGRATE_PORT` / `[gate].kcpMigratePort` | 空（关闭；`local-acceptance.sh` 为 `8447`） | 移动端 QUIC 风格 Wi-Fi↔5G 无感迁移 KCP/UDP 监听端口（外层 36B SessionID+HMAC 头，配合 `robot -kcp-migrate` 实测） |
 | `GRAIN_GATE_KCP_KEY` / `[gate].kcpKey` | 空（明文） | KCP AES-256 预共享密钥（`base.toml` 仅作空值占位，真实密钥仅由 `secret.toml` 或环境变量注入） |
 | `GRAIN_GATE_KCP_FEC` / `[gate].kcpFec` | `0,0` | 可选 Reed-Solomon FEC 分片参数 `data,parity`（如 `10,3`） |
 | `GRAIN_GATE_STATS_INTERVAL` / `[gate].statsInterval` | `30s` | Gate 定时日志输出总连接数及 `ws`/`tcp`/`kcp` 各自连接数的周期 |
@@ -255,10 +256,11 @@ bash tools/formal-baseline.sh
 # 一键单机 9 进程全项实盘验收（多协议基线 + 多主城 + C04 强杀 World-East RTO + C06 阶梯压测 + D06 探针/指标/告警）
 bash tools/local-acceptance.sh
 
-# Robot 分别测试三种接入协议（自动从 Auth 读取对应端点）
+# Robot 分别测试三种接入协议与 KCP 无感迁移（自动从 Auth 读取对应端点）
 go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport ws
 go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport tcp
 GRAIN_GATE_KCP_KEY=<your-kcp-key> go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport kcp
+GRAIN_GATE_KCP_KEY=<your-kcp-key> go run ./apps/robot -kcp-migrate -kcp-addr 127.0.0.1:8447
 ```
 
 ### VS Code 调试入口
@@ -380,7 +382,7 @@ GRAIN_WORLD_ID=s1 GRAIN_WORLD_MESH_SLOT=slot-v2 bin/world -c config/base.toml -c
   - **单 RPC / 事件监听器异常**：`EventBus` 已做单监听器 panic 隔离与深度守卫（默认 8）；立即经 `disabled_rpc_ids` 热熔断问题 RPC。
   - **普通 DB 失败**：保留 `gsgen` 脏标记，`onTick`（5–8s）自动重试；高价值资产 RPC 同步报错返回。
   - **乐观锁冲突（`errSaveVersionConflict`）**：说明当前内存 `saveVersion` 已过时，必须**立即 GM 踢下线触发 `Poison` 销毁当前 Actor**，让玩家重连从 MongoDB 重新载入最新权威档。
-  - **`onTick` 未预期 panic / 内存态疑似写坏**：⚠️ 当前 [player_life.go](../apps/game/internal/player_life.go) 捕获 panic 后仅记日志，未自动驱逐（待补齐“跳过 `SaveAll` 自动踢下线销毁”与 GM `evict_discard_memory` 能力）；线上遇单角色循环 panic 时，需先封禁/踢下线隔离，待 Hotfix 修复或清洗脏字段后再放行。
+  - **`onTick` 未预期 panic / 内存态疑似写坏**：[player_life.go](../apps/game/internal/player_life.go) 捕获模块 `OnTickFun` 未预期 panic 后会自动调用 `EvictDiscardMemory("tick_panic_discard")`——立即将 `discardOnStop=true`、通过 `SessionKick` 踢下线并发送 `Poison` 销毁当前 `PlayerActor`，`PreStop()` 识别 `discardOnStop` 后严格**跳过 `SaveAll`** 防止损坏内存覆盖 MongoDB 权威档；同时 GM 可在 Admin 后台（`POST /api/gm/characters/{id}/evict-discard` → `AdminActionEvictDiscardMemory`）对疑似内存异常的在线角色手动执行同款“抛弃内存强踢回档”。
   - **单角色邮箱卡死 / `Game` 进程崩溃**：先抓 `pprof/goroutine`；节点崩溃后由 etcd 租约摘除并在健康 `Game` 节点按需重建（高价值资产与两阶段领奖零丢失，常规坐标最多丢一个 5–8s 存盘窗口）。
 - **`World` 侧 Actor 异常**：
   - **`AvatarActor`**：重建后 `NeedsResync()` 自动向 `PlayerActor` 拉取 `AttrPullRequest` 全量快照，`connGen` 拦截旧连接污染；卡点时踢下线重进即可由 `SafeSpawnPoint` 恢复或回退安全点。

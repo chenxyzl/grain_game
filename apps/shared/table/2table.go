@@ -8,4 +8,7 @@ type Table struct {
 	ConditionTable *conditionTable `file:"条件.xlsx;条件"`
 	ConstTable     *constTable     `file:"常量.xlsx;常量"`
 	MailTable      *mailTable      `file:"邮件.xlsx;邮件"`
+	SkillTable     *skillTable     `file:"技能.xlsx;技能"`
+	MonsterTable   *monsterTable   `file:"怪物.xlsx;怪物"`
+	CityTable      *cityTable      `file:"主城.xlsx;主城"`
 }

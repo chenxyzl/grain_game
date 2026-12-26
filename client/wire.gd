@@ -2,6 +2,30 @@ extends RefCounted
 # Small protobuf wire adapter for the demo & formal auth/character protocol.
 # Keeps uint63/int63 IDs as native 64-bit GDScript integers.
 
+const AOI_CODEC_PROTOBUF := 0
+const AOI_CODEC_BITPACK := 1
+const AOI_CODEC_BITPACK_ZSTD := 2
+
+const AOI_PACK_MAGIC0 := 0x47 # 'G'
+const AOI_PACK_MAGIC1 := 0x41 # 'A'
+const AOI_PACK_VERSION := 1
+const AOI_HDR_FLAG_INIT := 1 << 0
+
+const AOI_FLAG_NPC := 1 << 0
+const AOI_FLAG_ABS_COORDS := 1 << 1
+const AOI_FLAG_HAS_APPEARANCE := 1 << 2
+const AOI_FLAG_HAS_HP := 1 << 3
+const AOI_FLAG_HAS_SPEED := 1 << 4
+const AOI_FLAG_HAS_REVISION := 1 << 5
+const AOI_FLAG_TIER2_LITE := 1 << 6
+const AOI_FLAG_HAS_HEADING := 1 << 7
+
+const AOI_PACK_FIXED_HDR_BYTES := 4
+const AOI_REL_COORD_PAIR_BYTES := 4
+const INT16_SIGN_BIT := 32768
+const INT16_MODULO := 65536
+const MASK_63_BITS := 0x7FFFFFFFFFFFFFFF
+
 static func put(buf: PackedByteArray, value: int):
 	var v := value
 	if v < 0:
@@ -441,6 +465,226 @@ static func decode_teleport_city_reply(payload: PackedByteArray) -> Dictionary:
 		"redirect_reason": decode_string(f.get(4, PackedByteArray())),
 		"x": signed(int(f.get(5, 0))),
 		"y": signed(int(f.get(6, 0))),
+	}
+
+static func encode_zigzag64(v: int) -> int:
+	return (v << 1) ^ (v >> 63)
+
+static func decode_zigzag64(u: int) -> int:
+	return ((u >> 1) & MASK_63_BITS) ^ -(u & 1)
+
+static func watch_area_req(enabled := true, accept_packed := true, accept_zstd := false) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if enabled:
+		field(buf, 1, 1)
+	if accept_packed:
+		field(buf, 2, 1)
+	if accept_zstd:
+		field(buf, 3, 1)
+	return buf
+
+static func _decode_nearby_proto(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	var has_app: bool = f.has(7) or f.has(8) or f.has(11)
+	var has_hp: bool = f.has(9) or f.has(10)
+	return {
+		"id": int(f.get(1, 0)),
+		"npc": int(f.get(2, 0)) == 1,
+		"x": signed(int(f.get(3, 0))),
+		"y": signed(int(f.get(4, 0))),
+		"speed_cm": int(f.get(5, 0)),
+		"revision": int(f.get(6, 0)),
+		"weapon_model": int(f.get(7, 0)),
+		"faction": int(f.get(8, 0)),
+		"hp": signed(int(f.get(9, 0))),
+		"max_hp": signed(int(f.get(10, 0))),
+		"mount_id": int(f.get(11, 0)),
+		"has_appearance": has_app,
+		"has_hp": has_hp,
+		"tier2_lite": false,
+		"heading": 0,
+		"has_heading": false,
+	}
+
+static func decode_area_delta_bitpack(raw: PackedByteArray) -> Dictionary:
+	if raw.size() < AOI_PACK_FIXED_HDR_BYTES:
+		return {"ok": false}
+	if raw[0] != AOI_PACK_MAGIC0 or raw[1] != AOI_PACK_MAGIC1 or raw[2] != AOI_PACK_VERSION:
+		return {"ok": false}
+	var h_flags: int = int(raw[3])
+	var r := new()
+	r.data = raw
+	r.offset = AOI_PACK_FIXED_HDR_BYTES
+
+	var seq: int = r.number()
+	var ox_u: int = r.number()
+	var oy_u: int = r.number()
+	var entered_n: int = r.number()
+	var updated_n: int = r.number()
+	var left_n: int = r.number()
+	if seq < 0 or ox_u < 0 or oy_u < 0 or entered_n < 0 or updated_n < 0 or left_n < 0:
+		return {"ok": false}
+	var origin_x: int = decode_zigzag64(ox_u)
+	var origin_y: int = decode_zigzag64(oy_u)
+
+	var entered: Array = []
+	var updated: Array = []
+	var left: Array = []
+
+	for group_idx in 2:
+		var count: int = entered_n if group_idx == 0 else updated_n
+		var dest: Array = entered if group_idx == 0 else updated
+		for _i in count:
+			if r.offset >= raw.size():
+				return {"ok": false}
+			var flags: int = int(raw[r.offset])
+			r.offset += 1
+			var uid: int = r.number()
+			if uid < 0:
+				return {"ok": false}
+			var x_val := 0
+			var y_val := 0
+			if (flags & AOI_FLAG_ABS_COORDS) != 0:
+				var xu: int = r.number()
+				var yu: int = r.number()
+				if xu < 0 or yu < 0:
+					return {"ok": false}
+				x_val = decode_zigzag64(xu)
+				y_val = decode_zigzag64(yu)
+			else:
+				if r.offset + AOI_REL_COORD_PAIR_BYTES > raw.size():
+					return {"ok": false}
+				var dx_u: int = int(raw[r.offset]) | (int(raw[r.offset + 1]) << 8)
+				var dy_u: int = int(raw[r.offset + 2]) | (int(raw[r.offset + 3]) << 8)
+				r.offset += AOI_REL_COORD_PAIR_BYTES
+				if dx_u >= INT16_SIGN_BIT:
+					dx_u -= INT16_MODULO
+				if dy_u >= INT16_SIGN_BIT:
+					dy_u -= INT16_MODULO
+				x_val = origin_x + dx_u
+				y_val = origin_y + dy_u
+			var has_heading: bool = (flags & AOI_FLAG_HAS_HEADING) != 0
+			var heading_val := 0
+			if has_heading:
+				if r.offset >= raw.size():
+					return {"ok": false}
+				heading_val = int(raw[r.offset])
+				r.offset += 1
+			var tier2_lite: bool = (flags & AOI_FLAG_TIER2_LITE) != 0
+			var speed_cm := 0
+			var revision := 0
+			var weapon_model := 0
+			var faction := 0
+			var mount_id := 0
+			var hp_val := 0
+			var max_hp_val := 0
+			var has_app := false
+			var has_hp := false
+			if not tier2_lite:
+				if (flags & AOI_FLAG_HAS_SPEED) != 0:
+					speed_cm = r.number()
+					if speed_cm < 0:
+						return {"ok": false}
+				if (flags & AOI_FLAG_HAS_REVISION) != 0:
+					revision = r.number()
+					if revision < 0:
+						return {"ok": false}
+				if (flags & AOI_FLAG_HAS_APPEARANCE) != 0:
+					has_app = true
+					weapon_model = r.number()
+					faction = r.number()
+					mount_id = r.number()
+					if weapon_model < 0 or faction < 0 or mount_id < 0:
+						return {"ok": false}
+				if (flags & AOI_FLAG_HAS_HP) != 0:
+					has_hp = true
+					var hpu: int = r.number()
+					var mhpu: int = r.number()
+					if hpu < 0 or mhpu < 0:
+						return {"ok": false}
+					hp_val = decode_zigzag64(hpu)
+					max_hp_val = decode_zigzag64(mhpu)
+			dest.append({
+				"id": uid,
+				"npc": (flags & AOI_FLAG_NPC) != 0,
+				"x": x_val,
+				"y": y_val,
+				"speed_cm": speed_cm,
+				"revision": revision,
+				"weapon_model": weapon_model,
+				"faction": faction,
+				"mount_id": mount_id,
+				"hp": hp_val,
+				"max_hp": max_hp_val,
+				"has_appearance": has_app,
+				"has_hp": has_hp,
+				"tier2_lite": tier2_lite,
+				"heading": heading_val,
+				"has_heading": has_heading,
+			})
+
+	for _l in left_n:
+		if r.offset >= raw.size():
+			return {"ok": false}
+		var lf: int = int(raw[r.offset])
+		r.offset += 1
+		var lid: int = r.number()
+		if lid < 0:
+			return {"ok": false}
+		left.append({
+			"id": lid,
+			"npc": (lf & AOI_FLAG_NPC) != 0,
+		})
+
+	return {
+		"ok": true,
+		"sequence": seq,
+		"initial": (h_flags & AOI_HDR_FLAG_INIT) != 0,
+		"codec": AOI_CODEC_BITPACK,
+		"packed_bytes": raw.size(),
+		"entered": entered,
+		"updated": updated,
+		"left": left,
+	}
+
+static func decode_area_delta(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var seq: int = int(f.get(1, 0))
+	var initial: bool = int(f.get(2, 0)) == 1
+	var codec: int = int(f.get(7, AOI_CODEC_PROTOBUF))
+	var packed_arr = f.get(6, [])
+	var packed_raw := PackedByteArray()
+	if packed_arr is Array and not packed_arr.is_empty():
+		packed_raw = packed_arr[packed_arr.size() - 1]
+	if codec == AOI_CODEC_BITPACK and not packed_raw.is_empty():
+		var bp := decode_area_delta_bitpack(packed_raw)
+		if not bool(bp.get("ok", false)):
+			return {"ok": false}
+		bp["raw_bytes"] = payload.size()
+		return bp
+	var entered: Array = []
+	for raw in f.get(3, []):
+		entered.append(_decode_nearby_proto(raw))
+	var updated: Array = []
+	for raw in f.get(4, []):
+		updated.append(_decode_nearby_proto(raw))
+	var left: Array = []
+	for raw in f.get(5, []):
+		var lf := new().decode(raw)
+		left.append({
+			"id": int(lf.get(1, 0)),
+			"npc": int(lf.get(2, 0)) == 1,
+		})
+	return {
+		"ok": true,
+		"sequence": seq,
+		"initial": initial,
+		"codec": AOI_CODEC_PROTOBUF,
+		"raw_bytes": payload.size(),
+		"packed_bytes": 0,
+		"entered": entered,
+		"updated": updated,
+		"left": left,
 	}
 
 static func decode_reddot_entries(payload: PackedByteArray) -> Dictionary:

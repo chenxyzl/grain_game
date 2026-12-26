@@ -174,7 +174,7 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked)
+				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked, opt.AcceptZstd)
 			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}
@@ -276,7 +276,7 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked)
+				st.sock.watch(watch, &g.cache, g.interest, g.notifyInterestChanged, uid, g.aoiPolicy, opt.AcceptPacked, opt.AcceptZstd)
 			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}

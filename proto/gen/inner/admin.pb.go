@@ -230,25 +230,28 @@ func (x *PlayerAdminOp) GetPayload() []byte {
 // OpsRuntimeConfig broadcasts live operational parameter updates (including RPC circuit breakers)
 // to Gate and World nodes.
 type OpsRuntimeConfig struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Target            string                 `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"` // "gate" | "world" | "all"
-	HasAllowGuest     bool                   `protobuf:"varint,2,opt,name=has_allow_guest,json=hasAllowGuest,proto3" json:"has_allow_guest,omitempty"`
-	AllowGuest        bool                   `protobuf:"varint,3,opt,name=allow_guest,json=allowGuest,proto3" json:"allow_guest,omitempty"`
-	HasCellCap        bool                   `protobuf:"varint,4,opt,name=has_cell_cap,json=hasCellCap,proto3" json:"has_cell_cap,omitempty"`
-	CellCap           int32                  `protobuf:"varint,5,opt,name=cell_cap,json=cellCap,proto3" json:"cell_cap,omitempty"`
-	HasSafeCap        bool                   `protobuf:"varint,6,opt,name=has_safe_cap,json=hasSafeCap,proto3" json:"has_safe_cap,omitempty"`
-	SafeCap           int32                  `protobuf:"varint,7,opt,name=safe_cap,json=safeCap,proto3" json:"safe_cap,omitempty"`
-	BroadcastNotice   string                 `protobuf:"bytes,8,opt,name=broadcast_notice,json=broadcastNotice,proto3" json:"broadcast_notice,omitempty"`
-	HasDisabledRpcIds bool                   `protobuf:"varint,9,opt,name=has_disabled_rpc_ids,json=hasDisabledRpcIds,proto3" json:"has_disabled_rpc_ids,omitempty"`
-	DisabledRpcIds    []int32                `protobuf:"varint,10,rep,packed,name=disabled_rpc_ids,json=disabledRpcIds,proto3" json:"disabled_rpc_ids,omitempty"`
-	HasLogLevel       bool                   `protobuf:"varint,11,opt,name=has_log_level,json=hasLogLevel,proto3" json:"has_log_level,omitempty"`
-	LogLevel          string                 `protobuf:"bytes,12,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
-	HasReloadTable    bool                   `protobuf:"varint,13,opt,name=has_reload_table,json=hasReloadTable,proto3" json:"has_reload_table,omitempty"`
-	TableVersion      string                 `protobuf:"bytes,14,opt,name=table_version,json=tableVersion,proto3" json:"table_version,omitempty"`
-	TableSha256       string                 `protobuf:"bytes,15,opt,name=table_sha256,json=tableSha256,proto3" json:"table_sha256,omitempty"`
-	TableDir          string                 `protobuf:"bytes,16,opt,name=table_dir,json=tableDir,proto3" json:"table_dir,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Target             string                 `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"` // "gate" | "world" | "all"
+	HasAllowGuest      bool                   `protobuf:"varint,2,opt,name=has_allow_guest,json=hasAllowGuest,proto3" json:"has_allow_guest,omitempty"`
+	AllowGuest         bool                   `protobuf:"varint,3,opt,name=allow_guest,json=allowGuest,proto3" json:"allow_guest,omitempty"`
+	HasCellCap         bool                   `protobuf:"varint,4,opt,name=has_cell_cap,json=hasCellCap,proto3" json:"has_cell_cap,omitempty"`
+	CellCap            int32                  `protobuf:"varint,5,opt,name=cell_cap,json=cellCap,proto3" json:"cell_cap,omitempty"`
+	HasSafeCap         bool                   `protobuf:"varint,6,opt,name=has_safe_cap,json=hasSafeCap,proto3" json:"has_safe_cap,omitempty"`
+	SafeCap            int32                  `protobuf:"varint,7,opt,name=safe_cap,json=safeCap,proto3" json:"safe_cap,omitempty"`
+	BroadcastNotice    string                 `protobuf:"bytes,8,opt,name=broadcast_notice,json=broadcastNotice,proto3" json:"broadcast_notice,omitempty"`
+	HasDisabledRpcIds  bool                   `protobuf:"varint,9,opt,name=has_disabled_rpc_ids,json=hasDisabledRpcIds,proto3" json:"has_disabled_rpc_ids,omitempty"`
+	DisabledRpcIds     []int32                `protobuf:"varint,10,rep,packed,name=disabled_rpc_ids,json=disabledRpcIds,proto3" json:"disabled_rpc_ids,omitempty"`
+	HasLogLevel        bool                   `protobuf:"varint,11,opt,name=has_log_level,json=hasLogLevel,proto3" json:"has_log_level,omitempty"`
+	LogLevel           string                 `protobuf:"bytes,12,opt,name=log_level,json=logLevel,proto3" json:"log_level,omitempty"`
+	HasReloadTable     bool                   `protobuf:"varint,13,opt,name=has_reload_table,json=hasReloadTable,proto3" json:"has_reload_table,omitempty"`
+	TableVersion       string                 `protobuf:"bytes,14,opt,name=table_version,json=tableVersion,proto3" json:"table_version,omitempty"`
+	TableSha256        string                 `protobuf:"bytes,15,opt,name=table_sha256,json=tableSha256,proto3" json:"table_sha256,omitempty"`
+	TableDir           string                 `protobuf:"bytes,16,opt,name=table_dir,json=tableDir,proto3" json:"table_dir,omitempty"`
+	HasReloadHotscript bool                   `protobuf:"varint,17,opt,name=has_reload_hotscript,json=hasReloadHotscript,proto3" json:"has_reload_hotscript,omitempty"`
+	HotscriptJson      []byte                 `protobuf:"bytes,18,opt,name=hotscript_json,json=hotscriptJson,proto3" json:"hotscript_json,omitempty"`
+	HotscriptSha256    string                 `protobuf:"bytes,19,opt,name=hotscript_sha256,json=hotscriptSha256,proto3" json:"hotscript_sha256,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *OpsRuntimeConfig) Reset() {
@@ -393,6 +396,27 @@ func (x *OpsRuntimeConfig) GetTableDir() string {
 	return ""
 }
 
+func (x *OpsRuntimeConfig) GetHasReloadHotscript() bool {
+	if x != nil {
+		return x.HasReloadHotscript
+	}
+	return false
+}
+
+func (x *OpsRuntimeConfig) GetHotscriptJson() []byte {
+	if x != nil {
+		return x.HotscriptJson
+	}
+	return nil
+}
+
+func (x *OpsRuntimeConfig) GetHotscriptSha256() string {
+	if x != nil {
+		return x.HotscriptSha256
+	}
+	return ""
+}
+
 var File_inner_admin_proto protoreflect.FileDescriptor
 
 const file_inner_admin_proto_rawDesc = "" +
@@ -415,7 +439,7 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\boperator\x18\x03 \x01(\tR\boperator\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x12\x18\n" +
-	"\apayload\x18\x05 \x01(\fR\apayload\"\xc3\x04\n" +
+	"\apayload\x18\x05 \x01(\fR\apayload\"\xc7\x05\n" +
 	"\x10OpsRuntimeConfig\x12\x16\n" +
 	"\x06target\x18\x01 \x01(\tR\x06target\x12&\n" +
 	"\x0fhas_allow_guest\x18\x02 \x01(\bR\rhasAllowGuest\x12\x1f\n" +
@@ -436,7 +460,10 @@ const file_inner_admin_proto_rawDesc = "" +
 	"\x10has_reload_table\x18\r \x01(\bR\x0ehasReloadTable\x12#\n" +
 	"\rtable_version\x18\x0e \x01(\tR\ftableVersion\x12!\n" +
 	"\ftable_sha256\x18\x0f \x01(\tR\vtableSha256\x12\x1b\n" +
-	"\ttable_dir\x18\x10 \x01(\tR\btableDirB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\ttable_dir\x18\x10 \x01(\tR\btableDir\x120\n" +
+	"\x14has_reload_hotscript\x18\x11 \x01(\bR\x12hasReloadHotscript\x12%\n" +
+	"\x0ehotscript_json\x18\x12 \x01(\fR\rhotscriptJson\x12)\n" +
+	"\x10hotscript_sha256\x18\x13 \x01(\tR\x0fhotscriptSha256B Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_admin_proto_rawDescOnce sync.Once

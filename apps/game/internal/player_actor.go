@@ -45,6 +45,7 @@ type Player struct {
 	cancelTick          context.CancelFunc
 	onFlush             func(mode iface.SaveMode) error
 	onIdleStop          func()
+	onPanicKick         func(accountID identity.AccountID, reason string)
 	onPushRedDot        func(notify *ret.RedDotNotify)
 	saveInterval        time.Duration
 	idleTimeout         time.Duration
@@ -62,6 +63,7 @@ type Player struct {
 	sessionLeaseUntil   time.Time
 	sessionDisconnected bool
 	ephemeralAdmin      bool
+	discardOnStop       bool
 }
 
 func NewPlayer() *Player {
@@ -384,6 +386,24 @@ func (p *Player) FlushRedDots() {
 	}
 }
 
+// EvictDiscardMemory marks this PlayerActor to skip PreStop SaveAll, kicks the active session
+// offline, and stops the actor so potentially corrupted in-memory state can never overwrite MongoDB.
+func (p *Player) EvictDiscardMemory(reason string) {
+	if p == nil {
+		return
+	}
+	p.discardOnStop = true
+	p.safeLogger().Error("player actor evicting with memory discard (skipping SaveAll)",
+		"charId", p.CharID(),
+		"accountId", p.AccountID(),
+		"reason", reason,
+	)
+	if accID := p.AccountID(); accID > 0 && p.onPanicKick != nil {
+		p.onPanicKick(accID, reason)
+	}
+	p.RequestStop()
+}
+
 func (p *Player) PreStop() {
 	if p.cancelTick != nil {
 		p.cancelTick()
@@ -391,6 +411,10 @@ func (p *Player) PreStop() {
 	}
 	for m := range p.RangeModules() {
 		m.OnPreStop()
+	}
+	if p.discardOnStop {
+		p.safeLogger().Warn("player PreStop skipped SaveAll due to discardOnStop", "charId", p.CharID())
+		return
 	}
 	if p.onFlush != nil {
 		// Ephemeral admin-loaded offline actors already flushed their mutations via SaveDirty;

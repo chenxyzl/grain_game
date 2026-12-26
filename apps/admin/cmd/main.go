@@ -12,6 +12,7 @@ import (
 	"grain_game/apps/admin/internal"
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/runner"
@@ -125,6 +126,15 @@ func main() {
 			}
 		}
 
+		var ledgerSvc *economy.LedgerService
+		if db := store.Database(); db != nil {
+			lCtx, lCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if lStore, lErr := economy.NewMongoStore(lCtx, db); lErr == nil {
+				ledgerSvc, _ = economy.NewLedgerService(lStore, nil)
+			}
+			lCancel()
+		}
+
 		useTLS := adminCfg.TLSCert != "" && adminCfg.TLSKey != ""
 		console, err := internal.NewServer(internal.ServerOptions{
 			Store:                 store,
@@ -132,6 +142,7 @@ func main() {
 			Limiter:               limiter,
 			Auth:                  authBackend,
 			Cluster:               clusterBackend,
+			Ledger:                ledgerSvc,
 			MetricsTargets:        targets,
 			SessionSecret:         sessionSecret,
 			SessionIdleTTL:        idleTTL,

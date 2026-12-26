@@ -16,6 +16,7 @@ import (
 // MongoAdminStore 基于 MongoDB 持久化后台管理员、角色、API Key 与双人审批工单（全无业务锁）。
 type MongoAdminStore struct {
 	client       *mongo.Client
+	db           *mongo.Database
 	users        *mongo.Collection
 	roles        *mongo.Collection
 	apiKeys      *mongo.Collection
@@ -23,11 +24,20 @@ type MongoAdminStore struct {
 	transferApps *mongo.Collection
 }
 
+// Database exposes the shared MongoDB database handle for co-located read-only Ops governance (e.g., economy reconciliation).
+func (s *MongoAdminStore) Database() *mongo.Database {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
+
 // NewMongoAdminStore 初始化治理集合并自动创建唯一索引与查询索引。
 func NewMongoAdminStore(ctx context.Context, client *mongo.Client, dbName string) (*MongoAdminStore, error) {
 	db := client.Database(dbName)
 	s := &MongoAdminStore{
 		client:       client,
+		db:           db,
 		users:        db.Collection("admin_users"),
 		roles:        db.Collection("admin_roles"),
 		apiKeys:      db.Collection("admin_api_keys"),

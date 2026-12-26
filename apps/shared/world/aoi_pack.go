@@ -97,6 +97,12 @@ func QuantizeHeading(dx, dy int32) uint8 {
 // int16 relative centimeter coordinates, uint8 heading, status bitmasks, and optional zstd compression.
 // Returns (payload, codec, error).
 func EncodeAreaDeltaPacked(delta *ret.AreaDelta, originX, originY int32, meta map[ID]AOIPackMeta) ([]byte, uint32, error) {
+	return EncodeAreaDeltaPackedWithOptions(delta, originX, originY, meta, true)
+}
+
+// EncodeAreaDeltaPackedWithOptions encodes an AreaDelta into quantized bit-packed binary format,
+// applying zstd compression only when allowZstd is true and payload size >= aoiZstdMinBytes.
+func EncodeAreaDeltaPackedWithOptions(delta *ret.AreaDelta, originX, originY int32, meta map[ID]AOIPackMeta, allowZstd bool) ([]byte, uint32, error) {
 	if delta == nil {
 		return nil, AOICodecProtobuf, errInvalidPackedAOI
 	}
@@ -130,7 +136,7 @@ func EncodeAreaDeltaPacked(delta *ret.AreaDelta, originX, originY int32, meta ma
 		buf = binary.AppendUvarint(buf, l.Id)
 	}
 
-	if len(buf) >= aoiZstdMinBytes {
+	if allowZstd && len(buf) >= aoiZstdMinBytes {
 		enc := zstdEncPool.Get().(*zstd.Encoder)
 		compressed := enc.EncodeAll(buf, make([]byte, 0, len(buf)))
 		zstdEncPool.Put(enc)

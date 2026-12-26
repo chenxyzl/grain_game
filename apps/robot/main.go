@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/chenxyzl/aconn"
 	"google.golang.org/protobuf/proto"
+	"grain_game/apps/shared/security"
 	"grain_game/proto/gen/ret"
 	"log"
 	"os"
@@ -30,11 +31,17 @@ func main() {
 	cross := flag.Bool("cross-node", false, "verify east-west round trip in an empty world")
 	watch := flag.Bool("watch", false, "verify stationary AOI observer sees a patrolling NPC")
 	cityCheck := flag.Bool("city-check", false, "verify layerless multi-city list & free teleportation")
+	kcpMigrate := flag.Bool("kcp-migrate", false, "verify QUIC-style KCP/UDP Wi-Fi->5G seamless address migration")
 	connections := flag.Int("connections", 0, "run one Gate heartbeat burst")
 	players := flag.Int("players", 0, "concurrent moving AOI subscribers")
 	steps := flag.Int("steps", 40, "movement requests per player")
 	ramp := flag.String("ramp", "", "comma-separated staged player counts (e.g. 16,64,256,1000)")
 	flag.Parse()
+
+	if *kcpMigrate {
+		runKCPMigrateCheck(*kcpAddr, *kcpKey)
+		return
+	}
 
 	guestURL := *endpoint
 	if guestURL == "" {
@@ -258,6 +265,51 @@ func runFormal(opt formalOptions, cross, watch bool) {
 		log.Fatalf("get user info failed: %v", err)
 	}
 	fmt.Printf("transport=%s account=%d char=%d name=%s\n", fc.conn.Transport(), fc.auth.AccountId, info.Base.Uid, info.Base.Name)
+}
+
+const (
+	kcpMigrateProbeSessionID uint64 = 0x677261696E6D6967
+	kcpMigrateWiFiPayload           = "wifi-probe"
+	kcpMigrate5GPayload             = "5g-probe"
+	kcpMigrateAckPrefix             = "mig-ok:"
+)
+
+func runKCPMigrateCheck(addr, key string) {
+	if addr == "" {
+		addr = "127.0.0.1:8447"
+	}
+	if key == "" {
+		key = os.Getenv("GRAIN_GATE_KCP_KEY")
+	}
+	if key == "" {
+		log.Fatal("kcp migration check requires -kcp-key or GRAIN_GATE_KCP_KEY")
+	}
+	cli, err := security.NewMigratingClientConn(addr, kcpMigrateProbeSessionID, []byte(key))
+	if err != nil {
+		log.Fatalf("kcp migrate dial failed: %v", err)
+	}
+	defer cli.Close()
+
+	if err := cli.Send([]byte(kcpMigrateWiFiPayload)); err != nil {
+		log.Fatalf("kcp wifi send failed: %v", err)
+	}
+	rep1, err := cli.Recv(2 * time.Second)
+	if err != nil || string(rep1) != kcpMigrateAckPrefix+kcpMigrateWiFiPayload {
+		log.Fatalf("kcp wifi recv mismatch: rep=%q err=%v", string(rep1), err)
+	}
+
+	oldLocal, newLocal, err := cli.MigrateSocket()
+	if err != nil || oldLocal == newLocal {
+		log.Fatalf("kcp socket migration failed: old=%s new=%s err=%v", oldLocal, newLocal, err)
+	}
+	if err := cli.Send([]byte(kcpMigrate5GPayload)); err != nil {
+		log.Fatalf("kcp 5g send failed: %v", err)
+	}
+	rep2, err := cli.Recv(2 * time.Second)
+	if err != nil || string(rep2) != kcpMigrateAckPrefix+kcpMigrate5GPayload {
+		log.Fatalf("kcp 5g recv mismatch after migration: rep=%q err=%v", string(rep2), err)
+	}
+	fmt.Printf("KCP MIGRATE OK addr=%s old=%s new=%s\n", addr, oldLocal, newLocal)
 }
 
 func verifyPatrol(pkt *aconn.ClientConn) {

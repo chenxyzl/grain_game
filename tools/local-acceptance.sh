@@ -31,6 +31,7 @@ AUTH_PORT="${GRAIN_AUTH_PORT:-8443}"
 GATE_PORT="${GRAIN_GATE_PORT:-8444}"
 GATE_TCP_PORT="${GRAIN_GATE_TCP_PORT:-8445}"
 GATE_KCP_PORT="${GRAIN_GATE_KCP_PORT:-8446}"
+GATE_KCP_MIGRATE_PORT="${GRAIN_GATE_KCP_MIGRATE_PORT:-8447}"
 ADMIN_PORT="${GRAIN_ADMIN_PORT:-8450}"
 METRICS_GATE_PORT="19101"
 METRICS_GAME_PORT="19102"
@@ -101,6 +102,7 @@ GRAIN_METRICS_ADDR="127.0.0.1:${METRICS_GATE_PORT}" \
 GRAIN_GATE_PORT="$GATE_PORT" \
 GRAIN_GATE_TCP_PORT="$GATE_TCP_PORT" \
 GRAIN_GATE_KCP_PORT="$GATE_KCP_PORT" \
+GRAIN_GATE_KCP_MIGRATE_PORT="$GATE_KCP_MIGRATE_PORT" \
 GRAIN_GATE_KCP_KEY="$GATE_KCP_KEY" \
 GRAIN_GATE_TLS_CERT="$CERT" \
 GRAIN_GATE_TLS_KEY="$KEY" \
@@ -131,6 +133,7 @@ fi
 ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport ws -cross-node
 ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport tcp -cross-node
 GRAIN_GATE_KCP_KEY="$GATE_KCP_KEY" ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport kcp -cross-node
+GRAIN_GATE_KCP_KEY="$GATE_KCP_KEY" ./robot -kcp-migrate -kcp-addr "127.0.0.1:${GATE_KCP_MIGRATE_PORT}"
 ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport tcp -city-check
 
 echo "=== [2/4] C04 Fault Injection: kill -9 World-East & Measure Recovery RTO ==="
@@ -168,7 +171,11 @@ done
 echo "  Healthz/Readyz probes: Gate/Game/World-East/World-West ALL 204 OK"
 echo "  Key Prometheus counters snapshot:"
 curl -fsS "http://127.0.0.1:${METRICS_WORLD_EAST_PORT}/metrics" | grep -E '^grain_(ghost_syncs|ghost_handovers|hysteresis_suppressed|region_migrations|area_batches)_total' || true
-curl -fsS "http://127.0.0.1:${METRICS_GATE_PORT}/metrics" | grep -E '^grain_(area_pushes|gate_area_batches_pruned|ws_bytes|rpc_requests_total)' | head -n 10 || true
+curl -fsS "http://127.0.0.1:${METRICS_GATE_PORT}/metrics" | grep -E '^grain_(area_pushes|gate_area_batches_pruned|kcp_migrations_total|ws_bytes|rpc_requests_total)' | head -n 12 || true
+if ! curl -fsS "http://127.0.0.1:${METRICS_GATE_PORT}/metrics" | grep -Eq '^grain_kcp_migrations_total [1-9]'; then
+    echo "FAIL: expected grain_kcp_migrations_total >= 1 on Gate metrics!" >&2
+    exit 1
+fi
 
 python3 -c 'import yaml; d=yaml.safe_load(open("../deploy/monitoring/alerts.yml")); print("  alerts.yml valid: groups=%d rules=%d" % (len(d["groups"]), sum(len(g["rules"]) for g in d["groups"])))'
 

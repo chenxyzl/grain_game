@@ -514,7 +514,7 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
     - `Tier 2`（`40..80m` 远景人群）：`2Hz` 仅同步位置与朝向；
   - 令牌桶式单连接下行预算（`[gate].aoiBudgetBytesPerSec = 24576`，支持 `GRAIN_GATE_AOI_BUDGET_BYTES_PER_SEC`）配合饥饿优先级累加器调度：`Left` 永远优先清除防幽灵，超预算更新延迟至后续帧并递增饥饿分确保公平收敛、绝不撑爆弱网缓冲区（计数至 `grain_aoi_budget_deferred_total`）。
 - **相对原点量化、位打包与 zstd 压缩（[aoi_pack.go](../apps/shared/world/aoi_pack.go)、[move.proto](../proto/file/ret/move.proto)）**：
-  - `WatchArea.Request.accept_packed = true` 时，Gate 将 `AreaDelta` 编码为紧凑 `packed_snapshot`（相对原点 `int16` 厘米定点数 + 超距自动 `svarint` 绝对坐标回退 + `uint8` 朝向 + 8-bit 实体属性掩码 + `Tier2Lite` 精简模式 + `>= 96B` 自动 `zstd` 压缩），120 实体批次实测较原生 Protobuf 降低 **74.6%** 下行带宽（统计至 `grain_aoi_packed_bytes_saved_total`）。
+  - `WatchArea.Request.accept_packed = true` 时，Gate 将 `AreaDelta` 编码为紧凑 `packed_snapshot`（相对原点 `int16` 厘米定点数 + 超距自动 `svarint` 绝对坐标回退 + `uint8` 朝向 + 8-bit 实体属性掩码 + `Tier2Lite` 精简模式），并按 `WatchArea.Request.accept_zstd` 协商是否启用 `zstd`（Go/原生客户端设 `true` 在 `>= 96B` 时自动压至 `codec=2`；Godot 纯 GDScript 客户端设 `false` 直收 `codec=1` 原生位打包快照），120 实体批次实测较原生 Protobuf 降低 **74.6%** 下行带宽（统计至 `grain_aoi_packed_bytes_saved_total`）。
 
 ## E04 固定 Tick 500ms 延迟补偿、GAS 技能状态机与 3D NavMesh
 
@@ -548,12 +548,19 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 
 面向移动端弱网无缝切换、全链路分布式诊断与外挂/刷金安全防护（业务代码 0 锁）：
 
-- **QUIC 风格 KCP/UDP Wi-Fi↔5G 无感连接迁移（[kcp_migration.go](../apps/shared/security/kcp_migration.go)）**：
+- **QUIC 风格 KCP/UDP Wi-Fi↔5G 无感连接迁移（[kcp_migration.go](../apps/shared/security/kcp_migration.go)、[gate.go](../apps/gate/internal/gate.go)）**：
   - `MigratingPacketConn` 在 KCP 报文外层封装 36B 认证头（`SessionID + 64-bit Seq + 128-bit HMAC-SHA256`），内置 64-bit 滑动防重放窗口；
   - 向上层 KCP 会话暴露稳定的逻辑地址 `VirtualSessionAddr{SessionID}`，当客户端从 Wi-Fi 切至 5G 导致真实 UDP 源 IP/端口变更时，校验 HMAC 与序号后自动原子刷新真实对端路由（计数至 `grain_kcp_migrations_total`），上层 KCP ARQ 零断线、零重连；伪造 HMAC 或重放报文直接静默丢弃。
+  - `bin/gate` 已支持通过 `[gate].kcpMigratePort`（`GRAIN_GATE_KCP_MIGRATE_PORT`）直接开启独立迁移监听端口，配合 `bin/robot -kcp-migrate` 完成端到端源端口切换验证。
 - **OpenTelemetry OTLP/HTTP 全链路追踪导出器（[otel.go](../apps/shared/traceid/otel.go)、[runner.go](../apps/shared/runner/runner.go)、[base.toml](../config/base.toml) `[telemetry]`）**：
   - 支持标准 W3C `traceparent`（`00-<traceId>-<spanId>-01`）编解码与异步无阻塞 `OTLPExporter`（有界队列、满载丢弃不阻塞 Actor、批量 POST 标准 `ExportTraceServiceRequest` JSON 至 `/v1/traces`）；
   - 已在 `runner.RunWithSetup` 全局集成，配置 `[telemetry].otlpEndpoint`（或 `GRAIN_OTLP_ENDPOINT`）即可零代码改动自动贯通全集群 9 类服务 Span 导出并统计 `grain_otlp_spans_exported_total`。
-- **反作弊行为风控评分与确定性回放审计（[detector.go](../apps/shared/anticheat/detector.go)）**：
+- **反作弊行为风控评分与确定性回放审计（[detector.go](../apps/shared/anticheat/detector.go)、[behavior.go](../apps/world/internal/scene/behavior.go)）**：
   - 无锁单角色 `CharacterDetector` 覆盖移动反作弊（超速、瞬移、联动 E04 `NavMesh.ValidatePoint3D` 的 3D 悬空/穿墙）与经济风控（滑动窗口刷金爆发、高频交易洗钱循环），按半衰期衰减风险分并分级处置（`None → AuditLog → Throttle → Kick`）；
-  - 内置 128 帧定长环形确定性行为回放缓冲，支持一键导出 JSON 证据流供 GM/安全团队复核。
+  - 内置 128 帧定长环形确定性行为回放缓冲，触发告警时由 World `behavior` 自动写入 `eventlog.CategoryBehavior`（`anticheat_alert`），供 Admin 高级治理后台实时检索与导出 JSON 证据流复核。
+
+## 全量内容配表、异常内存抛弃与高级治理控制台收口
+
+- **`PlayerActor` 内存异常抛弃停机（[player_actor.go](../apps/game/internal/player_actor.go)、[player_life.go](../apps/game/internal/player_life.go)、[admin_actor.go](../apps/game/internal/admin_actor.go)）**：`Player` 新增 `discardOnStop` 与 `EvictDiscardMemory(reason)`；当 `onTick` 捕获未预期模块 panic 或收到 GM `evict_discard_memory`（`POST /api/gm/characters/{id}/evict-discard`）时，立即踢下线并 `Poison` 退出且在 `PreStop()` 跳过 `SaveAll`，彻底阻断异常内存覆盖 MongoDB 权威档。
+- **核心玩法全量 Excel 配表化与 World 热更接入（[skill_table.go](../apps/shared/table/skill_table.go)、[monster_table.go](../apps/shared/table/monster_table.go)、[city_table.go](../apps/shared/table/city_table.go)、[apps/world/cmd/main.go](../apps/world/cmd/main.go)）**：新增 [table/技能.xlsx](../table/技能.xlsx)、[table/怪物.xlsx](../table/怪物.xlsx)、[table/主城.xlsx](../table/主城.xlsx)（全仓共 9 张业务配表 + `别名.xlsx`），接入 `combat.NewDefaultEngine()` 与 `world.DefaultCityCatalog()`，并在 `bin/world` 启动期加载配表且开启 `opsagent` `EnableTableReload: true` 与 `DefaultTableDir`。
+- **Admin E05/E06 高级治理接口与 Vue 3 面板（[handlers_advanced.go](../apps/admin/internal/handlers_advanced.go)、[AdvancedGovernanceView.vue](../web/admin/src/views/ops/AdvancedGovernanceView.vue)）**：新增 `GET /api/ops/hotscript/status`、`POST /api/ops/hotscript/reload`（集群广播 `OpsRuntimeConfig.has_reload_hotscript`）、`GET /api/ops/economy/reconcile`（复用 MongoDB `economy.LedgerService` 实时双式账本对账）、`GET /api/ops/anticheat/alerts`（检索 `anticheat_alert` 与 128 帧回放流）及 `POST /api/gm/characters/{id}/evict-discard`，并在 Vue 3 后台新增「高级治理（HotScript / 账本 / 反作弊）」页面与玩家管理紧急回档按钮。

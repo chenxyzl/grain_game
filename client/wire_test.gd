@@ -69,5 +69,81 @@ func _init():
 	var rd_dec := Wire.decode_reddot_entries(rd_msg)
 	assert(int(rd_dec.get(1, 0)) == 3, "reddot decode failed")
 
+	# 5. WatchArea BitPack request flags (accept_packed=true, accept_zstd=false)
+	var wa_req := Wire.watch_area_req(true, true, false)
+	var wa_dec := wire.decode(wa_req)
+	assert(int(wa_dec.get(1, 0)) == 1 and int(wa_dec.get(2, 0)) == 1 and int(wa_dec.get(3, 0)) == 0, "watch_area_req failed")
+
+	# 6. Quantized BitPack AreaDelta decode round-trip (relative int16, abs fallback, Tier2Lite, heading, Left)
+	var bp := PackedByteArray([
+		Wire.AOI_PACK_MAGIC0,
+		Wire.AOI_PACK_MAGIC1,
+		Wire.AOI_PACK_VERSION,
+		Wire.AOI_HDR_FLAG_INIT,
+	])
+	Wire.put(bp, 7) # sequence = 7
+	Wire.put(bp, Wire.encode_zigzag64(1000)) # originX = 1000
+	Wire.put(bp, Wire.encode_zigzag64(-2000)) # originY = -2000
+	Wire.put(bp, 2) # enteredCount = 2
+	Wire.put(bp, 1) # updatedCount = 1
+	Wire.put(bp, 1) # leftCount = 1
+
+	# Entered[0]: Player relative int16 (-350, +420), heading=64, speed=600, rev=9, appearance(2,1,1), hp(850/1000)
+	var f0 := Wire.AOI_FLAG_HAS_HEADING | Wire.AOI_FLAG_HAS_SPEED | Wire.AOI_FLAG_HAS_REVISION | Wire.AOI_FLAG_HAS_APPEARANCE | Wire.AOI_FLAG_HAS_HP
+	bp.append(f0)
+	Wire.put(bp, 10001)
+	var dx0 := -350
+	var dy0 := 420
+	bp.append(dx0 & 0xFF); bp.append((dx0 >> 8) & 0xFF)
+	bp.append(dy0 & 0xFF); bp.append((dy0 >> 8) & 0xFF)
+	bp.append(64)
+	Wire.put(bp, 600)
+	Wire.put(bp, 9)
+	Wire.put(bp, 2); Wire.put(bp, 1); Wire.put(bp, 1)
+	Wire.put(bp, Wire.encode_zigzag64(850))
+	Wire.put(bp, Wire.encode_zigzag64(1000))
+
+	# Entered[1]: Far NPC with absolute coords (-50000, 45000) and Tier2Lite
+	var f1 := Wire.AOI_FLAG_NPC | Wire.AOI_FLAG_ABS_COORDS | Wire.AOI_FLAG_TIER2_LITE | Wire.AOI_FLAG_HAS_HEADING
+	bp.append(f1)
+	Wire.put(bp, 42)
+	Wire.put(bp, Wire.encode_zigzag64(-50000))
+	Wire.put(bp, Wire.encode_zigzag64(45000))
+	bp.append(128)
+
+	# Updated[0]: Player relative (+10, -20), no optional fields
+	bp.append(0)
+	Wire.put(bp, 10002)
+	var dx2 := 10
+	var dy2 := -20
+	bp.append(dx2 & 0xFF); bp.append((dx2 >> 8) & 0xFF)
+	bp.append(dy2 & 0xFF); bp.append((dy2 >> 8) & 0xFF)
+
+	# Left[0]: NPC #9
+	bp.append(Wire.AOI_FLAG_NPC)
+	Wire.put(bp, 9)
+
+	# Wrap inside AreaDelta protobuf envelope (field 1=seq, 2=initial, 6=packed_snapshot, 7=packed_codec)
+	var env := PackedByteArray()
+	Wire.field(env, 1, 7)
+	Wire.field(env, 2, 1)
+	Wire.bytes_field(env, 6, bp)
+	Wire.field(env, 7, Wire.AOI_CODEC_BITPACK)
+	var ad := Wire.decode_area_delta(env)
+	assert(bool(ad.get("ok", false)) == true, "bitpack decode ok failed")
+	assert(int(ad.get("sequence", 0)) == 7 and bool(ad.get("initial", false)) == true, "bitpack header mismatch")
+	assert(int(ad.get("codec", 0)) == Wire.AOI_CODEC_BITPACK, "bitpack codec mismatch")
+	var entered: Array = ad.get("entered", [])
+	assert(entered.size() == 2, "bitpack entered count mismatch")
+	var e0: Dictionary = entered[0]
+	assert(int(e0["id"]) == 10001 and not bool(e0["npc"]) and int(e0["x"]) == 650 and int(e0["y"]) == -1580, "bitpack rel coord mismatch")
+	assert(int(e0["heading"]) == 64 and int(e0["speed_cm"]) == 600 and int(e0["weapon_model"]) == 2 and int(e0["hp"]) == 850 and int(e0["max_hp"]) == 1000, "bitpack entity fields mismatch")
+	var e1: Dictionary = entered[1]
+	assert(int(e1["id"]) == 42 and bool(e1["npc"]) and bool(e1["tier2_lite"]) and int(e1["x"]) == -50000 and int(e1["y"]) == 45000 and int(e1["heading"]) == 128, "bitpack abs/tier2 mismatch")
+	var updated: Array = ad.get("updated", [])
+	assert(updated.size() == 1 and int(updated[0]["x"]) == 1010 and int(updated[0]["y"]) == -2020, "bitpack updated mismatch")
+	var left: Array = ad.get("left", [])
+	assert(left.size() == 1 and int(left[0]["id"]) == 9 and bool(left[0]["npc"]), "bitpack left mismatch")
+
 	print("WIRE COMPAT OK")
 	quit(0)

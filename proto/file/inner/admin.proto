@@ -46,4 +46,7 @@ message OpsRuntimeConfig {
   string table_version = 14;
   string table_sha256 = 15;
   string table_dir = 16;
+  bool has_reload_hotscript = 17;
+  bytes hotscript_json = 18;
+  string hotscript_sha256 = 19;
 }

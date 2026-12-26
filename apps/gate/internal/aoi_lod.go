@@ -228,6 +228,7 @@ type aoiEntityTrack struct {
 type aoiScheduler struct {
 	policy        AOIPolicy
 	acceptPacked  bool
+	acceptZstd    bool
 	tick          uint64
 	seq           uint64
 	initialized   bool
@@ -239,6 +240,10 @@ type aoiScheduler struct {
 }
 
 func newAOIScheduler(policy AOIPolicy, acceptPacked bool) *aoiScheduler {
+	return newAOISchedulerWithZstd(policy, acceptPacked, true)
+}
+
+func newAOISchedulerWithZstd(policy AOIPolicy, acceptPacked, acceptZstd bool) *aoiScheduler {
 	p := policy.normalized()
 	perTick := int64(p.BudgetBytesPerSec) / aoiTicksPerSecond
 	if perTick < aoiFrameHeaderOverhead+aoiEstBytesLegacyEntry {
@@ -251,6 +256,7 @@ func newAOIScheduler(policy AOIPolicy, acceptPacked bool) *aoiScheduler {
 	return &aoiScheduler{
 		policy:        p,
 		acceptPacked:  acceptPacked,
+		acceptZstd:    acceptZstd,
 		budgetBytes:   burst,
 		maxBurstBytes: burst,
 		bytesPerTick:  perTick,
@@ -472,7 +478,7 @@ func (s *aoiScheduler) step(origin world.Point, rows []*ret.Move_Nearby) (*ret.A
 	actualCost := int64(aoiFrameHeaderOverhead + len(delta.Left)*aoiEstBytesLeftEntry)
 	if s.acceptPacked {
 		legacySize := int64(proto.Size(delta))
-		packed, codec, err := world.EncodeAreaDeltaPacked(delta, origin.X, origin.Y, packMeta)
+		packed, codec, err := world.EncodeAreaDeltaPackedWithOptions(delta, origin.X, origin.Y, packMeta, s.acceptZstd)
 		if err == nil {
 			delta.Entered = nil
 			delta.Updated = nil

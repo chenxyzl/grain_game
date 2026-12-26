@@ -31,8 +31,10 @@ message Move {
 message WatchArea {
   message Request {
     bool enabled = 1;
-    // When true, Gate encodes AreaDelta into quantized bit-packed (+ optional zstd) packed_snapshot.
+    // When true, Gate encodes AreaDelta into quantized bit-packed packed_snapshot.
     bool accept_packed = 2;
+    // When true alongside accept_packed, allows zstd compression on larger packed batches.
+    bool accept_zstd = 3;
   }
   message Reply {}
 }

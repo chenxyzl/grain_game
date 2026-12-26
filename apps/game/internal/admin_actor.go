@@ -36,8 +36,9 @@ const (
 	AdminActionKickAccount     = "kick_account"
 	AdminActionKickAll           = "kick_all"
 	AdminActionBroadcastNotice   = "broadcast_notice"
-	AdminActionTransferCharacter = "transfer_character"
-	AdminActionSoftMergeServer   = "soft_merge_server"
+	AdminActionTransferCharacter  = "transfer_character"
+	AdminActionSoftMergeServer    = "soft_merge_server"
+	AdminActionEvictDiscardMemory = "evict_discard_memory"
 
 	AdminDeliveryBag          = "bag"
 	AdminDeliveryMail         = "mail"
@@ -102,6 +103,8 @@ func (h *AdminHandler) Handle(ctx context.Context, cmd *pbi.AdminCommand) *pbi.A
 		return h.handleGetCharacter(ctx, cmd)
 	case AdminActionDeleteCharacter:
 		return h.handleDeleteCharacter(ctx, cmd)
+	case AdminActionEvictDiscardMemory:
+		return h.handleEvictDiscardMemory(ctx, cmd)
 	case AdminActionGrantItem:
 		return h.handleGrantItem(ctx, cmd)
 	case AdminActionRevokeItem:
@@ -376,6 +379,38 @@ func buildOfflineCharacterSnapshot(c *model.Character) map[string]any {
 			Containers: containers,
 		},
 	}
+}
+
+func (h *AdminHandler) handleEvictDiscardMemory(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {
+	var req struct {
+		CharacterID int64  `json:"characterId"`
+		Reason      string `json:"reason"`
+	}
+	if err := json.Unmarshal(cmd.Payload, &req); err != nil || req.CharacterID <= 0 {
+		return errReply(400, "valid characterId required")
+	}
+	charID := identity.CharacterID(req.CharacterID)
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = AdminActionEvictDiscardMemory
+	}
+	// If character is offline, do not wake a cold PlayerActor unnecessarily.
+	if !h.isCharOnline(charID) {
+		return okReply(map[string]any{
+			"characterId": req.CharacterID,
+			"evicted":     false,
+			"saved":       false,
+			"note":        "character is not currently online",
+		})
+	}
+	rep := h.routePlayerOp(ctx, charID, cmd)
+	if rep == nil || rep.Code != 0 {
+		return rep
+	}
+	if h.leave != nil {
+		h.leave(charID, 0)
+	}
+	return rep
 }
 
 func (h *AdminHandler) handleDeleteCharacter(ctx context.Context, cmd *pbi.AdminCommand) *pbi.AdminReply {

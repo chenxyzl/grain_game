@@ -17,6 +17,7 @@ import (
 
 	"grain_game/apps/shared/authclient"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/eventlog"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/security"
@@ -87,6 +88,7 @@ type ServerOptions struct {
 	IdP                   IdentityProvider
 	Auth                  AuthBackend
 	Cluster               ClusterBackend
+	Ledger                *economy.LedgerService
 	MetricsTargets        []string
 	SessionSecret         string
 	SessionIdleTTL        time.Duration
@@ -229,6 +231,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/gm/accounts/{id}/characters", s.requirePerm(PermPlayerRead, s.handleGMListCharacters))
 	mux.HandleFunc("GET /api/gm/characters/{id}", s.requirePerm(PermPlayerRead, s.handleGMGetCharacter))
 	mux.HandleFunc("POST /api/gm/characters/{id}/delete", s.requirePerm(PermPlayerDelete, s.handleGMDeleteCharacter))
+	mux.HandleFunc("POST /api/gm/characters/{id}/evict-discard", s.requirePerm(PermPlayerModerate, s.handleGMEvictDiscardMemory))
 	mux.HandleFunc("POST /api/gm/characters/{id}/items/grant", s.requirePerm(PermPlayerAssetGrant, s.handleGMGrantItem))
 	mux.HandleFunc("POST /api/gm/characters/{id}/items/revoke", s.requirePerm(PermPlayerAssetGrant, s.handleGMRevokeItem))
 	mux.HandleFunc("POST /api/gm/characters/{id}/gold", s.requirePerm(PermPlayerAssetGrant, s.handleGMAdjustGold))
@@ -259,6 +262,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ops/mesh/split", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsMeshSplitCell))
 	mux.HandleFunc("POST /api/ops/mesh/merge", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsMeshMergeCells))
 	mux.HandleFunc("GET /api/ops/cities/status", s.requirePerm(PermOpsClusterRead, s.handleOpsCityStatus))
+	mux.HandleFunc("GET /api/ops/hotscript/status", s.requirePerm(PermOpsClusterRead, s.handleOpsHotScriptStatus))
+	mux.HandleFunc("POST /api/ops/hotscript/reload", s.requirePerm(PermOpsRuntimeConfig, s.handleOpsHotScriptReload))
+	mux.HandleFunc("GET /api/ops/economy/reconcile", s.requirePerm(PermOpsClusterRead, s.handleOpsEconomyReconcile))
+	mux.HandleFunc("GET /api/ops/anticheat/alerts", s.requirePerm(PermAuditRead, s.handleOpsAntiCheatAlerts))
 	mux.HandleFunc("POST /api/ops/transfer/character", s.requirePerm(PermOpsMaintenance, s.handleOpsTransferCharacter))
 	mux.HandleFunc("POST /api/ops/transfer/soft-merge", s.requirePerm(PermOpsMaintenance, s.handleOpsSoftMerge))
 	mux.HandleFunc("GET /api/ops/metrics", s.requirePerm(PermOpsClusterRead, s.handleOpsMetrics))

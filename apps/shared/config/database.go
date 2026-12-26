@@ -45,6 +45,7 @@ type GateSettings struct {
 	Port             string `json:"port"`
 	TCPPort          string `json:"tcpPort"`
 	KCPPort          string `json:"kcpPort"`
+	KCPMigratePort   string `json:"kcpMigratePort"`
 	KCPFEC           string `json:"kcpFec"`
 	KCPKey           string `json:"kcpKey"`
 	TLSCert          string `json:"tlsCert"`
@@ -185,6 +186,7 @@ func (d *databases) applyEnv() {
 		"GRAIN_GATE_PORT":              &d.Gate.Port,
 		"GRAIN_GATE_TCP_PORT":          &d.Gate.TCPPort,
 		"GRAIN_GATE_KCP_PORT":          &d.Gate.KCPPort,
+		"GRAIN_GATE_KCP_MIGRATE_PORT":  &d.Gate.KCPMigratePort,
 		"GRAIN_GATE_KCP_FEC":           &d.Gate.KCPFEC,
 		"GRAIN_GATE_KCP_KEY":           &d.Gate.KCPKey,
 		"GRAIN_GATE_TLS_CERT":          &d.Gate.TLSCert,

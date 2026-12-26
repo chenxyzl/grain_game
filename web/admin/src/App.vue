@@ -15,6 +15,7 @@ import OverviewView from '@/views/ops/OverviewView.vue'
 import ControlView from '@/views/ops/ControlView.vue'
 import MeshCityView from '@/views/ops/MeshCityView.vue'
 import TransferView from '@/views/ops/TransferView.vue'
+import AdvancedGovernanceView from '@/views/ops/AdvancedGovernanceView.vue'
 import MetricsAuditView from '@/views/ops/MetricsAuditView.vue'
 
 const activeMenu = ref('gm-players')
@@ -128,6 +129,9 @@ async function onLogout() {
           <el-menu-item v-if="hasAnyPerm('transfer:apply', 'transfer:review', 'ops:maintenance')" index="ops-transfer">
             <el-icon><Switch /></el-icon><span>转服申请与合服</span>
           </el-menu-item>
+          <el-menu-item v-if="hasAnyPerm('ops:cluster_read', 'ops:runtime_config', 'audit:read')" index="ops-advanced">
+            <el-icon><Setting /></el-icon><span>规则热更·对账·风控</span>
+          </el-menu-item>
         </el-menu-item-group>
 
         <el-menu-item-group title="审批与审计">
@@ -190,6 +194,7 @@ async function onLogout() {
         <ControlView v-else-if="activeMenu === 'ops-control'" />
         <MeshCityView v-else-if="activeMenu === 'ops-mesh'" />
         <TransferView v-else-if="activeMenu === 'ops-transfer'" />
+        <AdvancedGovernanceView v-else-if="activeMenu === 'ops-advanced'" />
         <MetricsAuditView v-else-if="activeMenu === 'ops-metrics'" />
         <ApprovalsView v-else-if="activeMenu === 'admin-approvals'" />
         <UsersView v-else-if="activeMenu === 'admin-users'" />

@@ -33,6 +33,7 @@ const (
 	ReplayEventGold      = "gold"
 	ReplayEventTrade     = "trade"
 	ReplayEventViolation = "violation"
+	BehaviorEventAlert   = "anticheat_alert"
 
 	// Economy sliding window thresholds.
 	defaultGoldWindow        = time.Minute

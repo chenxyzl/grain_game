@@ -68,7 +68,18 @@ var target_hp_fill: ColorRect
 var target_hp_label: Label
 var skill_panel: ColorRect
 var skill_btns := {}
-var skill_cd_until := {1: 0, 2: 0, 3: 0}
+var skill_cd_until := {1: 0, 2: 0, 3: 0, 4: 0}
+var cast_bar_panel: ColorRect
+var cast_bar_fill: ColorRect
+var cast_bar_label: Label
+var buff_strip_label: Label
+var active_cast_skill := 0
+var active_cast_label := ""
+var active_cast_target_id := 0
+var active_cast_target_npc := false
+var active_cast_start_ms := 0
+var active_cast_duration_ms := 0
+var battlecry_buff_until_ms := 0
 var death_panel: ColorRect
 var quest_panel: ColorRect
 var quest_title_label: Label
@@ -125,6 +136,17 @@ var mounted := false
 const REMOTE_INTERP_DELAY_MS := 140
 const REMOTE_DESPAWN_GRACE_MS := 400
 const REMOTE_SNAP_DISTANCE := 8.0
+const SKILL_ID_SLASH := 1
+const SKILL_ID_BATTLECRY := 2
+const SKILL_ID_MEND := 3
+const SKILL_ID_PYROBLAST := 4
+const SKILL_SLOT_RESPAWN := 5
+const SKILL_SLOT_MOUNT := 6
+const PYROBLAST_WINDUP_MS := 400
+const PYROBLAST_COOLDOWN_MS := 6000
+const BATTLECRY_BUFF_DURATION_MS := 8000
+const AOI_HEADING_BUCKETS := 256.0
+const CAST_BAR_INNER_WIDTH := 312.0
 
 const ITEM_CATALOG := {
 	1010001: "铁剑 Iron Sword (ATK+30)",
@@ -571,7 +593,7 @@ func _ready():
 	layer.add_child(hud)
 	var controls := Label.new()
 	controls.position = Vector2(18, 692)
-	controls.text = "WASD 移动 | Tab/左键 选目标 | 1斩击 2战吼 3治疗 4复活 | T 主城传送 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | Enter 聊天 | B 建造 | ESC 菜单"
+	controls.text = "WASD 移动 | Tab/左键 选目标 | 1斩击 2战吼 3治疗 4火球(吟唱) R复活 | T 主城传送 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | F3 调试 | B 建造"
 	controls.add_theme_font_size_override("font_size", 13)
 	controls.add_theme_constant_override("outline_size", 5)
 	layer.add_child(controls)
@@ -989,22 +1011,57 @@ func _build_combat_ui(layer: CanvasLayer):
 	target_hp_label.modulate = Color("ffffff")
 	target_panel.add_child(target_hp_label)
 
+	# GAS Active Buff / Tag strip & Cast Windup Progress Bar above skill hotbar
+	buff_strip_label = Label.new()
+	buff_strip_label.position = Vector2(405, 566)
+	buff_strip_label.size = Vector2(600, 22)
+	buff_strip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	buff_strip_label.add_theme_font_size_override("font_size", 13)
+	buff_strip_label.add_theme_constant_override("outline_size", 4)
+	buff_strip_label.modulate = Color("fde68a")
+	layer.add_child(buff_strip_label)
+
+	cast_bar_panel = ColorRect.new()
+	cast_bar_panel.color = Color(0.05, 0.06, 0.10, 0.90)
+	cast_bar_panel.position = Vector2(540, 592)
+	cast_bar_panel.size = Vector2(328, 26)
+	cast_bar_panel.visible = false
+	layer.add_child(cast_bar_panel)
+	var cast_bg := ColorRect.new()
+	cast_bg.color = Color(0.16, 0.12, 0.08, 0.95)
+	cast_bg.position = Vector2(8, 4)
+	cast_bg.size = Vector2(CAST_BAR_INNER_WIDTH, 18)
+	cast_bar_panel.add_child(cast_bg)
+	cast_bar_fill = ColorRect.new()
+	cast_bar_fill.color = Color("f97316")
+	cast_bar_fill.position = Vector2(8, 4)
+	cast_bar_fill.size = Vector2(0, 18)
+	cast_bar_panel.add_child(cast_bar_fill)
+	cast_bar_label = Label.new()
+	cast_bar_label.position = Vector2(12, 4)
+	cast_bar_label.size = Vector2(CAST_BAR_INNER_WIDTH - 8.0, 18)
+	cast_bar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cast_bar_label.add_theme_font_size_override("font_size", 12)
+	cast_bar_label.modulate = Color("ffffff")
+	cast_bar_panel.add_child(cast_bar_label)
+
 	# Bottom-center skill hotbar
 	skill_panel = ColorRect.new()
 	skill_panel.color = Color(0.03, 0.07, 0.11, 0.88)
-	skill_panel.position = Vector2(445, 626)
-	skill_panel.size = Vector2(540, 56)
+	skill_panel.position = Vector2(405, 626)
+	skill_panel.size = Vector2(600, 56)
 	layer.add_child(skill_panel)
 	var row := HBoxContainer.new()
 	row.position = Vector2(8, 8)
-	row.size = Vector2(524, 40)
+	row.size = Vector2(584, 40)
 	skill_panel.add_child(row)
 	var specs := [
-		[1, "[1] 斩击"],
-		[2, "[2] 战吼"],
-		[3, "[3] 治疗"],
-		[4, "[4] 复活"],
-		[5, "[G] 坐骑"],
+		[SKILL_ID_SLASH, "[1] 斩击"],
+		[SKILL_ID_BATTLECRY, "[2] 战吼"],
+		[SKILL_ID_MEND, "[3] 治疗"],
+		[SKILL_ID_PYROBLAST, "[4] 火球"],
+		[SKILL_SLOT_RESPAWN, "[R] 复活"],
+		[SKILL_SLOT_MOUNT, "[G] 坐骑"],
 	]
 	for sp in specs:
 		var sid: int = int(sp[0])
@@ -1249,23 +1306,35 @@ func _pick_target_at_screen(screen_pos: Vector2):
 	if not best_key.is_empty():
 		_select_target_key(best_key)
 
+func _cancel_active_cast(reason: String):
+	if active_cast_skill == 0:
+		return
+	active_cast_skill = 0
+	active_cast_duration_ms = 0
+	if cast_bar_panel != null:
+		cast_bar_panel.visible = false
+	if not reason.is_empty() and hero != null:
+		_spawn_floating_text(hero.position + Vector3(0, 0.35, 0), reason, Color("fca5a5"))
+
 func _trigger_hotbar_action(slot: int):
 	if not net.joined or not net.formal_mode:
 		return
 	var now_ms := Time.get_ticks_msec()
-	if slot == 4:
+	if slot == SKILL_SLOT_RESPAWN:
+		_cancel_active_cast("")
 		net.respawn_self()
 		return
-	if slot == 5:
+	if slot == SKILL_SLOT_MOUNT:
+		_cancel_active_cast("")
 		mounted = not mounted
 		net.toggle_mount(1 if mounted else 0)
 		return
 	if combat_dead:
-		last_notice = "You are dead! Press [4] to Respawn."
+		last_notice = "You are dead! Press [R] to Respawn."
 		return
 	if int(skill_cd_until.get(slot, 0)) > now_ms:
 		return
-	if slot == 1:
+	if slot == SKILL_ID_SLASH or slot == SKILL_ID_PYROBLAST:
 		if mounted:
 			_on_gameplay_notice("骑乘状态下无法攻击，请按 [G] 下马")
 			return
@@ -1281,18 +1350,30 @@ func _trigger_hotbar_action(slot: int):
 		var face_dir := tpos - hero.position
 		if face_dir.length() > 0.05:
 			hero.rotation.y = atan2(-face_dir.x, -face_dir.z)
-		skill_cd_until[1] = now_ms + 1500
-		_spawn_slash_vfx(hero.position, hero.rotation.y)
-		net.select_and_cast(tid, is_npc, 1)
-	elif slot == 2:
-		skill_cd_until[2] = now_ms + 8000
+		if slot == SKILL_ID_SLASH:
+			_cancel_active_cast("")
+			skill_cd_until[SKILL_ID_SLASH] = now_ms + 1500
+			_spawn_slash_vfx(hero.position, hero.rotation.y)
+			net.select_and_cast(tid, is_npc, SKILL_ID_SLASH)
+		else:
+			# Skill 4: Pyroblast with 400ms GAS cast windup (interruptible by moving)
+			active_cast_skill = SKILL_ID_PYROBLAST
+			active_cast_label = "火球术 Pyroblast"
+			active_cast_target_id = tid
+			active_cast_target_npc = is_npc
+			active_cast_start_ms = now_ms
+			active_cast_duration_ms = PYROBLAST_WINDUP_MS
+			_spawn_ring_vfx(hero.position, Color("fb923c"), 2.2)
+	elif slot == SKILL_ID_BATTLECRY:
+		skill_cd_until[SKILL_ID_BATTLECRY] = now_ms + BATTLECRY_BUFF_DURATION_MS
+		battlecry_buff_until_ms = now_ms + BATTLECRY_BUFF_DURATION_MS
 		_spawn_ring_vfx(hero.position, Color("f6c343"), 3.6)
 		_spawn_floating_text(hero.position, "战吼 ATK+40!", Color("ffd54f"))
-		net.cast_self_skill(2)
-	elif slot == 3:
-		skill_cd_until[3] = now_ms + 5000
+		net.cast_self_skill(SKILL_ID_BATTLECRY)
+	elif slot == SKILL_ID_MEND:
+		skill_cd_until[SKILL_ID_MEND] = now_ms + 5000
 		_spawn_ring_vfx(hero.position, Color("4ade80"), 2.8)
-		net.cast_self_skill(3)
+		net.cast_self_skill(SKILL_ID_MEND)
 
 func _on_skill_cast_result(res: Dictionary):
 	var tid: int = int(res.get("target_id", 0))
@@ -1488,13 +1569,18 @@ func _on_red_dots_updated(dots: Dictionary):
 
 func _update_combat_hud():
 	var now_ms := Time.get_ticks_msec()
-	var base_labels := {1: "[1] 斩击", 2: "[2] 战吼", 3: "[3] 治疗"}
-	for sid in [1, 2, 3]:
+	var base_labels := {
+		SKILL_ID_SLASH: "[1] 斩击",
+		SKILL_ID_BATTLECRY: "[2] 战吼",
+		SKILL_ID_MEND: "[3] 治疗",
+		SKILL_ID_PYROBLAST: "[4] 火球",
+	}
+	for sid in [SKILL_ID_SLASH, SKILL_ID_BATTLECRY, SKILL_ID_MEND, SKILL_ID_PYROBLAST]:
 		if skill_btns.has(sid):
 			var btn: Button = skill_btns[sid]
 			var rem: int = int(skill_cd_until.get(sid, 0)) - now_ms
-			if sid == 1 and mounted:
-				btn.text = "[1] 下马可攻"
+			if (sid == SKILL_ID_SLASH or sid == SKILL_ID_PYROBLAST) and mounted:
+				btn.text = "[%d] 下马可攻" % sid
 				btn.disabled = true
 			elif rem > 0:
 				btn.text = "%s (%.1fs)" % [base_labels[sid], float(rem) / 1000.0]
@@ -1502,10 +1588,47 @@ func _update_combat_hud():
 			else:
 				btn.text = base_labels[sid]
 				btn.disabled = false
-	if skill_btns.has(4):
-		(skill_btns[4] as Button).disabled = not combat_dead
-	if skill_btns.has(5):
-		(skill_btns[5] as Button).text = "[G] 下马" if mounted else "[G] 坐骑"
+	if skill_btns.has(SKILL_SLOT_RESPAWN):
+		(skill_btns[SKILL_SLOT_RESPAWN] as Button).disabled = not combat_dead
+	if skill_btns.has(SKILL_SLOT_MOUNT):
+		(skill_btns[SKILL_SLOT_MOUNT] as Button).text = "[G] 下马" if mounted else "[G] 坐骑"
+
+	# Update GAS CastBar progress and fire completed windup skill
+	if active_cast_skill != 0 and active_cast_duration_ms > 0:
+		var elapsed := now_ms - active_cast_start_ms
+		if elapsed >= active_cast_duration_ms:
+			var sid := active_cast_skill
+			var tid := active_cast_target_id
+			var tnpc := active_cast_target_npc
+			active_cast_skill = 0
+			active_cast_duration_ms = 0
+			if cast_bar_panel != null:
+				cast_bar_panel.visible = false
+			skill_cd_until[sid] = now_ms + PYROBLAST_COOLDOWN_MS
+			_spawn_ring_vfx(hero.position, Color("ef4444"), 4.2)
+			net.select_and_cast(tid, tnpc, sid)
+		elif cast_bar_panel != null:
+			var frac: float = clampf(float(elapsed) / float(active_cast_duration_ms), 0.0, 1.0)
+			cast_bar_panel.visible = true
+			cast_bar_fill.size.x = CAST_BAR_INNER_WIDTH * frac
+			var rem_s: float = maxf(0.0, float(active_cast_duration_ms - elapsed) / 1000.0)
+			cast_bar_label.text = "%s 吟唱中... %.2fs" % [active_cast_label, rem_s]
+	elif cast_bar_panel != null:
+		cast_bar_panel.visible = false
+
+	# Update GAS Active Buff & GameplayTag strip
+	if buff_strip_label != null:
+		var tags: Array[String] = []
+		var bc_rem := battlecry_buff_until_ms - now_ms
+		if bc_rem > 0:
+			tags.append("[BUFF] 战吼 ATK+40 (%.1fs)" % (float(bc_rem) / 1000.0))
+		if int(state.get(12, 0)) != 0:
+			tags.append("[TAG] 安全区庇护")
+		if mounted:
+			tags.append("[TAG] 骑乘加速")
+		if combat_dead:
+			tags.append("[TAG] 阵亡")
+		buff_strip_label.text = "   ".join(PackedStringArray(tags))
 	if selected_target_key.is_empty() or not others.has(selected_target_key):
 		if target_ring != null:
 			target_ring.visible = false
@@ -1911,38 +2034,47 @@ func clear_others():
 
 func on_area(change: Dictionary):
 	var now_ms := Time.get_ticks_msec()
-	if change.get(2, 0):
+	if bool(change.get("initial", false)):
 		clear_others()
-	for op in [5, 3, 4]:
-		for raw in change.get(op, []):
-			var row := wire.decode(raw)
-			var eid: int = int(row.get(1, 0))
-			var npc: bool = int(row.get(2, 0)) == 1
+	for lrow in change.get("left", []):
+		var lid: int = int(lrow.get("id", 0))
+		var lnpc: bool = bool(lrow.get("npc", false))
+		var lkey := ("NPC " if lnpc else "P ") + str(lid)
+		if others.has(lkey):
+			var le: Dictionary = others[lkey]
+			if bool(le.get("npc", false)) and int(le.get("hp", 240)) < int(le.get("max_hp", 240)):
+				le["leaving_at"] = now_ms - REMOTE_DESPAWN_GRACE_MS
+			else:
+				le["leaving_at"] = now_ms
+
+	for group_name in ["entered", "updated"]:
+		var is_update: bool = (group_name == "updated")
+		for row in change.get(group_name, []):
+			var eid: int = int(row.get("id", 0))
+			var npc: bool = bool(row.get("npc", false))
 			var key := ("NPC " if npc else "P ") + str(eid)
-			if op == 5:
-				# Grace window prevents flicker/teleport during cross-region handoff;
-				# if an NPC was at low/zero HP (slain), despawn promptly without lingering.
-				if others.has(key):
-					var le: Dictionary = others[key]
-					if bool(le.get("npc", false)) and int(le.get("hp", 240)) < int(le.get("max_hp", 240)):
-						le["leaving_at"] = now_ms - REMOTE_DESPAWN_GRACE_MS
-					else:
-						le["leaving_at"] = now_ms
-				continue
-			var tx := Wire.signed(row.get(3, 0)) / 100.0
-			var tz := Wire.signed(row.get(4, 0)) / 100.0
+			var tx: float = float(int(row.get("x", 0))) / 100.0
+			var tz: float = float(int(row.get("y", 0))) / 100.0
 			var target := Vector3(tx, terrain_height(tx, tz), tz)
-			var wm: int = int(row.get(7, 1))
-			var fac: int = int(row.get(8, 3 if npc else 1))
-			if fac == 0:
-				fac = 3 if npc else 1
-			var hp_v: int = int(row.get(9, 240 if npc else 1000))
-			var max_hp_v: int = int(row.get(10, 240 if npc else 1000))
-			var mid: int = int(row.get(11, 0))
+			var has_app: bool = bool(row.get("has_appearance", false))
+			var has_hp: bool = bool(row.get("has_hp", false))
+			var tier2_lite: bool = bool(row.get("tier2_lite", false))
+			var has_heading: bool = bool(row.get("has_heading", false))
+			var heading_bucket: int = int(row.get("heading", 0))
 			var base_title := ("巡逻兵#" + str(eid)) if npc else ("玩家#" + str(eid).right(4))
 			if not others.has(key):
+				var wm: int = int(row.get("weapon_model", 1)) if has_app else 1
+				var fac: int = int(row.get("faction", 3 if npc else 1)) if has_app else (3 if npc else 1)
+				if fac == 0:
+					fac = 3 if npc else 1
+				var hp_v: int = int(row.get("hp", 240 if npc else 1000)) if has_hp else (240 if npc else 1000)
+				var max_hp_v: int = int(row.get("max_hp", 240 if npc else 1000)) if has_hp else (240 if npc else 1000)
+				var mid: int = int(row.get("mount_id", 0)) if has_app else 0
 				var body := figure(faction_color(fac, npc), base_title)
 				body.position = target
+				if has_heading:
+					var rad := (float(heading_bucket) / AOI_HEADING_BUCKETS) * TAU
+					body.rotation.y = atan2(-cos(rad), -sin(rad))
 				apply_entity_visuals(body, fac, npc, wm, mid, hp_v, max_hp_v, base_title)
 				others[key] = {
 					"id": eid,
@@ -1953,6 +2085,7 @@ func on_area(change: Dictionary):
 					"mount_id": mid,
 					"hp": hp_v,
 					"max_hp": max_hp_v,
+					"tier2_lite": tier2_lite,
 					"body": body,
 					"target": target,
 					"snapshots": [{"t": now_ms, "pos": target}],
@@ -1961,20 +2094,37 @@ func on_area(change: Dictionary):
 				}
 			else:
 				var entry: Dictionary = others[key]
-				var prev_hp: int = int(entry.get("hp", hp_v))
+				var prev_hp: int = int(entry.get("hp", 240 if npc else 1000))
 				entry["leaving_at"] = 0
 				entry["target"] = target
-				entry["faction"] = fac
-				entry["weapon_model"] = wm
-				entry["mount_id"] = mid
-				if max_hp_v > 0:
-					entry["max_hp"] = max_hp_v
-					entry["hp"] = hp_v
-					var last_local: int = int(entry.get("local_hit_ms", 0))
-					if prev_hp > hp_v and now_ms - last_local > 350:
-						var epos: Vector3 = (entry["body"] as Node3D).position
-						_spawn_floating_text(epos, "-%d" % (prev_hp - hp_v), Color("ff5c5c"))
-				apply_entity_visuals(entry["body"], fac, npc, wm, mid, int(entry.get("hp", hp_v)), int(entry.get("max_hp", max_hp_v)), base_title)
+				entry["tier2_lite"] = tier2_lite
+				if has_app:
+					var fac_u: int = int(row.get("faction", int(entry.get("faction", 3 if npc else 1))))
+					if fac_u == 0:
+						fac_u = 3 if npc else 1
+					entry["faction"] = fac_u
+					entry["weapon_model"] = int(row.get("weapon_model", int(entry.get("weapon_model", 1))))
+					entry["mount_id"] = int(row.get("mount_id", int(entry.get("mount_id", 0))))
+				if has_hp:
+					var hp_u: int = int(row.get("hp", prev_hp))
+					var max_hp_u: int = int(row.get("max_hp", int(entry.get("max_hp", 240 if npc else 1000))))
+					if max_hp_u > 0:
+						entry["max_hp"] = max_hp_u
+						entry["hp"] = hp_u
+						var last_local: int = int(entry.get("local_hit_ms", 0))
+						if prev_hp > hp_u and now_ms - last_local > 350:
+							var epos: Vector3 = (entry["body"] as Node3D).position
+							_spawn_floating_text(epos, "-%d" % (prev_hp - hp_u), Color("ff5c5c"))
+				apply_entity_visuals(
+					entry["body"],
+					int(entry.get("faction", 3 if npc else 1)),
+					npc,
+					int(entry.get("weapon_model", 1)),
+					int(entry.get("mount_id", 0)),
+					int(entry.get("hp", 240 if npc else 1000)),
+					int(entry.get("max_hp", 240 if npc else 1000)),
+					base_title
+				)
 				var snaps: Array = entry["snapshots"]
 				if not snaps.is_empty():
 					var prev: Dictionary = snaps[snaps.size() - 1]
@@ -1982,8 +2132,6 @@ func on_area(change: Dictionary):
 					if dt_ms <= 0:
 						prev["pos"] = target
 					else:
-						# If entity was idle for >250ms before moving again, anchor the idle snapshot
-						# one server tick (100ms) prior so the first step glides smoothly instead of jumping.
 						if dt_ms > 250:
 							prev["t"] = now_ms - 100
 							dt_ms = 100
@@ -1997,7 +2145,7 @@ func on_area(change: Dictionary):
 					snaps.append({"t": now_ms, "pos": target})
 			if not npc:
 				player_seen = true
-			if npc and op == 4:
+			if npc and is_update:
 				seen_npc = true
 
 func _input(event):
@@ -2074,17 +2222,19 @@ func _unhandled_input(event):
 		_trigger_hotbar_action(1)
 	if not build_mode and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_1:
-			_trigger_hotbar_action(1)
+			_trigger_hotbar_action(SKILL_ID_SLASH)
 		elif event.keycode == KEY_2:
-			_trigger_hotbar_action(2)
+			_trigger_hotbar_action(SKILL_ID_BATTLECRY)
 		elif event.keycode == KEY_3:
-			_trigger_hotbar_action(3)
+			_trigger_hotbar_action(SKILL_ID_MEND)
 		elif event.keycode == KEY_4:
-			_trigger_hotbar_action(4)
+			_trigger_hotbar_action(SKILL_ID_PYROBLAST)
+		elif event.keycode == KEY_R:
+			_trigger_hotbar_action(SKILL_SLOT_RESPAWN)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
 		_on_quest_action_pressed()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
-		_trigger_hotbar_action(5)
+		_trigger_hotbar_action(SKILL_SLOT_MOUNT)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_B:
 		build_mode = not build_mode
 		if build_mode and net.formal_mode and net.joined:
@@ -2182,6 +2332,8 @@ func _process(dt):
 			get_tree().quit(1)
 	timer += dt
 	if net.joined and not net.inflight and not combat_dead and timer >= 0.05 and dir.length() > 0:
+		if active_cast_skill != 0:
+			_cancel_active_cast("移动打断施法!")
 		timer = 0
 		var step_cm: float = maxf(24.0, float(hero_speed_cm) * 0.048)
 		var step_delta := Vector2i(roundi(dir.x * step_cm), roundi(dir.z * step_cm))
@@ -2220,10 +2372,14 @@ func _process(dt):
 		var cap: int = state.get(13, 0)
 		var reopen := int(floor(cap * 0.8))
 		var npc_count := 0
+		var tier2_count := 0
 		for k in others:
 			if k.begins_with("NPC"):
 				npc_count += 1
+			if bool(others[k].get("tier2_lite", false)):
+				tier2_count += 1
 		var player_count := others.size() - npc_count
+		var codec_name := "BitPack v1" if net.last_aoi_codec == Wire.AOI_CODEC_BITPACK else "Protobuf"
 		var reason := "OK"
 		if state.get(9,0):
 			reason = "ENTRY_DENIED (HOTSPOT)" if state.get(14,0) else "ENTRY_DENIED (CELL_CAP)"
@@ -2234,7 +2390,8 @@ func _process(dt):
 		var lines := [
 			"DEBUG LAYER (F3)",
 			"Region: (%d,%d) [%s]  Node: %d  Epoch: %d" % [rx, ry, side, state.get(11,0), state.get(7,0)],
-			"Entities: %d players, %d NPCs (total %d)" % [player_count, npc_count, others.size()],
+			"Entities: %d players, %d NPCs (total %d, Tier2Lite %d)" % [player_count, npc_count, others.size(), tier2_count],
+			"AOI Codec: %s | Last: %d B | BP=%d PB=%d" % [codec_name, net.last_aoi_bytes, net.aoi_bitpack_frames, net.aoi_proto_frames],
 			"Zone: %s  Cap: %d  Reopen<=%d" % ["TOWN" if state.get(12,0) else "FIELD", cap, reopen],
 			"Hotspot: %s  Admission: %s" % ["CLOSED" if state.get(14,0) else "OPEN", reason],
 			"Migrations (%d):" % migration_log.size(),

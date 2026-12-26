@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"grain_game/apps/shared/table"
 	"grain_game/apps/shared/world"
 )
 
@@ -136,17 +137,63 @@ func (c *Engine) RecordHistoryFrame(now time.Time) {
 	}
 }
 
-// NewDefaultEngine creates a pre-configured combat engine with default starter skills
-// and frontier patrol NPCs (1..8).
+// NewDefaultEngine creates a pre-configured combat engine driven by the active Excel tables
+// (table/技能.xlsx & table/怪物.xlsx) when loaded, falling back to canonical built-in defaults in minimal unit tests.
 func NewDefaultEngine() *Engine {
 	eng := NewEngine()
-	eng.RegisterSkill(SkillDef{SkillID: 1, Name: "Slash", RangeCm: 500, Cooldown: 1500 * time.Millisecond, BaseDamage: 120})
-	eng.RegisterSkill(SkillDef{SkillID: 2, Name: "BattleCry", SelfOnly: true, Cooldown: 8 * time.Second, BuffAttackBonus: 40, BuffDuration: 8 * time.Second})
-	eng.RegisterSkill(SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: 5 * time.Second, HealAmount: 200})
-	for i := uint64(1); i <= 8; i++ {
-		pos := world.Point{X: int32(150 * i), Y: 0}
-		eng.UpsertUnit(world.ID{Number: i, NPC: true}, pos, 240, 35, 5)
-		eng.SetUnitFaction(world.ID{Number: i, NPC: true}, FactionHostile)
+	loadedSkills := false
+	loadedMonsters := false
+	if tbl := table.Get(); tbl != nil {
+		if tbl.SkillTable != nil {
+			tbl.SkillTable.Range(func(_ uint32, elem *table.SkillElem) bool {
+				if elem == nil {
+					return true
+				}
+				loadedSkills = true
+				eng.RegisterSkill(SkillDef{
+					SkillID:             elem.GetId(),
+					Name:                elem.GetName(),
+					RangeCm:             elem.GetRangeCm(),
+					Cooldown:            time.Duration(elem.GetCooldownMs()) * time.Millisecond,
+					BaseDamage:          elem.GetBaseDamage(),
+					HealAmount:          elem.GetHealAmount(),
+					BuffAttackBonus:     elem.GetBuffAttackBonus(),
+					BuffDuration:        time.Duration(elem.GetBuffDurationMs()) * time.Millisecond,
+					SelfOnly:            elem.GetSelfOnly(),
+					WindupDuration:      time.Duration(elem.GetWindupMs()) * time.Millisecond,
+					RecoveryDuration:    time.Duration(elem.GetRecoveryMs()) * time.Millisecond,
+					InterruptibleByMove: elem.GetInterruptibleByMove(),
+					InterruptibleByCC:   elem.GetInterruptibleByCC(),
+					RequireLOS:          elem.GetRequireLOS(),
+				})
+				return true
+			})
+		}
+		if tbl.MonsterTable != nil {
+			tbl.MonsterTable.Range(func(_ uint64, elem *table.MonsterElem) bool {
+				if elem == nil {
+					return true
+				}
+				loadedMonsters = true
+				id := world.ID{Number: elem.GetId(), NPC: true}
+				eng.UpsertUnit(id, world.Point{X: elem.GetSpawnX(), Y: elem.GetSpawnY()}, elem.GetMaxHp(), elem.GetAttack(), elem.GetDefense())
+				eng.SetUnitFaction(id, elem.GetFaction())
+				return true
+			})
+		}
+	}
+	if !loadedSkills {
+		eng.RegisterSkill(SkillDef{SkillID: 1, Name: "Slash", RangeCm: 500, Cooldown: 1500 * time.Millisecond, BaseDamage: 120})
+		eng.RegisterSkill(SkillDef{SkillID: 2, Name: "BattleCry", SelfOnly: true, Cooldown: 8 * time.Second, BuffAttackBonus: 40, BuffDuration: 8 * time.Second})
+		eng.RegisterSkill(SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: 5 * time.Second, HealAmount: 200})
+		eng.RegisterSkill(SkillDef{SkillID: 4, Name: "Pyroblast", RangeCm: 1200, Cooldown: 6 * time.Second, BaseDamage: 220, WindupDuration: 400 * time.Millisecond, RecoveryDuration: 200 * time.Millisecond, InterruptibleByMove: true, InterruptibleByCC: true, RequireLOS: true})
+	}
+	if !loadedMonsters {
+		for i := uint64(1); i <= 8; i++ {
+			pos := world.Point{X: int32(150 * i), Y: 0}
+			eng.UpsertUnit(world.ID{Number: i, NPC: true}, pos, 240, 35, 5)
+			eng.SetUnitFaction(world.ID{Number: i, NPC: true}, FactionHostile)
+		}
 	}
 	return eng
 }

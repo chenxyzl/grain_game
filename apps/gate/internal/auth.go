@@ -28,6 +28,7 @@ type GateOptions struct {
 	PublicHost         string
 	TCPPort            string
 	KCPPort            string
+	KCPMigratePort     string
 	KCPKey             string
 	KCPDataShards      int
 	KCPParityShards    int

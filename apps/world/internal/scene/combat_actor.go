@@ -19,6 +19,8 @@ const (
 	combatNavTileCm             = int32(400)
 )
 
+var defaultPlayerSkillIDs = []uint32{1, 2, 3, 4}
+
 // combatActor 是 World 侧无锁权威战斗与副本管理 Actor：
 // 私有持有 *combat.Engine 与 *world.InstanceManager，使用 Actor ScheduleOnce 定时器驱动 NPC 复活，
 // 彻底消除跨协程战斗锁与野 goroutine（time.AfterFunc）。
@@ -249,9 +251,9 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 				a.eng.SetUnitFaction(id, msg.Faction)
 			}
 			if !msg.Npc {
-				_ = a.eng.LearnSkill(id, 1)
-				_ = a.eng.LearnSkill(id, 2)
-				_ = a.eng.LearnSkill(id, 3)
+				for _, sid := range defaultPlayerSkillIDs {
+					_ = a.eng.LearnSkill(id, sid)
+				}
 			}
 		} else {
 			a.eng.UpdateUnitStats(id, msg.MaxHp, msg.Attack, msg.Defense)

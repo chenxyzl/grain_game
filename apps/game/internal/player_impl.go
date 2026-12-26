@@ -113,6 +113,18 @@ func (s *Services) NewPlayer() grain.Actor {
 	if s.gameplay != nil {
 		s.gameplay.BindPlayerRPCs(p)
 	}
+	p.onPanicKick = func(accountID identity.AccountID, reason string) {
+		if !p.started {
+			return
+		}
+		if sys := p.System(); sys != nil {
+			sys.PublishGlobal(&pbi.SessionKick{
+				AccountId:  int64(accountID),
+				NewConnGen: 0,
+				Reason:     reason,
+			})
+		}
+	}
 	rpcx.BindCheckInService(p.ClientDispatcher(), playerCheckInRPC{services: s})
 	var cache *CharacterCache
 	var combatRegistered bool
@@ -698,6 +710,18 @@ func (s *Services) execPlayerAdminOp(
 			"characterId": op.CharacterId,
 			"delta":       req.Delta,
 			"balance":     bal,
+		})
+
+	case AdminActionEvictDiscardMemory:
+		reason := strings.TrimSpace(op.Operator)
+		if reason == "" {
+			reason = AdminActionEvictDiscardMemory
+		}
+		p.EvictDiscardMemory("gm:" + reason)
+		return okReply(map[string]any{
+			"characterId": op.CharacterId,
+			"evicted":     true,
+			"saved":       false,
 		})
 
 	default:

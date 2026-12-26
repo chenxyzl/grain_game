@@ -293,6 +293,70 @@ func (l *Logger) Behavior(ev BehaviorEvent) {
 
 const maxAuditTailBytes = 256 << 10 // read at most the last 256 KiB of audit.log
 
+// BehaviorFilter controls tail-reading behavior.log for anti-cheat and gameplay analytics queries.
+type BehaviorFilter struct {
+	Event  string
+	CharID int64
+	Limit  int
+}
+
+// ReadBehaviorFiltered reads recent behavior events (newest first) matching optional event/charId filters.
+func (l *Logger) ReadBehaviorFiltered(filter BehaviorFilter) []BehaviorEvent {
+	limit := filter.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if l == nil || l.dir == "" {
+		return []BehaviorEvent{}
+	}
+	path := filepath.Join(l.dir, string(CategoryBehavior)+".log")
+	f, err := os.Open(path)
+	if err != nil {
+		return []BehaviorEvent{}
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return []BehaviorEvent{}
+	}
+	size := info.Size()
+	start := int64(0)
+	if size > maxAuditTailBytes {
+		start = size - maxAuditTailBytes
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return []BehaviorEvent{}
+	}
+	buf, err := io.ReadAll(f)
+	if err != nil {
+		return []BehaviorEvent{}
+	}
+	lines := bytes.Split(buf, []byte{'\n'})
+	if start > 0 && len(lines) > 0 {
+		lines = lines[1:]
+	}
+	out := make([]BehaviorEvent, 0, limit)
+	for i := len(lines) - 1; i >= 0 && len(out) < limit; i-- {
+		line := bytes.TrimSpace(lines[i])
+		if len(line) == 0 {
+			continue
+		}
+		var ev BehaviorEvent
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		if filter.Event != "" && ev.Event != filter.Event {
+			continue
+		}
+		if filter.CharID > 0 && ev.CharID != filter.CharID {
+			continue
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
 // ReadAuditFiltered reads recent audit events (newest first) matching optional role/operator/action/target filters.
 func (l *Logger) ReadAuditFiltered(filter AuditFilter) []AuditEvent {
 	limit := filter.Limit
