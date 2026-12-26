@@ -31,25 +31,30 @@ func (s *testLedgerMemStore) CountOutboxByStatus(_ context.Context) (int64, int6
 	return 0, 0, nil
 }
 
-func TestTradeServiceDoubleEntryLedgerWiring(t *testing.T) {
+func TestTradeDoubleEntryLedgerWiring(t *testing.T) {
 	store := &testLedgerMemStore{}
 	ledger, err := economy.NewLedgerService(store, nil)
 	if err != nil {
 		t.Fatalf("new ledger: %v", err)
 	}
-	svc := NewTradeService(nil)
-	svc.SetLedger(ledger)
-	svc.InitAccount(10, 1000, Item{UID: 1001, TemplateID: 1})
-	svc.InitAccount(20, 500)
 
-	if err := svc.DirectTrade(10, 20, nil, 200, nil, 0); err != nil {
+	session := NewTradeSession()
+	session.SetLedger(ledger)
+	session.InitAccount(10, 1000, Item{UID: 1001, TemplateID: 1})
+	session.InitAccount(20, 500)
+	if err := session.DirectTrade(10, 20, nil, 200, nil, 0); err != nil {
 		t.Fatalf("direct trade: %v", err)
 	}
-	lst, err := svc.ListAuction(10, 1001, 300)
+
+	shard := NewAuctionShard("s1", 0, nil)
+	shard.SetLedger(ledger)
+	shard.InitAccount(10, 800, Item{UID: 1001, TemplateID: 1})
+	shard.InitAccount(20, 700)
+	lst, err := shard.ListAuction(10, 1001, 300)
 	if err != nil {
 		t.Fatalf("list auction: %v", err)
 	}
-	if err := svc.Buyout(20, lst.ListingID); err != nil {
+	if err := shard.Buyout(20, lst.ListingID); err != nil {
 		t.Fatalf("buyout: %v", err)
 	}
 	rep, err := ledger.Reconcile(context.Background())
@@ -59,65 +64,66 @@ func TestTradeServiceDoubleEntryLedgerWiring(t *testing.T) {
 }
 
 func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
-	svc := NewTradeService(nil)
 	const seller identity.CharacterID = 1
 	const (
 		swordUID  identity.ItemUID = 1000000000001
 		shieldUID identity.ItemUID = 1000000000002
 		ringUID   identity.ItemUID = 1000000000003
 	)
-	svc.InitAccount(seller, 100,
-		Item{UID: swordUID, TemplateID: 101},
-		Item{UID: shieldUID, TemplateID: 102},
-		Item{UID: ringUID, TemplateID: 103},
-	)
-	for i := int64(2); i <= 17; i++ {
-		svc.InitAccount(identity.CharacterID(i), 500)
-	}
-	svc.InitAccount(99, 50) // Low-balance buyer for insufficient-gold rejection check
-	initGold, initItems := svc.TotalEconomy()
 
-	// 1. Direct trade between seller (1) and buyer (2): ring for 150 gold
-	if err := svc.DirectTrade(seller, 2, []identity.ItemUID{ringUID}, 0, nil, 150); err != nil {
+	// 1. Direct trade session between seller (1) and buyer (2): ring for 150 gold
+	session := NewTradeSession()
+	session.InitAccount(seller, 100, Item{UID: ringUID, TemplateID: 103}, Item{UID: shieldUID, TemplateID: 102})
+	session.InitAccount(2, 500)
+	sInitGold, sInitItems := session.TotalEconomy()
+	if err := session.DirectTrade(seller, 2, []identity.ItemUID{ringUID}, 0, nil, 150); err != nil {
 		t.Fatal(err)
 	}
-	// Failed direct trade (insufficient funds) leaves everything untouched
-	if err := svc.DirectTrade(seller, 2, []identity.ItemUID{shieldUID}, 0, nil, 99999); !errors.Is(err, ErrInsufficientGold) {
+	if err := session.DirectTrade(seller, 2, []identity.ItemUID{shieldUID}, 0, nil, 99999); !errors.Is(err, ErrInsufficientGold) {
 		t.Fatalf("expected ErrInsufficientGold, got %v", err)
 	}
+	if g, it := session.TotalEconomy(); g != sInitGold || it != sInitItems {
+		t.Fatalf("direct trade conservation violated: gold %d->%d items %d->%d", sInitGold, g, sInitItems, it)
+	}
 
-	// 2. Auction cancel returns escrowed item cleanly
-	lCancel, err := svc.ListAuction(seller, shieldUID, 300)
+	// 2. Auction shard: cancel, self-buyout/insufficient-gold rejection, 16-buyer buyout contention
+	shard := NewAuctionShard("s1", 0, nil)
+	shard.InitAccount(seller, 250, Item{UID: swordUID, TemplateID: 101}, Item{UID: shieldUID, TemplateID: 102})
+	for i := int64(2); i <= 17; i++ {
+		shard.InitAccount(identity.CharacterID(i), 500)
+	}
+	shard.InitAccount(99, 50)
+	initGold, initItems := shard.TotalEconomy()
+
+	lCancel, err := shard.ListAuction(seller, shieldUID, 300)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CancelListing(2, lCancel.ListingID); !errors.Is(err, ErrForbidden) {
+	if err := shard.CancelListing(2, lCancel.ListingID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("non-seller cancel must fail: %v", err)
 	}
-	if err := svc.CancelListing(seller, lCancel.ListingID); err != nil {
+	if err := shard.CancelListing(seller, lCancel.ListingID); err != nil {
 		t.Fatal(err)
 	}
 
-	// 3. Insufficient-gold or self-buyout leaves listing open and buyer balance untouched
-	lSword, err := svc.ListAuction(seller, swordUID, 250)
+	lSword, err := shard.ListAuction(seller, swordUID, 250)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Buyout(seller, lSword.ListingID); !errors.Is(err, ErrForbidden) {
+	if err := shard.Buyout(seller, lSword.ListingID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("expected ErrForbidden for self-buyout, got %v", err)
 	}
-	if err := svc.Buyout(99, lSword.ListingID); !errors.Is(err, ErrInsufficientGold) {
+	if err := shard.Buyout(99, lSword.ListingID); !errors.Is(err, ErrInsufficientGold) {
 		t.Fatalf("expected ErrInsufficientGold, got %v", err)
 	}
-	if g, items := svc.AccountState(99); g != 50 || items != 0 {
+	if g, items := shard.AccountState(99); g != 50 || items != 0 {
 		t.Fatalf("failed buyout mutated buyer 99: gold=%d items=%d", g, items)
 	}
 
-	// 4. 16 buyers contend for sword-1 (serialized in TradeActor) -> EXACTLY ONE wins; seller cannot cancel after sold!
 	wins := 0
 	for i := int64(2); i <= 17; i++ {
 		buyer := identity.CharacterID(i)
-		if err := svc.Buyout(buyer, lSword.ListingID); err == nil {
+		if err := shard.Buyout(buyer, lSword.ListingID); err == nil {
 			wins++
 		} else if !errors.Is(err, ErrListingNotOpen) {
 			t.Fatalf("unexpected buyout error for buyer %d: %v", buyer, err)
@@ -126,13 +132,12 @@ func TestD04TradeAuctionConcurrencyCancelAndConservation(t *testing.T) {
 	if wins != 1 {
 		t.Fatalf("expected exactly 1 buyout winner, got %d", wins)
 	}
-	if err := svc.CancelListing(seller, lSword.ListingID); !errors.Is(err, ErrListingNotOpen) {
+	if err := shard.CancelListing(seller, lSword.ListingID); !errors.Is(err, ErrListingNotOpen) {
 		t.Fatalf("cannot cancel sold listing: %v", err)
 	}
 
-	// 5. Strict global currency & item conservation!
-	endGold, endItems := svc.TotalEconomy()
+	endGold, endItems := shard.TotalEconomy()
 	if endGold != initGold || endItems != initItems {
-		t.Fatalf("economy conservation violated: gold %d->%d items %d->%d", initGold, endGold, initItems, endItems)
+		t.Fatalf("auction conservation violated: gold %d->%d items %d->%d", initGold, endGold, initItems, endItems)
 	}
 }

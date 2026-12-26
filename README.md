@@ -43,6 +43,7 @@
 | 规划登录授权、角色归属与服务拆分 | [Auth、Game、World 与 Housing 设计](docs/server-design.md) |
 | 通用基础设施标准、大区解耦与角色转服设计 | [基础设施与大区解耦演进设计](docs/infrastructure-design.md) |
 | 面向万级/十万级 CCU 的前沿演进蓝图 | [前沿无缝大世界演进规划](docs/future-architecture.md) |
+| Actor 深度优化、无状态本地 Worker 与 `Ask` 重入备忘 | [Actor 模型演进与优化备忘](docs/actor-optimization-notes.md) |
 | 操作 3D 客户端（聊天/邮箱/背包/TCP+TLS） | [Godot 客户端](docs/client.md) |
 | 理解空间索引、模拟、热点、迁移和协议 | [开放世界](docs/world.md) |
 | 部署、配置分层、监控、不停服修复与滚动替换 | [运行与验证手册](docs/operations.md)（含 [不停服修复流程](docs/operations.md#线上-bug-不停服修复与滚动替换流程)） |

@@ -5,8 +5,11 @@ import (
 	"errors"
 
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 	model "grain_game/apps/social/internal/social_model"
 )
+
+const mongoDuplicateKeyCode = 11000
 
 // MemorySocialStore is a BSON-backed in-memory SocialStore for single-actor restart tests.
 type MemorySocialStore struct {
@@ -104,6 +107,17 @@ func (s *MemorySocialStore) SaveFriendListDirty(_ context.Context, doc *model.Fr
 }
 
 func (s *MemorySocialStore) InsertGuild(_ context.Context, doc *model.GuildDoc) error {
+	norm := doc.GetNameLower()
+	if norm != "" {
+		for _, raw := range s.guilds {
+			var existing model.GuildDoc
+			if err := bson.Unmarshal(raw, &existing); err == nil && existing.GetNameLower() == norm {
+				return mongo.WriteException{
+					WriteErrors: []mongo.WriteError{{Code: mongoDuplicateKeyCode, Message: "duplicate guild nameLower"}},
+				}
+			}
+		}
+	}
 	b, err := bson.Marshal(doc)
 	if err != nil {
 		return err

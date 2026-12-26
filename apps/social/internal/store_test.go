@@ -14,21 +14,40 @@ func TestSocialPersistenceRestartAndIncrementalDelta(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	store := mock.NewMemorySocialStore()
 
-	svc1 := NewSocialService(nil, func() time.Time { return now })
-	if err := svc1.AttachStore(ctx, store); err != nil {
+	// 1. FriendBook owned by FriendActor(1001) persists mutual friendship and restores cleanly across restart.
+	fb1 := NewFriendBook(1001, nil, func() time.Time { return now })
+	if err := fb1.AttachStore(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc1.AddFriend(1001, 2002); err != nil {
+	if err := fb1.AddFriend(1001, 2002); err != nil {
 		t.Fatal(err)
 	}
-	gid, err := svc1.CreateGuild(1001, "DawnGuard")
+
+	fb1Reload := NewFriendBook(1001, nil, func() time.Time { return now.Add(time.Minute) })
+	if err := fb1Reload.AttachStore(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	fb2Reload := NewFriendBook(2002, nil, func() time.Time { return now.Add(time.Minute) })
+	if err := fb2Reload.AttachStore(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	if !fb1Reload.AreFriends(1001, 2002) || !fb2Reload.AreFriends(2002, 1001) {
+		t.Fatal("friends not restored across FriendActor restart")
+	}
+
+	// 2. GuildState owned by GuildActor("guild_1") writes incremental deltas and isolates from other guilds.
+	g1 := NewGuildState("guild_1", nil, func() time.Time { return now })
+	if err := g1.AttachStore(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+	gid, err := g1.Create(1001, "DawnGuard")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc1.JoinGuild(gid, 2002); err != nil {
+	if err := g1.Join(gid, 2002); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc1.SetGuildRole(1001, 2002, RoleOfficer); err != nil {
+	if err := g1.SetRole(1001, 2002, RoleOfficer); err != nil {
 		t.Fatal(err)
 	}
 	gSet, _ := store.LastGuildDelta["$set"].(bson.M)
@@ -36,46 +55,30 @@ func TestSocialPersistenceRestartAndIncrementalDelta(t *testing.T) {
 		t.Fatalf("expected incremental guild member delta, got %#v", store.LastGuildDelta)
 	}
 
-	// Restart into a brand-new SocialService hydrated from store.
-	svc2 := NewSocialService(nil, func() time.Time { return now.Add(time.Minute) })
-	if err := svc2.AttachStore(ctx, store); err != nil {
+	// Restart GuildActor("guild_1"): officer role persists and can kick newly joined member.
+	g1Reload := NewGuildState(gid, nil, func() time.Time { return now.Add(time.Minute) })
+	if err := g1Reload.AttachStore(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	if !svc2.AreFriends(1001, 2002) || !svc2.AreFriends(2002, 1001) {
-		t.Fatal("friends not restored across restart")
-	}
-	// Officer 2002 can kick a newly joined member 3003 after restart, proving guild role persisted.
-	if err := svc2.JoinGuild(gid, 3003); err != nil {
+	if err := g1Reload.Join(gid, 3003); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc2.KickFromGuild(2002, 3003); err != nil {
+	if err := g1Reload.Kick(2002, 3003); err != nil {
 		t.Fatalf("expected restored officer to kick member, got %v", err)
 	}
-	// Creating a new guild after restart must not collide with existing guild IDs.
-	gid2, err := svc2.CreateGuild(4004, "NightWatch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gid2 == gid {
-		t.Fatalf("guild ID collided after restart: %s", gid2)
-	}
 
-	// Verify sharded FriendActor & GuildActor hydrate ONLY their own entity document.
-	friendOnly := NewSocialService(nil, nil)
-	if err := friendOnly.AttachStoreForFriend(ctx, store, 1001); err != nil {
+	// Independent GuildActor("guild_2") must NOT hydrate or allow operations against guild_1.
+	g2 := NewGuildState("guild_2", nil, func() time.Time { return now.Add(time.Minute) })
+	if err := g2.AttachStore(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	if !friendOnly.AreFriends(1001, 2002) {
-		t.Fatal("expected sharded FriendActor to hydrate char 1001 friend list")
-	}
-	guildOnly := NewSocialService(nil, nil)
-	if err := guildOnly.AttachStoreForGuild(ctx, store, gid2); err != nil {
+	if _, err := g2.Create(4004, "NightWatch"); err != nil {
 		t.Fatal(err)
 	}
-	if err := guildOnly.JoinGuild(gid, 5005); err != ErrNotFound {
-		t.Fatalf("sharded GuildActor(%s) must not hydrate unrelated guild %s, got %v", gid2, gid, err)
+	if err := g2.Join(gid, 5005); err != ErrNotFound {
+		t.Fatalf("GuildActor(guild_2) must not touch unrelated guild %s, got %v", gid, err)
 	}
-	if err := guildOnly.JoinGuild(gid2, 5005); err != nil {
-		t.Fatalf("expected sharded GuildActor(%s) to allow join, got %v", gid2, err)
+	if err := g2.Join("guild_2", 5005); err != nil {
+		t.Fatalf("expected GuildActor(guild_2) to allow join, got %v", err)
 	}
 }

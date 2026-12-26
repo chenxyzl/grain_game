@@ -271,9 +271,9 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 ## P3 扩展模块（D01 至 D05）
 
 - **成长与赛季榜（Game）**：[impl/wallet](../apps/game/internal/impl/wallet/wallet.go)、[impl/mount](../apps/game/internal/impl/mount/mount.go) 与 [impl/achievement](../apps/game/internal/impl/achievement/achievement.go) 作为 `IPlayerModule` 实现多币种幂等账本、坐骑速度属性同步与仅解锁一次的成就解锁；[season_rank.go](../apps/game/internal/season_rank.go) 的无锁单例 `SeasonRankActor` 直接复用 `github.com/chenxyzl/arank v1.0.1`（Redis ZSET，`seasonBoard=2`）实现 `reportID` 幂等上报与实时榜单查询（暂不开启结算，`ClaimSeasonReward` 返回 501）。
-- **社交（Social）**：[apps/social/internal](../apps/social/internal/social.go) 实现双向好友、按在线 `gateID` 跨 Gate 投递的私聊/队伍/公会聊天、退队自动移交队长与即刻停投、公会权限分级校验。
-- **匹配（Match）**：[apps/match/internal](../apps/match/internal/match.go) 支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
-- **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/trade.go) 实现双人原子交易与拍卖行托管、撤单、并发一口价单赢家成交、投递失败自动退款与全局货币/物品严格守恒。
+- **社交（Social）**：[apps/social/internal](../apps/social/internal/actors.go) 按 Actor 粒度彻底拆分为三个独立无锁领域对象与 Actor——`FriendActor`（[friend.go](../apps/social/internal/friend.go) `FriendBook`）、`PartyActor`（[party.go](../apps/social/internal/party.go) `PartyState`，退队自动移交队长与即刻停投）与 `GuildActor`（[guild.go](../apps/social/internal/guild.go) `GuildState`，分级权限与 `uniq_guild_name_lower` 跨 Actor 唯一校验），按在线 `gateID` 或 `DirectPush` 跨 Gate 投递，[social/cmd](../apps/social/cmd/main.go) 仅保留启动装配。
+- **匹配（Match）**：[apps/match/internal](../apps/match/internal/actor.go) 提供 `MatchPoolActor` 与 `MatchService`，支持副本与竞技场排队、取消、超时清理、掉线退出、调用 `world.InstanceManager` 创建隔离实例、单次结算及全员离线/结算后自动回收。
+- **交易与拍卖（Trade）**：[apps/trade/internal](../apps/trade/internal/actors.go) 按 Actor 粒度拆分为 `AuctionShardActor`（[auction.go](../apps/trade/internal/auction.go) `AuctionShard`，托管挂单、撤单、并发一口价单赢家成交与合服冻结）与 `TradeSessionActor`（[direct_trade.go](../apps/trade/internal/direct_trade.go) `TradeSession`，双人原子互换），共享轻量无锁 `accountBook` 并直连 `economy.LedgerService` 写入复式账本保证全服货币/物品严格守恒，[trade/cmd](../apps/trade/cmd/main.go) 仅保留启动装配。
 
 ## 正式版邮件系统、离线收件箱与全链路服务接线
 
