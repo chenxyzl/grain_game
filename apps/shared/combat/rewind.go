@@ -171,3 +171,9 @@ func (b *RewindBuffer) RewindAt(id world.ID, now time.Time, rewindOffset time.Du
 	}
 	return ring.sampleAt(now.Add(-rewindOffset))
 }
+
+// CalibrateDefensiveWindow 根据平滑 RTT 对弹反打铁/闪避无敌帧起止时间做网游延迟校准（上限 250ms）。
+func (b *RewindBuffer) CalibrateDefensiveWindow(id world.ID, now time.Time, baseDuration, clientRTT time.Duration) (startAt, endAt time.Time) {
+	offset := b.EffectiveRewindOffset(id, clientRTT)
+	return now.Add(-offset), now.Add(baseDuration)
+}

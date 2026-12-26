@@ -9,14 +9,10 @@ import (
 
 func TestServerRewind500msInterpolationAnd250msAntiCheatClamp(t *testing.T) {
 	eng := NewEngine()
-	eng.RegisterSkill(SkillDef{
-		SkillID:    10,
-		Name:       "SnipeArrow",
-		RangeCm:    500,
-		Cooldown:   time.Second,
-		BaseDamage: 80,
-		RequireLOS: true,
-	})
+	sk := dmgSkill(10, "SnipeArrow", 500, time.Second, 80)
+	sk.RequireLOS = true
+	eng.RegisterSkill(sk)
+
 	caster := world.ID{Number: 1}
 	target := world.ID{Number: 2}
 	eng.UpsertUnit(caster, world.Point{X: 0, Y: 0}, 500, 20, 5)
@@ -27,34 +23,26 @@ func TestServerRewind500msInterpolationAnd250msAntiCheatClamp(t *testing.T) {
 	_ = eng.SelectTarget(caster, target)
 
 	base := time.Unix(1700000000, 0).UTC()
-	// Record 11 fixed 20Hz ticks (500ms): target sprints from X=300 to X=800 (+50cm per 50ms).
 	for i := 0; i <= 10; i++ {
 		ts := base.Add(time.Duration(i) * RewindTickPeriod)
 		eng.UpdateUnitPositionAt(target, world.Point{X: 300 + int32(i*50), Y: 0}, 0, false, ts)
 	}
-	now := base.Add(500 * time.Millisecond) // target is currently at X=800 (out of 500cm range!)
+	now := base.Add(500 * time.Millisecond)
 
-	// Without lag compensation (RTT=0), target at X=800 is out of range.
 	if _, err := eng.CastSkillWithLagComp(caster, 10, "cast-0", 0, now); err != ErrOutOfRange {
 		t.Fatalf("expected ErrOutOfRange without lag comp, got %v", err)
 	}
-
-	// With client RTT=400ms (one-way lag=200ms <= 250ms cap), rewound target at t=300ms was at X=600 -> still out of 500cm range.
 	if _, err := eng.CastSkillWithLagComp(caster, 10, "cast-1", 400*time.Millisecond, now); err != ErrOutOfRange {
 		t.Fatalf("expected ErrOutOfRange at 200ms rewind (X=600), got %v", err)
 	}
 
-	// Move caster closer to X=150 so target at t=300ms (X=600) is 450cm away (in range!), while live target at X=800 is 650cm away.
 	eng.UpdateUnitPositionAt(caster, world.Point{X: 150, Y: 0}, 0, false, now)
 	res, err := eng.CastSkillWithLagComp(caster, 10, "cast-2", 400*time.Millisecond, now)
 	if err != nil || res.Damage <= 0 {
 		t.Fatalf("expected lag-compensated hit at 200ms rewind, got res=%+v err=%v", res, err)
 	}
 
-	// Anti-cheat clamp test: attacker spoofs RTT=1000ms (half=500ms -> clamped to MaxLagCompensationWindow=250ms, X=550).
-	// Move caster to X=0: at 500ms ago target was X=300 (in range), but clamped 250ms ago target was X=550 (out of 500cm range!).
 	eng.UpdateUnitPositionAt(caster, world.Point{X: 0, Y: 0}, 0, false, now.Add(2*time.Second))
-	// Refresh ring up to now+2s with target moving again from 300..800.
 	base2 := now.Add(2 * time.Second)
 	for i := 0; i <= 10; i++ {
 		ts := base2.Add(time.Duration(i) * RewindTickPeriod)
@@ -73,35 +61,44 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 	})
 	eng.SetNavMesh(world.BuildGridNavMesh(-200, -400, 600, 400, 200, statics, false))
 
-	burnGE := GameplayEffectDef{
-		EffectID:       "ge_burn",
-		GrantedTags:    []GameplayTag{TagDebuffBurn},
-		BlockedByImm:   []GameplayTag{TagImmuneFire},
-		Duration:       3 * time.Second,
-		TickPeriod:     time.Second,
-		PeriodicDamage: 25,
-		StackPolicy:    StackPolicyAdd,
-		MaxStacks:      3,
+	burnGE := EffectDef{
+		EffectID:     "ge_burn",
+		DurationType: DurationTimed,
+		Duration:     3 * time.Second,
+		TickPeriod:   time.Second,
+		GrantedTags:  []GameplayTag{TagDebuffBurn},
+		BlockedByImm: []GameplayTag{TagImmuneFire},
+		PeriodicOp:   &InstantOpDef{Kind: InstantOpDamage, School: SchoolFire, BaseValue: 25},
+		StackPolicy:  StackPolicyStackAndRefresh,
+		MaxStacks:    3,
+		Hostile:      true,
 	}
 	eng.RegisterSkill(SkillDef{
 		SkillID:             20,
 		Name:                "Pyroblast",
+		School:              SchoolFire,
 		RangeCm:             600,
 		Cooldown:            2 * time.Second,
-		BaseDamage:          100,
 		WindupDuration:      400 * time.Millisecond,
 		RecoveryDuration:    200 * time.Millisecond,
 		InterruptibleByMove: true,
 		InterruptibleByCC:   true,
 		RequireLOS:          true,
 		BlockedByTags:       []GameplayTag{TagStateStunned, TagStateSilenced},
-		Effects:             []GameplayEffectDef{burnGE},
+		HitEffects: []EffectDef{
+			{
+				DurationType: DurationInstant,
+				Hostile:      true,
+				InstantOp:    &InstantOpDef{Kind: InstantOpDamage, School: SchoolFire, BaseValue: 100},
+			},
+			burnGE,
+		},
 	})
 
 	caster := world.ID{Number: 10}
 	target := world.ID{Number: 20}
 	eng.UpsertUnit(caster, world.Point{X: 0, Y: 0}, 500, 20, 5)
-	eng.UpsertUnit(target, world.Point{X: 400, Y: 0}, 500, 10, 5) // behind pillar!
+	eng.UpsertUnit(target, world.Point{X: 400, Y: 0}, 500, 10, 5)
 	eng.SetUnitFaction(caster, FactionDawn)
 	eng.SetUnitFaction(target, FactionEmber)
 	_ = eng.LearnSkill(caster, 20)
@@ -119,16 +116,16 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 		t.Fatalf("expected movement-interrupted cast not to impact, got %+v", impacts)
 	}
 
-	// 2. Silenced caster blocked by GameplayTag.
-	_, _ = eng.ApplyEffect(target, caster, GameplayEffectDef{
-		EffectID:    "ge_silence",
-		GrantedTags: []GameplayTag{TagStateSilenced},
-		Duration:    2 * time.Second,
+	// 2. Silenced caster blocked by atomic state (ActionNoCastActive).
+	_, _ = eng.ApplyEffect(target, caster, EffectDef{
+		EffectID:     "ge_silence",
+		DurationType: DurationTimed,
+		Duration:     2 * time.Second,
+		Preset:       PresetSilence,
 	}, t0.Add(600*time.Millisecond))
-	if _, err := eng.BeginCast(caster, 20, "pyro-silenced", 0, t0.Add(700*time.Millisecond)); err != ErrBlockedByTag {
-		t.Fatalf("expected ErrBlockedByTag while silenced, got %v", err)
+	if _, err := eng.BeginCast(caster, 20, "pyro-silenced", 0, t0.Add(700*time.Millisecond)); err != ErrBlockedByState {
+		t.Fatalf("expected ErrBlockedByState while silenced, got %v", err)
 	}
-	// Cleanse CC tag via hierarchical parent TagStateCC!
 	if removed := eng.DispelByTag(caster, TagStateCC); removed != 1 {
 		t.Fatalf("expected hierarchical DispelByTag(state.cc) to remove silence, got %d", removed)
 	}
@@ -138,7 +135,7 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 		t.Fatalf("expected ErrLineOfSightBlock through pillar, got %v", err)
 	}
 
-	// 4. Move target out from behind pillar (Y=250), cast completes after windup -> impact + periodic Burn DoT!
+	// 4. Move target out from behind pillar -> impact + periodic Burn DoT!
 	t1 := t0.Add(1 * time.Second)
 	eng.UpdateUnitPositionAt(target, world.Point{X: 400, Y: 250}, 0, false, t1)
 	if _, err := eng.BeginCast(caster, 20, "pyro-hit", 0, t1); err != nil {
@@ -149,7 +146,6 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 		t.Fatalf("expected impact after 400ms windup, got %+v", impacts)
 	}
 	hpAfterImpact, _, _, _ := eng.UnitStatus(target)
-	// Stack burn twice more (total 3 stacks -> 75 damage per tick).
 	_, _ = eng.ApplyEffect(caster, target, burnGE, t1.Add(500*time.Millisecond))
 	_, _ = eng.ApplyEffect(caster, target, burnGE, t1.Add(600*time.Millisecond))
 	_, _ = eng.ApplyEffect(caster, target, burnGE, t1.Add(700*time.Millisecond)) // capped at MaxStacks=3
@@ -160,11 +156,12 @@ func TestGASSkillPhasesInterruptStackingImmunityDispelDoTAnd3DLOS(t *testing.T) 
 	}
 
 	// 5. Immunity tag blocks further burn application.
-	_, _ = eng.ApplyEffect(target, target, GameplayEffectDef{
-		EffectID:    "ge_fire_ward",
-		GrantedTags: []GameplayTag{TagImmuneFire},
-		CancelTags:  []GameplayTag{TagDebuffBurn},
-		Duration:    5 * time.Second,
+	_, _ = eng.ApplyEffect(target, target, EffectDef{
+		EffectID:     "ge_fire_ward",
+		DurationType: DurationTimed,
+		Duration:     5 * time.Second,
+		GrantedTags:  []GameplayTag{TagImmuneFire},
+		CancelTags:   []GameplayTag{TagDebuffBurn},
 	}, t1.Add(1600*time.Millisecond))
 	if applied, _ := eng.ApplyEffect(caster, target, burnGE, t1.Add(1700*time.Millisecond)); applied {
 		t.Fatalf("expected TagImmuneFire to block burn application")
@@ -176,25 +173,19 @@ func TestCombatSnapshotPreservesGASEffectsAndTagsAcrossHandover(t *testing.T) {
 	u := world.ID{Number: 55}
 	eng.UpsertUnit(u, world.Point{X: 100, Y: 200}, 500, 30, 10)
 	now := time.Unix(1700000500, 0).UTC()
-	_, err := eng.ApplyEffect(u, u, GameplayEffectDef{
-		EffectID:    "ge_shield",
-		GrantedTags: []GameplayTag{TagBuffShield, TagImmuneFire},
-		Duration:    10 * time.Second,
-		DefenseDelta: 25,
-		StackPolicy: StackPolicyAdd,
-		MaxStacks:   3,
-	}, now)
-	if err != nil {
+	shieldDef := EffectDef{
+		EffectID:      "ge_shield",
+		DurationType:  DurationTimed,
+		Duration:      10 * time.Second,
+		GrantedTags:   []GameplayTag{TagBuffShield, TagImmuneFire},
+		AttrModifiers: []AttrModifierDef{{Attr: AttrDefense, Op: AttrOpFlatAdd, Value: 25}},
+		StackPolicy:   StackPolicyStackAndRefresh,
+		MaxStacks:     3,
+	}
+	if _, err := eng.ApplyEffect(u, u, shieldDef, now); err != nil {
 		t.Fatalf("apply effect: %v", err)
 	}
-	_, _ = eng.ApplyEffect(u, u, GameplayEffectDef{
-		EffectID:    "ge_shield",
-		GrantedTags: []GameplayTag{TagBuffShield, TagImmuneFire},
-		Duration:    10 * time.Second,
-		DefenseDelta: 25,
-		StackPolicy: StackPolicyAdd,
-		MaxStacks:   3,
-	}, now.Add(time.Second))
+	_, _ = eng.ApplyEffect(u, u, shieldDef, now.Add(time.Second))
 
 	snap := eng.ExportSnapshot("world-1", 3, nil, nil)
 	restored := NewEngine()
@@ -202,7 +193,7 @@ func TestCombatSnapshotPreservesGASEffectsAndTagsAcrossHandover(t *testing.T) {
 
 	ru := restored.units[u]
 	if ru == nil || len(ru.Effects) != 1 || ru.Effects[0].Stacks != 2 {
-		t.Fatalf("expected restored unit to retain 2-stack GAS effect, got %+v", ru)
+		t.Fatalf("expected restored unit to retain 2-stack effect, got %+v", ru)
 	}
 	if !ru.Tags.HasTag(TagBuffShield) || !ru.Tags.HasTag(TagImmuneFire) {
 		t.Fatalf("expected restored unit tags preserved after handover")

@@ -21,7 +21,6 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 	_ = eng.LearnSkill(pID, 2)
 	_ = eng.SelectTarget(pID, npcID)
 
-	// Cast BattleCry (buff + cooldown) and Slash (damage + cooldown + seen cast).
 	if _, err := eng.CastSkill(pID, 2, "cast-buff-1", now); err != nil {
 		t.Fatalf("cast buff failed: %v", err)
 	}
@@ -29,7 +28,6 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cast slash failed: %v", err)
 	}
-	// Mark NPC 2 dead with a pending respawn deadline.
 	npc2 := world.ID{Number: 2, NPC: true}
 	eng.UpsertUnit(npc2, MonsterSpawnPos(2), 240, 35, 5)
 	eng.units[npc2].Dead = true
@@ -40,7 +38,6 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 		{WorldId: "s1", MapId: "main", SceneId: "overworld"},
 	})
 
-	// Restore onto a brand-new Combat Engine (simulating new World node).
 	eng2 := NewDefaultEngine()
 	deadlines := eng2.ImportSnapshot(snap)
 
@@ -51,17 +48,14 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 	if !ok || dead || hp != res.TargetHP || maxHP != res.TargetMaxHP {
 		t.Fatalf("restored NPC 1 mismatch: hp=%d/%d dead=%v vs expected %d/%d", hp, maxHP, dead, res.TargetHP, res.TargetMaxHP)
 	}
-	// Duplicate castID must still be rejected on the new node.
 	if _, err := eng2.CastSkill(pID, 1, "cast-slash-1", now.Add(2*time.Second)); err != ErrDuplicateCast {
 		t.Fatalf("expected ErrDuplicateCast after handover, got %v", err)
 	}
-	// Active cooldown must still be enforced on the new node.
 	if _, err := eng2.CastSkill(pID, 1, "cast-slash-2", now.Add(500*time.Millisecond)); err != ErrOnCooldown {
 		t.Fatalf("expected ErrOnCooldown after handover, got %v", err)
 	}
-	// Active attack buff must still be present after handover.
 	u2 := eng2.units[pID]
-	if u2 == nil || len(u2.Buffs) != 1 || u2.Buffs[0].AttackBonus != 40 {
-		t.Fatalf("expected active buff preserved across handover, got %+v", u2)
+	if u2 == nil || len(u2.Effects) != 1 || u2.Attrs.Get(AttrAttack) != 100 {
+		t.Fatalf("expected active unified attack effect preserved across handover (60+40=100), got effects=%+v atk=%d", u2.Effects, u2.Attrs.Get(AttrAttack))
 	}
 }

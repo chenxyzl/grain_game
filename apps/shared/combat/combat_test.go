@@ -8,10 +8,33 @@ import (
 	"grain_game/apps/shared/world"
 )
 
+func dmgSkill(id uint32, name string, rangeCm int32, cd time.Duration, baseDmg int32) SkillDef {
+	return SkillDef{
+		SkillID:  id,
+		Name:     name,
+		RangeCm:  rangeCm,
+		Cooldown: cd,
+		HitEffects: []EffectDef{{
+			DurationType: DurationInstant,
+			Hostile:      true,
+			InstantOp:    &InstantOpDef{Kind: InstantOpDamage, School: SchoolPhysical, BaseValue: baseDmg},
+		}},
+	}
+}
+
 func TestFactionPvPSafeZoneAndHostileCounterAttack(t *testing.T) {
 	eng := NewEngine()
-	eng.RegisterSkill(SkillDef{SkillID: 1, Name: "Slash", RangeCm: 500, Cooldown: time.Second, BaseDamage: 100})
-	eng.RegisterSkill(SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: time.Second, HealAmount: 200})
+	eng.RegisterSkill(dmgSkill(1, "Slash", 500, time.Second, 100))
+	eng.RegisterSkill(SkillDef{
+		SkillID:  3,
+		Name:     "Mend",
+		SelfOnly: true,
+		Cooldown: time.Second,
+		SelfEffects: []EffectDef{{
+			DurationType: DurationInstant,
+			InstantOp:    &InstantOpDef{Kind: InstantOpHeal, BaseValue: 200},
+		}},
+	})
 
 	pDawn1 := world.ID{Number: 101}
 	pDawn2 := world.ID{Number: 102}
@@ -82,9 +105,31 @@ func TestFactionPvPSafeZoneAndHostileCounterAttack(t *testing.T) {
 
 func TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn(t *testing.T) {
 	eng := NewEngine()
-	eng.RegisterSkill(SkillDef{SkillID: 1, Name: "Slash", RangeCm: 300, Cooldown: 2 * time.Second, BaseDamage: 120})
-	eng.RegisterSkill(SkillDef{SkillID: 2, Name: "BattleCry", SelfOnly: true, Cooldown: 10 * time.Second, BuffAttackBonus: 50, BuffDuration: 8 * time.Second})
-	eng.RegisterSkill(SkillDef{SkillID: 3, Name: "Mend", SelfOnly: true, Cooldown: 5 * time.Second, HealAmount: 100})
+	eng.RegisterSkill(dmgSkill(1, "Slash", 300, 2*time.Second, 120))
+	eng.RegisterSkill(SkillDef{
+		SkillID:  2,
+		Name:     "BattleCry",
+		SelfOnly: true,
+		Cooldown: 10 * time.Second,
+		SelfEffects: []EffectDef{{
+			EffectID:      "battle_cry",
+			DurationType:  DurationTimed,
+			Duration:      8 * time.Second,
+			GrantedTags:   []GameplayTag{TagBuffBattleCry},
+			AttrModifiers: []AttrModifierDef{{Attr: AttrAttack, Op: AttrOpFlatAdd, Value: 50}},
+			StackPolicy:   StackPolicyRefreshDuration,
+		}},
+	})
+	eng.RegisterSkill(SkillDef{
+		SkillID:  3,
+		Name:     "Mend",
+		SelfOnly: true,
+		Cooldown: 5 * time.Second,
+		SelfEffects: []EffectDef{{
+			DurationType: DurationInstant,
+			InstantOp:    &InstantOpDef{Kind: InstantOpHeal, BaseValue: 100},
+		}},
+	})
 
 	p1 := world.ID{Number: 1}
 	p2 := world.ID{Number: 2}
@@ -95,7 +140,6 @@ func TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn(t *testing.T) {
 
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 
-	// Unlearned skill rejected
 	if _, err := eng.CastSkill(p1, 1, "c0", now); !errors.Is(err, ErrSkillNotLearned) {
 		t.Fatalf("expected ErrSkillNotLearned, got %v", err)
 	}
@@ -103,41 +147,34 @@ func TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn(t *testing.T) {
 	_ = eng.LearnSkill(p1, 2)
 	_ = eng.SelectTarget(p1, p2)
 
-	// Out-of-range (600 cm > 300 cm) rejected
 	if _, err := eng.CastSkill(p1, 1, "c1", now); !errors.Is(err, ErrOutOfRange) {
 		t.Fatalf("expected ErrOutOfRange, got %v", err)
 	}
 
-	// Move p2 within range (200 cm) and apply BattleCry (+50 attack buff)
 	eng.UpdateUnitPosition(p2, world.Point{X: 200, Y: 0}, false)
 	buffRes, err := eng.CastSkill(p1, 2, "buff-1", now)
 	if err != nil || !buffRes.BuffApplied {
 		t.Fatalf("battlecry failed: %+v %v", buffRes, err)
 	}
 
-	// Cast Slash: dmg = 120 + (40+50) - 10 = 200 -> p2 HP: 300 -> 100
+	// dmg = 120 + (40+50) - 10 = 200 -> p2 HP: 300 -> 100
 	r1, err := eng.CastSkill(p1, 1, "slash-1", now)
 	if err != nil || r1.Damage != 200 || r1.TargetHP != 100 || r1.TargetDead {
 		t.Fatalf("first slash mismatch: %+v %v", r1, err)
 	}
 
-	// Duplicate castID rejected
 	if _, err := eng.CastSkill(p1, 1, "slash-1", now.Add(3*time.Second)); !errors.Is(err, ErrDuplicateCast) {
 		t.Fatalf("expected ErrDuplicateCast, got %v", err)
 	}
-
-	// Immediate recast rejected by cooldown
 	if _, err := eng.CastSkill(p1, 1, "slash-2", now.Add(time.Second)); !errors.Is(err, ErrOnCooldown) {
 		t.Fatalf("expected ErrOnCooldown, got %v", err)
 	}
 
-	// After cooldown expires, second Slash kills p2
 	r2, err := eng.CastSkill(p1, 1, "slash-2", now.Add(2500*time.Millisecond))
 	if err != nil || !r2.TargetDead || r2.TargetHP != 0 {
 		t.Fatalf("expected target death, got %+v %v", r2, err)
 	}
 
-	// Dead unit cannot cast, and cannot be attacked again
 	_ = eng.LearnSkill(p2, 1)
 	_ = eng.SelectTarget(p2, p1)
 	if _, err := eng.CastSkill(p2, 1, "dead-cast", now.Add(3*time.Second)); !errors.Is(err, ErrCasterDead) {
@@ -147,7 +184,6 @@ func TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn(t *testing.T) {
 		t.Fatalf("expected ErrInvalidTarget on dead target, got %v", err)
 	}
 
-	// Respawn restores p2 to full HP at spawn point
 	if err := eng.Respawn(p2, world.Point{X: 0, Y: 0}); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +200,6 @@ func TestSafeZoneBlocksPvEAndDefaultMonstersStayOutsideSafeZone(t *testing.T) {
 		return world.IsInSafeZone(p, safeRect, cities)
 	}
 
-	// 1. Every canonical default monster and dynamic ring spawn must reside outside safe zones.
 	defs := DefaultMonsterDefs()
 	if len(defs) < DefaultPatrolMonsterCnt {
 		t.Fatalf("expected at least %d default wild monsters, got %d", DefaultPatrolMonsterCnt, len(defs))
@@ -181,8 +216,6 @@ func TestSafeZoneBlocksPvEAndDefaultMonstersStayOutsideSafeZone(t *testing.T) {
 		}
 	}
 
-	// 2. SafeZoneChecker blocks BOTH PvP and PvE attacks when caster or target is in safe zone,
-	// while still permitting SelfOnly skills (BattleCry/Mend).
 	eng := NewDefaultEngine()
 	eng.SetSafeZoneChecker(isSafe)
 
@@ -202,7 +235,6 @@ func TestSafeZoneBlocksPvEAndDefaultMonstersStayOutsideSafeZone(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	// Move player near safe-zone edge inside safe zone and pull NPC nearby: attack MUST fail with ErrSafeZoneNoCombat.
 	eng.UpdateUnitPosition(playerID, world.Point{X: 3100, Y: npcPos.Y}, false)
 	eng.UpdateUnitPosition(npc1, world.Point{X: 3350, Y: npcPos.Y}, false)
 	if err := eng.SelectTarget(playerID, npc1); err != nil {
@@ -214,12 +246,10 @@ func TestSafeZoneBlocksPvEAndDefaultMonstersStayOutsideSafeZone(t *testing.T) {
 	if _, err := eng.CastSkill(playerID, SkillIDPyroblast, "pve-safe-pyro", now); !errors.Is(err, ErrSafeZoneNoCombat) {
 		t.Fatalf("expected ErrSafeZoneNoCombat for Pyroblast in safe zone, got %v", err)
 	}
-	// Self-cast skill still works inside safe zone.
 	if res, err := eng.CastSkill(playerID, SkillIDBattleCry, "safe-buff", now); err != nil || !res.BuffApplied {
 		t.Fatalf("expected BattleCry allowed inside safe zone, got res=%+v err=%v", res, err)
 	}
 
-	// Step outside safe zone -> PvE attack succeeds cleanly.
 	eng.UpdateUnitPosition(playerID, world.Point{X: 3500, Y: npcPos.Y}, false)
 	if res, err := eng.CastSkill(playerID, SkillIDSlash, "pve-wild-ok", now.Add(2*time.Second)); err != nil || res.Damage <= 0 {
 		t.Fatalf("expected wild PvE attack to succeed, got res=%+v err=%v", res, err)
