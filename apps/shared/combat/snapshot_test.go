@@ -14,7 +14,8 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 
 	pID := world.ID{Number: 1001}
 	npcID := world.ID{Number: 1, NPC: true}
-	eng.UpsertUnit(pID, world.Point{X: 100, Y: 0}, 1000, 60, 10)
+	npc1Spawn := MonsterSpawnPos(1)
+	eng.UpsertUnit(pID, world.Point{X: npc1Spawn.X - 100, Y: npc1Spawn.Y}, 1000, 60, 10)
 	eng.SetUnitFaction(pID, FactionDawn)
 	_ = eng.LearnSkill(pID, 1)
 	_ = eng.LearnSkill(pID, 2)
@@ -30,7 +31,7 @@ func TestCombatSnapshotLosslessHandoverRoundTrip(t *testing.T) {
 	}
 	// Mark NPC 2 dead with a pending respawn deadline.
 	npc2 := world.ID{Number: 2, NPC: true}
-	eng.UpsertUnit(npc2, world.Point{X: 300, Y: 0}, 240, 35, 5)
+	eng.UpsertUnit(npc2, MonsterSpawnPos(2), 240, 35, 5)
 	eng.units[npc2].Dead = true
 	eng.units[npc2].Stats.CurrentHP = 0
 	respawnAt := now.Add(2500 * time.Millisecond)

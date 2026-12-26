@@ -603,7 +603,9 @@ func receive(buf: PackedByteArray):
 			"cannot attack friendly faction":
 				friendly = "无法攻击同阵营玩家"
 			"pvp disabled in safe zone":
-				friendly = "安全区禁止 PvP，请走出广场进入野外"
+				friendly = "安全区禁止 PvP，请走出安全区进入野外"
+			"combat disabled in safe zone":
+				friendly = "安全区禁止攻击，请走出安全区进入野外"
 			"target out of skill range":
 				friendly = "目标超出攻击距离，请走近些"
 			"skill is on cooldown":
@@ -611,7 +613,7 @@ func receive(buf: PackedByteArray):
 			"invalid or dead target":
 				friendly = "目标无效或已阵亡"
 			"caster is dead":
-				friendly = "你已阵亡，请按 [4] 复活"
+				friendly = "你已阵亡，请按 [R] 复活"
 			"cannot attack while mounted":
 				friendly = "骑乘状态下无法攻击，请按 [G] 下马"
 		var full_err := "%s (code %d)" % [friendly if not friendly.is_empty() else "RPC error", code]

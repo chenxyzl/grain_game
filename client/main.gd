@@ -1336,6 +1336,9 @@ func _trigger_hotbar_action(slot: int):
 	if int(skill_cd_until.get(slot, 0)) > now_ms:
 		return
 	if slot == SKILL_ID_SLASH or slot == SKILL_ID_PYROBLAST:
+		if int(state.get(12, 0)) != 0:
+			_on_gameplay_notice("安全区禁止攻击，请走出安全区进入野外")
+			return
 		if mounted:
 			_on_gameplay_notice("骑乘状态下无法攻击，请按 [G] 下马")
 			return

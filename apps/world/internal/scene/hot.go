@@ -1,7 +1,6 @@
 package scene
 
 import (
-	"fmt"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/world"
 	"os"
@@ -83,11 +82,12 @@ func policyFromEnv(capacity int) policy {
 			interestPruning = b
 		}
 	}
+	defaultRect := world.DefaultSafeZoneRect()
 	p := policy{
 		half:                  limit,
 		safe:                  capacity * 2,
-		low:                   point{X: -3200, Y: -3200},
-		high:                  point{X: 3200, Y: 3200},
+		low:                   point{X: defaultRect.MinX, Y: defaultRect.MinY},
+		high:                  point{X: defaultRect.MaxX, Y: defaultRect.MaxY},
 		cities:                world.DefaultCityCatalog(),
 		cityNoPlayerCollision: cityNoCol,
 		cityBroadcastInterval: cityBroadcast,
@@ -112,21 +112,26 @@ func policyFromEnv(capacity int) policy {
 		p.safe = n
 	}
 	if v := os.Getenv("GRAIN_SAFE_RECT"); v != "" {
-		n, e := fmt.Sscanf(v, "%d,%d,%d,%d", &p.low.X, &p.low.Y, &p.high.X, &p.high.Y)
-		if e != nil || n != 4 || p.low.X >= p.high.X || p.low.Y >= p.high.Y || p.low.X%3200 != 0 || p.low.Y%3200 != 0 || p.high.X%3200 != 0 || p.high.Y%3200 != 0 {
+		rect, err := world.ParseSafeZoneRect(v)
+		if err != nil {
 			panic("GRAIN_SAFE_RECT requires cell-aligned bounds")
 		}
+		p.low = point{X: rect.MinX, Y: rect.MinY}
+		p.high = point{X: rect.MaxX, Y: rect.MaxY}
 	}
 	return p
 }
+
+func (p policy) safeRect() world.SafeZoneRect {
+	return world.SafeZoneRect{MinX: p.low.X, MinY: p.low.Y, MaxX: p.high.X, MaxY: p.high.Y}
+}
+
+func (p policy) isSafe(at point) bool {
+	return world.IsInSafeZone(at, p.safeRect(), p.cities)
+}
+
 func (s *Scene) safe(at point) bool {
-	if at.X >= s.low.X && at.Y >= s.low.Y && at.X < s.high.X && at.Y < s.high.Y {
-		return true
-	}
-	if s.policy.cities != nil && s.policy.cities.IsInAnyCity(at) {
-		return true
-	}
-	return false
+	return s.policy.isSafe(at)
 }
 func (s *Scene) capAt(at point) int {
 	if s.safe(at) {

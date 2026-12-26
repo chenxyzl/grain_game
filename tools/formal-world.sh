@@ -73,7 +73,7 @@ unset GRAIN_REDIS_ADDR GRAIN_REDIS_USERNAME GRAIN_REDIS_PASSWORD
 export GRAIN_SMALL_WORLD=1
 export GRAIN_STATIC_COLLISION="${GRAIN_STATIC_COLLISION:-1}"
 GRAIN_REGION_SIDE=west GRAIN_PATROL_COUNT=0 ./world "${cfg[@]}" & pids+=("$!")
-GRAIN_REGION_SIDE=east GRAIN_PATROL_COUNT="${GRAIN_PATROL_COUNT:-1}" ./world "${cfg[@]}" & pids+=("$!")
+GRAIN_REGION_SIDE=east GRAIN_PATROL_COUNT="${GRAIN_PATROL_COUNT:-16}" ./world "${cfg[@]}" & pids+=("$!")
 ./housing "${cfg[@]}" & pids+=("$!")
 ./social "${cfg[@]}" & pids+=("$!")
 ./match "${cfg[@]}" & pids+=("$!")

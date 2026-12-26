@@ -58,11 +58,11 @@ func TestCharacterIsolation(t *testing.T) {
 	}
 	const owner identity.AccountID = 12
 	store := NewMongoCharacterStore(s.characters)
-	a, err := store.Create(ctx, owner, "s1", "甲", "req-a")
+	a, err := store.Create(ctx, owner, "s1", "角色甲", "req-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := store.Create(ctx, owner, "s1", "乙", "req-b")
+	b, err := store.Create(ctx, owner, "s1", "角色乙", "req-b")
 	if err != nil || a.GetId() == b.GetId() {
 		t.Fatalf("second character: %v", err)
 	}

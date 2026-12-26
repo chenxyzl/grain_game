@@ -36,6 +36,7 @@ type NPCAgent struct {
 	AttackRangeCm   int32
 	SpeedCm         int32
 	RespawnDelay    time.Duration
+	SafeZoneFn      func(world.Point) bool
 	Stats           AvatarStats
 	State           NPCState
 	Aggro           map[world.ID]int32
@@ -126,15 +127,15 @@ func (n *NPCAgent) Tick(dt time.Duration, now time.Time, visible map[world.ID]Ob
 		return nil
 	}
 
-	// Prune offline or dead players from aggro table
+	// Prune offline, dead, or safe-zone-protected players from aggro table
 	for id := range n.Aggro {
 		obs, ok := visible[id]
-		if !ok || obs.Dead {
+		if !ok || obs.Dead || (n.SafeZoneFn != nil && n.SafeZoneFn(obs.Pos)) {
 			delete(n.Aggro, id)
 		}
 	}
 	if n.Target != nil {
-		if obs, ok := visible[*n.Target]; !ok || obs.Dead {
+		if obs, ok := visible[*n.Target]; !ok || obs.Dead || (n.SafeZoneFn != nil && n.SafeZoneFn(obs.Pos)) {
 			n.Target = nil
 			n.pickHighestThreat()
 		}
@@ -147,9 +148,12 @@ func (n *NPCAgent) Tick(dt time.Duration, now time.Time, visible map[world.ID]Ob
 
 	switch n.State {
 	case NPCPatrol:
-		// Proximity aggro check
+		// Proximity aggro check (never aggro players sheltered inside a safe zone)
 		for _, obs := range visible {
 			if obs.Dead || obs.ID.NPC {
+				continue
+			}
+			if n.SafeZoneFn != nil && n.SafeZoneFn(obs.Pos) {
 				continue
 			}
 			if distPoint(n.Pos, obs.Pos) <= float64(n.AggroRadiusCm) {
@@ -162,10 +166,12 @@ func (n *NPCAgent) Tick(dt time.Duration, now time.Time, visible map[world.ID]Ob
 		if n.State == NPCPatrol && len(n.Waypoints) > 0 {
 			wp := n.Waypoints[n.waypointIdx%len(n.Waypoints)]
 			if distPoint(n.Pos, wp) <= stepDist {
-				n.Pos = wp
+				if n.SafeZoneFn == nil || !n.SafeZoneFn(wp) {
+					n.Pos = wp
+				}
 				n.waypointIdx = (n.waypointIdx + 1) % len(n.Waypoints)
 			} else {
-				n.Pos = steerToward(n.Pos, wp, stepDist, statics)
+				n.Pos = steerTowardGuarded(n.Pos, wp, stepDist, statics, n.SafeZoneFn)
 			}
 		}
 
@@ -186,7 +192,15 @@ func (n *NPCAgent) Tick(dt time.Duration, now time.Time, visible map[world.ID]Ob
 			cp := obs.ID
 			return &cp
 		}
-		n.Pos = steerToward(n.Pos, obs.Pos, stepDist, statics)
+		nextPos := steerTowardGuarded(n.Pos, obs.Pos, stepDist, statics, n.SafeZoneFn)
+		if nextPos == n.Pos && n.SafeZoneFn != nil {
+			// Target stands across a safe-zone border: disengage cleanly instead of stalling on the boundary.
+			n.Aggro = make(map[world.ID]int32)
+			n.Target = nil
+			n.State = NPCReturn
+			return nil
+		}
+		n.Pos = nextPos
 
 	case NPCReturn:
 		if distPoint(n.Pos, n.SpawnPos) <= stepDist {
@@ -194,7 +208,7 @@ func (n *NPCAgent) Tick(dt time.Duration, now time.Time, visible map[world.ID]Ob
 			n.Stats.Heal(n.Stats.MaxHP())
 			n.State = NPCPatrol
 		} else {
-			n.Pos = steerToward(n.Pos, n.SpawnPos, stepDist, statics)
+			n.Pos = steerTowardGuarded(n.Pos, n.SpawnPos, stepDist, statics, n.SafeZoneFn)
 		}
 	}
 	return nil
@@ -206,12 +220,19 @@ func distPoint(a, b world.Point) float64 {
 
 // steerToward moves toward goal, trying angular avoidance offsets when a static obstacle blocks direct line.
 func steerToward(from, goal world.Point, step float64, statics *world.StaticMap) world.Point {
+	return steerTowardGuarded(from, goal, step, statics, nil)
+}
+
+func steerTowardGuarded(from, goal world.Point, step float64, statics *world.StaticMap, isSafe func(world.Point) bool) world.Point {
 	baseAngle := math.Atan2(float64(goal.Y-from.Y), float64(goal.X-from.X))
 	for _, offset := range []float64{0, math.Pi / 4, -math.Pi / 4, math.Pi / 2, -math.Pi / 2} {
 		ang := baseAngle + offset
 		cand := world.Point{
 			X: from.X + int32(math.Round(math.Cos(ang)*step)),
 			Y: from.Y + int32(math.Round(math.Sin(ang)*step)),
+		}
+		if isSafe != nil && isSafe(cand) {
+			continue
 		}
 		if statics == nil || !statics.SegmentBlocked(from, cand, Radius) {
 			return cand

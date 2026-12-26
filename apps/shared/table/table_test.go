@@ -170,3 +170,52 @@ func TestReloadVerifiedSHA256AndPreservesOldSnapshotOnMismatch(t *testing.T) {
 		t.Fatalf("expected ActiveRelease preserved on SHA-256 mismatch, got %+v", active)
 	}
 }
+
+func TestMonsterTableRejectsSafeZoneSpawnAndLoadsWildRoster(t *testing.T) {
+	t.Cleanup(table.ResetForTest)
+
+	if err := table.Reload("../../../table"); err != nil {
+		t.Fatalf("Reload real table dir failed: %v", err)
+	}
+	tbl := table.Get()
+	if tbl == nil || tbl.MonsterTable == nil || tbl.MonsterTable.Len() < 17 {
+		t.Fatalf("expected >=17 wild monsters loaded from 怪物.xlsx, got %+v", tbl)
+	}
+
+	tmp := t.TempDir()
+	entries, err := os.ReadDir("../../../table")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".xlsx") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("../../../table", e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, e.Name()), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Move monster #1 into central capital safe zone (0, 0) -> check() MUST reject!
+	mPath := filepath.Join(tmp, "怪物.xlsx")
+	f, err := excelize.OpenFile(mPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellValue("怪物", "F7", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellValue("怪物", "G7", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if err := table.Reload(tmp); err == nil {
+		t.Fatal("expected table.Reload to reject monster spawning inside capital safe zone")
+	}
+}

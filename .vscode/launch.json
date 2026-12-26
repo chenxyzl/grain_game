@@ -60,7 +60,7 @@
 			],
 			"env": {
 				"GRAIN_REGION_SIDE": "east",
-				"GRAIN_PATROL_COUNT": "1",
+				"GRAIN_PATROL_COUNT": "16",
 				"GRAIN_SMALL_WORLD": "1",
 				"GRAIN_STATIC_COLLISION": "1"
 			}

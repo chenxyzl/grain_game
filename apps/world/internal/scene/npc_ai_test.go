@@ -65,3 +65,45 @@ func TestNPCAggroPathingCrossRegionChaseOfflineCleanupDeathAndRespawn(t *testing
 		t.Fatalf("NPC respawn failed: state=%v pos=%+v hp=%d", npc.State, npc.Pos, npc.Stats.CurrentHP())
 	}
 }
+
+func TestWildNPCPatrolNeverEntersSafeZoneOrAggrosSafePlayers(t *testing.T) {
+	pol := policyFromEnv(128)
+	pol.half = 6400
+
+	for id := uint64(1); id <= 16; id++ {
+		spawn := world.Point{X: 3800, Y: 600}
+		if id > 8 {
+			spawn = world.Point{X: -3800, Y: -600}
+		}
+		wps := buildWildPatrolWaypoints(id, spawn, pol)
+		if len(wps) < 2 {
+			t.Fatalf("expected wandering circuit with >=2 waypoints for npc %d, got %+v", id, wps)
+		}
+		for _, wp := range wps {
+			if pol.isSafe(wp) {
+				t.Fatalf("npc %d waypoint %+v entered safe zone", id, wp)
+			}
+		}
+	}
+
+	spawn := world.Point{X: 3400, Y: 0}
+	npc := NewNPCAgent(world.ID{Number: 1, NPC: true}, spawn, 240)
+	npc.SafeZoneFn = pol.isSafe
+	npc.AggroRadiusCm = 800
+	npc.Waypoints = buildWildPatrolWaypoints(1, spawn, pol)
+
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	safePlayer := world.ID{Number: 77}
+	visible := map[world.ID]ObservedPlayer{
+		safePlayer: {ID: safePlayer, Pos: world.Point{X: 3000, Y: 0}}, // inside ±3200 safe zone, only 400cm away
+	}
+	for i := 1; i <= 10; i++ {
+		npc.Tick(250*time.Millisecond, now.Add(time.Duration(i)*250*time.Millisecond), visible, nil)
+		if npc.State != NPCPatrol {
+			t.Fatalf("NPC must not aggro player inside safe zone, got state=%v", npc.State)
+		}
+		if pol.isSafe(npc.Pos) {
+			t.Fatalf("NPC stepped into safe zone at %+v", npc.Pos)
+		}
+	}
+}

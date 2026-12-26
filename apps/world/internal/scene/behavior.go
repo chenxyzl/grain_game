@@ -4,9 +4,11 @@ import (
 	"errors"
 	"github.com/chenxyzl/grain"
 	"grain_game/apps/shared/anticheat"
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
+	"grain_game/apps/shared/meshctrl"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
@@ -91,6 +93,24 @@ func parseActorID(name string) (uint64, error) {
 	return strconv.ParseUint(raw, 10, 63)
 }
 
+func (b *behavior) syncCombatPosition(uid uint64, npc bool, out *ret.Move_Reply) {
+	if out == nil || b.System() == nil {
+		return
+	}
+	ref, err := meshctrl.CombatRef(b.System(), b.worldID)
+	if err != nil || ref == nil {
+		return
+	}
+	ref.Tell(&pbi.CombatUpsertUnit{
+		Uid:           uid,
+		Npc:           npc,
+		X:             out.X,
+		Y:             out.Y,
+		NonCombat:     out.NonCombat,
+		UpdatePosOnly: true,
+	})
+}
+
 func NewAvatar() grain.Actor { return NewAvatarForWorld("") }
 func NewAvatarForWorld(worldID string) grain.Actor {
 	return &behavior{worldID: worldID}
@@ -160,11 +180,14 @@ func (b *behavior) Receive(ctx grain.Context) {
 			MaxHp:    b.npcMaxHP,
 		}
 		if b.last.IsZero() {
+			spawn := combat.MonsterSpawnPos(id)
 			move.HasSpawn = true
-			move.SpawnX = int32(150 * id)
-			move.SpawnY = 0
+			move.SpawnX = spawn.X
+			move.SpawnY = spawn.Y
 		}
-		_, _ = b.route(move)
+		if out, rErr := b.route(move); rErr == nil {
+			b.syncCombatPosition(id, true, out)
+		}
 		return
 	}
 	if lv, yes := ctx.Message().(*pbi.SceneLeave); yes {
@@ -306,6 +329,7 @@ func (b *behavior) Receive(ctx grain.Context) {
 		ctx.ReplyError(err)
 		return
 	}
+	b.syncCombatPosition(id, b.npc, out)
 	if !out.Blocked {
 		b.inspectPlayerMove(id, point{X: out.X, Y: out.Y}, b.speed, r.Teleport || hasSpawn, time.Now().UTC())
 	}

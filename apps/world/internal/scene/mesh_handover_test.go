@@ -263,12 +263,13 @@ func TestLiveWorldZeroDowntimeDrainSplitMergeEndToEnd(t *testing.T) {
 		t.Fatalf("spawn p1002 on world-v1 failed: mv=%+v err=%v", mv2, err)
 	}
 
-	// Perform live combat on World-v1 (buff + slash damage on NPC #1).
+	// Perform live combat on World-v1 in the wild outside the safe zone (buff + slash damage on NPC #1).
 	cRef1, err := meshctrl.CombatRef(ctrlSys, worldID)
 	if err != nil {
 		t.Fatalf("resolve combat on slot-v1 failed: %v", err)
 	}
-	cRef1.Tell(&pbi.CombatUpsertUnit{Uid: 1001, X: 100, Y: 0, MaxHp: 1000, Attack: 60, Defense: 10, Faction: combat.FactionDawn})
+	npc1Spawn := combat.MonsterSpawnPos(1)
+	cRef1.Tell(&pbi.CombatUpsertUnit{Uid: 1001, X: npc1Spawn.X - 100, Y: npc1Spawn.Y, MaxHp: 1000, Attack: 60, Defense: 10, Faction: combat.FactionDawn})
 	if _, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, ctrlSys, worldID, &pbi.CombatSelectTarget{Uid: 1001, TargetId: 1, Npc: true}); err != nil {
 		t.Fatalf("select target failed: %v", err)
 	}

@@ -52,6 +52,11 @@ type testCombatActor struct {
 
 func (a *testCombatActor) Started() error {
 	a.eng = combat.NewDefaultEngine()
+	safeRect := world.DefaultSafeZoneRect()
+	cities := world.DefaultCityCatalog()
+	a.eng.SetSafeZoneChecker(func(p world.Point) bool {
+		return world.IsInSafeZone(p, safeRect, cities)
+	})
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
 	a.instances.RegisterMap(world.MapTemplate{MapID: "crypt", Name: "Crypt Dungeon", HalfCm: 6400, MaxPlayers: 5, IsInstance: true})
@@ -79,8 +84,10 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 		id := world.ID{Number: msg.Uid, NPC: msg.Npc}
 		if msg.UpdatePosOnly {
 			if _, _, _, ok := a.eng.UnitStatus(id); !ok && msg.Npc {
-				a.eng.UpsertUnit(id, world.Point{X: msg.X, Y: msg.Y}, 240, 35, 5)
-				a.eng.SetUnitFaction(id, combat.FactionHostile)
+				def := combat.MonsterDefByID(msg.Uid)
+				a.eng.UpsertUnit(id, world.Point{X: msg.X, Y: msg.Y}, def.MaxHP, def.Attack, def.Defense)
+				a.eng.SetUnitFaction(id, def.Faction)
+				a.eng.UpdateUnitPosition(id, world.Point{X: msg.X, Y: msg.Y}, msg.NonCombat)
 			} else {
 				a.eng.UpdateUnitPosition(id, world.Point{X: msg.X, Y: msg.Y}, msg.NonCombat)
 			}
@@ -153,7 +160,7 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 	case *pbi.CombatNPCRespawnTick:
 		delete(a.npcCancels, msg.NpcId)
 		targetID := world.ID{Number: msg.NpcId, NPC: true}
-		if err := a.eng.Respawn(targetID, world.Point{X: int32(150 * msg.NpcId), Y: 0}); err == nil {
+		if err := a.eng.Respawn(targetID, combat.MonsterSpawnPos(msg.NpcId)); err == nil {
 			hp, maxHP, _, _ := a.eng.UnitStatus(targetID)
 			a.notifyNPC(msg.NpcId, hp, maxHP, false)
 		}
@@ -305,7 +312,10 @@ func TestGameplayHubEndToEndMailEquipCombatQuestProgressionAndInstance(t *testin
 		t.Fatalf("equip sword failed: %+v %+v", rep, &eqOut)
 	}
 
-	// 3. Accept quest, target NPC #1, cast Slash through real World CombatActor!
+	// 3. Accept quest, move into wild outside safe zone near NPC #1, cast Slash through real World CombatActor!
+	npc1Spawn := combat.MonsterSpawnPos(1)
+	hub.SyncMovement("", 5001, &ret.Move_Reply{X: npc1Spawn.X - 100, Y: npc1Spawn.Y, NonCombat: false})
+	waitCombatUnitRegistered(t, sys, 5001, false)
 	var accQ ret.AcceptQuest_Reply
 	if rep := call(ret.Rpc_AcceptQuest, &ret.AcceptQuest_Request{QuestId: "q_frontier_hunt"}, &accQ); rep.Code != 0 || !accQ.Quest.Accepted {
 		t.Fatalf("accept quest failed: %+v", rep)
@@ -377,9 +387,9 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 		return rep
 	}
 
-	// Safe zone blocks Dawn vs Ember PvP
+	// Safe zone blocks Dawn vs Ember PvP and also blocks PvE attacks from safe zone
 	hub.SyncMovement("", 6001, &ret.Move_Reply{X: 0, Y: 0, NonCombat: true})
-	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 120, Y: 0, NonCombat: false})
+	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 120, Y: 0, NonCombat: true})
 	if rep := callAs(6001, ret.Rpc_SelectTarget, &ret.SelectTarget_Request{TargetId: 6002, Npc: false}, nil); rep.Code != 0 {
 		t.Fatalf("select ember target failed: %+v", rep)
 	}
@@ -387,9 +397,9 @@ func TestGameplayHubFactionPvPSafeZoneAndQuestGreatswordLoop(t *testing.T) {
 		t.Fatalf("expected safe zone PvP rejection, got code 0")
 	}
 
-	// Field allows Dawn vs Ember PvP
-	hub.SyncMovement("", 6001, &ret.Move_Reply{X: 1800, Y: 0, NonCombat: false})
-	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 1950, Y: 0, NonCombat: false})
+	// Field outside ±3200cm safe zone allows Dawn vs Ember PvP
+	hub.SyncMovement("", 6001, &ret.Move_Reply{X: 3800, Y: 0, NonCombat: false})
+	hub.SyncMovement("", 6002, &ret.Move_Reply{X: 3950, Y: 0, NonCombat: false})
 	// Barrier Ask ensures async position updates are processed by CombatActor before CastSkill.
 	waitCombatUnitRegistered(t, sys, 6002, false)
 	var pvpOut ret.CastSkill_Reply
@@ -432,6 +442,11 @@ func TestNPCDeathDisappearRespawnDelayAndMultiPlayerHPSync(t *testing.T) {
 		}
 		return rep
 	}
+
+	npc1Spawn := combat.MonsterSpawnPos(1)
+	hub.SyncMovement("", 7001, &ret.Move_Reply{X: npc1Spawn.X - 100, Y: npc1Spawn.Y, NonCombat: false})
+	hub.SyncMovement("", 7002, &ret.Move_Reply{X: npc1Spawn.X + 100, Y: npc1Spawn.Y, NonCombat: false})
+	waitCombatUnitRegistered(t, sys, 7002, false)
 
 	if rep := call(p1, ret.Rpc_SelectTarget, &ret.SelectTarget_Request{TargetId: 1, Npc: true}, nil); rep.Code != 0 {
 		t.Fatalf("select npc failed: %+v", rep)
@@ -523,7 +538,10 @@ func TestMountedAttackBlockedAndRespawnTeleportsToSafeZone(t *testing.T) {
 		t.Fatalf("expected mounted attack rejection, got %+v", rep)
 	}
 
-	// 2. Dismount -> Slash succeeds
+	// 2. Dismount & step outside safe zone -> Slash succeeds
+	npc1Spawn := combat.MonsterSpawnPos(1)
+	hub.SyncMovement("", 8001, &ret.Move_Reply{X: npc1Spawn.X - 100, Y: npc1Spawn.Y, NonCombat: false})
+	waitCombatUnitRegistered(t, sys, 8001, false)
 	if rep := call(ret.Rpc_ToggleMount, &ret.ToggleMount_Request{MountId: 0}, nil); rep.Code != 0 {
 		t.Fatalf("dismount failed: %+v", rep)
 	}

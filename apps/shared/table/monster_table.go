@@ -39,4 +39,29 @@ func (x *monsterTable) afterLoad() error {
 	return firstErr
 }
 
-func (x *monsterTable) check(_ *Table) error { return nil }
+func (x *monsterTable) check(t *Table) error {
+	if t == nil || t.CityTable == nil {
+		return nil
+	}
+	var firstErr error
+	x.Range(func(k uint64, v *MonsterElem) bool {
+		if v == nil {
+			return true
+		}
+		mx, my := v.GetSpawnX(), v.GetSpawnY()
+		t.CityTable.Range(func(_ uint32, c *CityElem) bool {
+			if c == nil || strings.TrimSpace(c.GetKind()) != CityKindCapital {
+				return true
+			}
+			minX, maxX := c.GetCenterX()-c.GetHalfW(), c.GetCenterX()+c.GetHalfW()
+			minY, maxY := c.GetCenterY()-c.GetHalfH(), c.GetCenterY()+c.GetHalfH()
+			if mx >= minX && mx < maxX && my >= minY && my < maxY {
+				firstErr = fmt.Errorf("monster %d (%s) spawn (%d,%d) must not be inside capital safe zone %s", k, v.GetName(), mx, my, c.GetCityId())
+				return false
+			}
+			return true
+		})
+		return firstErr == nil
+	})
+	return firstErr
+}

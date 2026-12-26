@@ -17,9 +17,15 @@ const (
 	defaultWorldNPCRespawnDelay = 3 * time.Second
 	combatNavHalfCm             = int32(6400)
 	combatNavTileCm             = int32(400)
+	defaultCombatPolicyCap      = 128
 )
 
-var defaultPlayerSkillIDs = []uint32{1, 2, 3, 4}
+var defaultPlayerSkillIDs = []uint32{
+	combat.SkillIDSlash,
+	combat.SkillIDBattleCry,
+	combat.SkillIDMend,
+	combat.SkillIDPyroblast,
+}
 
 // combatActor 是 World 侧无锁权威战斗与副本管理 Actor：
 // 私有持有 *combat.Engine 与 *world.InstanceManager，使用 Actor ScheduleOnce 定时器驱动 NPC 复活，
@@ -62,6 +68,8 @@ func NewCombatActorForWorldSlot(worldID, slotID string, delay time.Duration) gra
 
 func (a *combatActor) Started() error {
 	a.eng = combat.NewDefaultEngine()
+	pol := policyFromEnv(defaultCombatPolicyCap)
+	a.eng.SetSafeZoneChecker(pol.isSafe)
 	a.eng.SetNavMesh(world.BuildGridNavMesh(-combatNavHalfCm, -combatNavHalfCm, combatNavHalfCm, combatNavHalfCm, combatNavTileCm, world.DefaultStaticMap(), true))
 	a.instances = world.NewInstanceManager(nil)
 	a.instances.RegisterMap(world.MapTemplate{MapID: "main", Name: "Overworld", HalfCm: 6400, MaxPlayers: 1000, IsInstance: false})
@@ -231,8 +239,10 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		id := world.ID{Number: msg.Uid, NPC: msg.Npc}
 		if msg.UpdatePosOnly {
 			if _, _, _, ok := a.eng.UnitStatus(id); !ok && msg.Npc {
-				a.eng.UpsertUnit(id, world.Point{X: msg.X, Y: msg.Y}, 240, 35, 5)
-				a.eng.SetUnitFaction(id, combat.FactionHostile)
+				def := combat.MonsterDefByID(msg.Uid)
+				a.eng.UpsertUnit(id, world.Point{X: msg.X, Y: msg.Y}, def.MaxHP, def.Attack, def.Defense)
+				a.eng.SetUnitFaction(id, def.Faction)
+				a.eng.UpdateUnitPosition(id, world.Point{X: msg.X, Y: msg.Y}, msg.NonCombat)
 			} else {
 				a.eng.UpdateUnitPosition(id, world.Point{X: msg.X, Y: msg.Y}, msg.NonCombat)
 			}
@@ -249,6 +259,9 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 			a.eng.UpsertUnit(id, world.Point{X: msg.X, Y: msg.Y}, msg.MaxHp, msg.Attack, msg.Defense)
 			if msg.Faction > 0 {
 				a.eng.SetUnitFaction(id, msg.Faction)
+			}
+			if msg.NonCombat {
+				a.eng.UpdateUnitPosition(id, world.Point{X: msg.X, Y: msg.Y}, true)
 			}
 			if !msg.Npc {
 				for _, sid := range defaultPlayerSkillIDs {
@@ -313,7 +326,7 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		delete(a.npcCancels, msg.NpcId)
 		delete(a.npcRespawnDeadlines, msg.NpcId)
 		targetID := world.ID{Number: msg.NpcId, NPC: true}
-		spawnPos := world.Point{X: int32(150 * msg.NpcId), Y: 0}
+		spawnPos := combat.MonsterSpawnPos(msg.NpcId)
 		if err := a.eng.Respawn(targetID, spawnPos); err == nil {
 			hp, maxHP, _, _ := a.eng.UnitStatus(targetID)
 			a.notifyNPC(msg.NpcId, hp, maxHP, false)

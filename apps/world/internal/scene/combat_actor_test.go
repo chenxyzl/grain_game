@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/testkit"
 	pbi "grain_game/proto/gen/inner"
@@ -31,7 +32,8 @@ func TestWorldCombatActorAndNPCAgentIntegrationOverEtcd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	cRef.Tell(&pbi.CombatUpsertUnit{Uid: 501, MaxHp: 1000, Attack: 300, Defense: 10, Faction: 1})
+	npcSpawn := combat.MonsterSpawnPos(1)
+	cRef.Tell(&pbi.CombatUpsertUnit{Uid: 501, X: npcSpawn.X - 100, Y: npcSpawn.Y, MaxHp: 1000, Attack: 300, Defense: 10, Faction: 1})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		st, err := grain.Ask[*pbi.CombatUnitStatusReply](ctx, cRef, &pbi.CombatUnitStatusReq{Uid: 501})

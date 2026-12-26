@@ -27,7 +27,7 @@ Player 持有长期业务属性。Avatar 或 NPC 按上次坐标选择 Region，
 | GRAIN_SAFE_CAP | 普通区两倍 | 非战斗区上限 |
 | GRAIN_SAFE_RECT | -3200,-3200,3200,3200 | 非战斗区最小 X、最小 Y、最大 X、最大 Y，厘米，左闭右开，按 3200 对齐 |
 
-非战斗区目前仅用于人数策略。固定 32 米网格与动态热点并行生效。每 8 米采样一个半径 12 米的圆，以圆心所在区决定上限。圆内人数达到上限后关闭，降至上限的 80% 向下取整时重开。相交圆按并集限制外部进入，内部玩家可以移动或离开。网格满员约束仍独立生效。NPC 参与碰撞但不计人数。出生时依次尝试中心格与相邻八格。
+非战斗区（安全区，默认 `[-3200, 3200)` 及所有主城安全区，由 [safezone.go](../apps/shared/world/safezone.go) 统一定义）同时生效于人数容量、战斗禁攻与怪物 AI 守卫：施法者或目标任一方处于安全区内时，`combat.Engine` 权威拦截全部进攻性技能（PvP 返回 `pvp disabled in safe zone`，含 NPC 返回 `combat disabled in safe zone`）；`NPCAgent` 不仇恨安全区内玩家且追击/巡逻均不跨入安全区。固定 32 米网格与动态热点并行生效。每 8 米采样一个半径 12 米的圆，以圆心所在区决定上限。圆内人数达到上限后关闭，降至上限的 80% 向下取整时重开。相交圆按并集限制外部进入，内部玩家可以移动或离开。网格满员约束仍独立生效。NPC 参与碰撞但不计人数。出生时依次尝试中心格与相邻八格。
 
 Move.Reply 的 non_combat 和 capacity 描述脚下网格，hotspot 表示处于关闭的圆内，isolated 表示任一限制生效，entry_denied 表示本次拒绝进入。region_node 为目标分区的 Grain 节点号。
 
@@ -57,7 +57,7 @@ Region 在第一个移动输入到达时调度下一个 50 ms 帧，同帧请求
 
 ## NPC 巡逻和 AOI 订阅
 
-在一个 World 设置 `GRAIN_PATROL_COUNT=1` 后启动，默认关闭，可设置 0 至 1024。World 每两秒补发启动消息以应对启动时跨节点路由尚未就绪。每个 NPC 只有一个定时链，完成上一步后等待 200 ms，每步尝试走 40 cm，十步或受阻转向。使用 `go run ./apps/robot -watch` 在空场景验证静止观察者收到 NPC 更新。跨节点往返测试请关闭巡逻。
+在一个 World 设置 `GRAIN_PATROL_COUNT`（`formal-world.sh` 默认 `16`，覆盖东/西/南/北野外游荡怪群，可设置 0 至 1024；默认关闭）。所有怪物出生点均由 [table/怪物.xlsx](../table/怪物.xlsx)（及 [combat.go](../apps/shared/combat/combat.go) 同源默认值）定义在安全区外，并在配表加载校验期强制拦截落入主城安全区的出生点。World 每两秒补发启动消息以应对启动时跨节点路由尚未就绪。每个 NPC 只有一个定时链，完成上一步后等待 200 ms，围绕各自野外出生点沿避开安全区的游荡回路巡逻，移动后实时同步坐标与安全区状态至 `CombatActor`。使用 `go run ./apps/robot -watch` 在空场景验证静止观察者收到 NPC 更新。跨节点往返测试请关闭巡逻。
 
 先成功调用 Move，再发送 WatchArea.Request（10007，enabled=true）。确认应答后，Gate 每 230 ms 读取本地广播副本，将最近的 32 个对象与前一次成功采样对比。只有变化时发送 AreaDelta（10008，ReplyPack.sn=0）。首次 initial=true、sequence=1，entered 为基线。后续按 (npc,id) 应用 entered、updated 和 left。位置、速度和属性版本变化都会触发更新。副本断档时等待下一份区域基线，取消订阅使用 enabled=false。重订阅从新的基线开始。客户端要按 rpcId 区分推送和普通应答。请每 20 秒发送一次零位移 Move 保持连接和角色。推送本身不会延长角色寿命。
 

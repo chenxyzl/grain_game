@@ -13,23 +13,26 @@ import (
 )
 
 type fakeSpawner struct {
-	mu           sync.Mutex
-	inWorld      map[identity.CharacterID]bool
-	leaveCalls   map[identity.CharacterID]int
-	enterErr     error
-	entryDenied  bool
+	mu          sync.Mutex
+	inWorld     map[identity.CharacterID]bool
+	leaveCalls  map[identity.CharacterID]int
+	lastSpawn   map[identity.CharacterID]SpawnTarget
+	enterErr    error
+	entryDenied bool
 }
 
 func newFakeSpawner() *fakeSpawner {
 	return &fakeSpawner{
 		inWorld:    make(map[identity.CharacterID]bool),
 		leaveCalls: make(map[identity.CharacterID]int),
+		lastSpawn:  make(map[identity.CharacterID]SpawnTarget),
 	}
 }
 
-func (f *fakeSpawner) EnterWorld(_ context.Context, charID identity.CharacterID, _ uint32, _ int64, _ SpawnTarget) (*ret.Move_Reply, error) {
+func (f *fakeSpawner) EnterWorld(_ context.Context, charID identity.CharacterID, _ uint32, _ int64, spawn SpawnTarget) (*ret.Move_Reply, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lastSpawn[charID] = spawn
 	if f.enterErr != nil {
 		// Simulate partial entity creation before returning error so we verify cleanup runs!
 		f.inWorld[charID] = true
@@ -223,5 +226,93 @@ func TestAccountCharacterLifecycleIdempotencyOwnershipAndCleanup(t *testing.T) {
 	})
 	if repLeave.Reply.Code != 0 || !repLeave.LeftWorld || spawner.inWorld[charID] {
 		t.Fatalf("leave world failed: %+v inWorld=%v", repLeave, spawner.inWorld[charID])
+	}
+}
+
+func TestAccountMultiCharacterFactionsPersistDistinctly(t *testing.T) {
+	store := NewMemoryCharacterStore()
+	spawner := newFakeSpawner()
+	svc := NewAccountService(store, spawner)
+	ctx := context.Background()
+
+	// Create Dawn (1) and Ember (2) under the same account.
+	rep1 := svc.HandleAccountRPC(ctx, &pbi.AccountRPC{
+		AccountId: 2222,
+		ServerId:  "s1",
+		Req: &ret.ReqPack{
+			Sn:    1,
+			RpcId: int32(ret.Rpc_CreateCharacter),
+			Data:  mustMarshal(t, &ret.CreateCharacter_Request{Name: "DawnHero", RequestId: "fac-1", Faction: 1}),
+		},
+	})
+	if rep1.Reply.Code != 0 {
+		t.Fatalf("create dawn failed: %+v", rep1.Reply)
+	}
+	rep2 := svc.HandleAccountRPC(ctx, &pbi.AccountRPC{
+		AccountId: 2222,
+		ServerId:  "s1",
+		Req: &ret.ReqPack{
+			Sn:    2,
+			RpcId: int32(ret.Rpc_CreateCharacter),
+			Data:  mustMarshal(t, &ret.CreateCharacter_Request{Name: "EmberHero", RequestId: "fac-2", Faction: 2}),
+		},
+	})
+	if rep2.Reply.Code != 0 {
+		t.Fatalf("create ember failed: %+v", rep2.Reply)
+	}
+
+	var c1, c2 ret.CreateCharacter_Reply
+	_ = proto.Unmarshal(rep1.Reply.Data, &c1)
+	_ = proto.Unmarshal(rep2.Reply.Data, &c2)
+	if c1.Character.Faction != 1 || c2.Character.Faction != 2 {
+		t.Fatalf("expected distinct create factions 1 & 2, got %d & %d", c1.Character.Faction, c2.Character.Faction)
+	}
+
+	// Simulate full-document save on the Ember character and ensure faction=2 survives intact.
+	emberDoc, err := store.FindOwned(ctx, 2222, identity.CharacterID(c2.Character.CharacterId), "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveCharacterFull(ctx, emberDoc, emberDoc.GetSaveVersion()); err != nil {
+		t.Fatalf("SaveCharacterFull failed: %v", err)
+	}
+
+	repList := svc.HandleAccountRPC(ctx, &pbi.AccountRPC{
+		AccountId: 2222,
+		ServerId:  "s1",
+		Req:       &ret.ReqPack{Sn: 3, RpcId: int32(ret.Rpc_ListCharacters)},
+	})
+	if repList.Reply.Code != 0 {
+		t.Fatalf("list failed: %+v", repList.Reply)
+	}
+	var listOut ret.ListCharacters_Reply
+	_ = proto.Unmarshal(repList.Reply.Data, &listOut)
+	gotFactions := make(map[string]uint32, len(listOut.Characters))
+	for _, ch := range listOut.Characters {
+		gotFactions[ch.Name] = ch.Faction
+	}
+	if gotFactions["DawnHero"] != 1 || gotFactions["EmberHero"] != 2 {
+		t.Fatalf("expected DawnHero=1 and EmberHero=2 after SaveCharacterFull, got %+v", gotFactions)
+	}
+
+	repSel := svc.HandleAccountRPC(ctx, &pbi.AccountRPC{
+		AccountId: 2222,
+		ServerId:  "s1",
+		Req: &ret.ReqPack{
+			Sn:    4,
+			RpcId: int32(ret.Rpc_SelectCharacter),
+			Data:  mustMarshal(t, &ret.SelectCharacter_Request{CharacterId: c2.Character.CharacterId}),
+		},
+	})
+	if repSel.Reply.Code != 0 {
+		t.Fatalf("select ember failed: %+v", repSel.Reply)
+	}
+	var selOut ret.SelectCharacter_Reply
+	_ = proto.Unmarshal(repSel.Reply.Data, &selOut)
+	if selOut.Character.Faction != 2 {
+		t.Fatalf("expected selected EmberHero faction=2, got %d", selOut.Character.Faction)
+	}
+	if spawner.lastSpawn[identity.CharacterID(c2.Character.CharacterId)].Faction != 2 {
+		t.Fatalf("expected World EnterWorld SpawnTarget faction=2, got %+v", spawner.lastSpawn[identity.CharacterID(c2.Character.CharacterId)])
 	}
 }

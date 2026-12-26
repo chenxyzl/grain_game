@@ -5,10 +5,19 @@ import (
 	"time"
 
 	"github.com/chenxyzl/grain"
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
+)
+
+const (
+	defaultNPCPatrolSpeedCm  = uint32(240)
+	patrolLoopBaseSpanCm     = int32(500)
+	patrolLoopStepSpanCm     = int32(150)
+	patrolLoopSpanVariants   = 3
+	patrolWorldBoundaryPadCm = int32(200)
 )
 
 // A repeated bootstrap is harmless: each NPC maintains a single timer chain.
@@ -29,22 +38,76 @@ func StartPatrolsForWorld(sys *grain.System, worldID string, count int) error {
 	return nil
 }
 
+// buildWildPatrolWaypoints builds a multi-point wandering circuit around spawn
+// that stays strictly outside non-combat safe zones and inside the active world bounds.
+func buildWildPatrolWaypoints(uid uint64, spawn world.Point, pol policy) []world.Point {
+	span := patrolLoopBaseSpanCm + int32(uid%patrolLoopSpanVariants)*patrolLoopStepSpanCm
+	dirX := int32(1)
+	if spawn.X < 0 || (spawn.X == 0 && uid%2 == 1) {
+		dirX = -1
+	}
+	dirY := int32(1)
+	if spawn.Y < 0 || (spawn.Y == 0 && uid%2 == 1) {
+		dirY = -1
+	}
+	bound := pol.half
+	if bound <= 0 {
+		bound = limit
+	}
+	maxCoord := bound - patrolWorldBoundaryPadCm
+	clampCoord := func(v int32) int32 {
+		if v > maxCoord {
+			return maxCoord
+		}
+		if v < -maxCoord {
+			return -maxCoord
+		}
+		return v
+	}
+
+	raw := []world.Point{
+		{X: clampCoord(spawn.X + dirX*span), Y: clampCoord(spawn.Y)},
+		{X: clampCoord(spawn.X + dirX*span), Y: clampCoord(spawn.Y + dirY*span)},
+		{X: clampCoord(spawn.X), Y: clampCoord(spawn.Y + dirY*span)},
+		spawn,
+	}
+	// If any waypoint falls inside a safe zone, flip that offset outward away from the origin.
+	out := make([]world.Point, 0, len(raw))
+	for _, pt := range raw {
+		if !pol.isSafe(pt) {
+			out = append(out, pt)
+		}
+	}
+	if len(out) < 2 {
+		// Guaranteed fallback wandering segment parallel to the safe zone perimeter.
+		alt := world.Point{X: clampCoord(spawn.X), Y: clampCoord(spawn.Y + dirY*span)}
+		if pol.isSafe(alt) {
+			alt = world.Point{X: clampCoord(spawn.X + dirX*span), Y: clampCoord(spawn.Y)}
+		}
+		if !pol.isSafe(alt) && alt != spawn {
+			return []world.Point{alt, spawn}
+		}
+		return []world.Point{spawn}
+	}
+	return out
+}
+
 func (b *behavior) ensureNPCAI(uid uint64, spawn world.Point) *NPCAgent {
 	if b.ai != nil {
 		return b.ai
 	}
+	def := combat.MonsterDefByID(uid)
 	maxHP := b.npcMaxHP
 	if maxHP <= 0 {
-		maxHP = 240
+		maxHP = def.MaxHP
 	}
+	pol := policyFromEnv(defaultCombatPolicyCap)
 	ai := NewNPCAgent(world.ID{Number: uid, NPC: true}, spawn, maxHP)
-	ai.SpeedCm = 240
-	ai.Waypoints = []world.Point{
-		{X: spawn.X, Y: spawn.Y + 400},
-		{X: spawn.X + 400, Y: spawn.Y + 400},
-		{X: spawn.X + 400, Y: spawn.Y},
-		spawn,
-	}
+	ai.SpeedCm = int32(defaultNPCPatrolSpeedCm)
+	ai.AggroRadiusCm = def.AggroRadiusCm
+	ai.LeashRadiusCm = def.LeashRadiusCm
+	ai.SafeZoneFn = pol.isSafe
+	ai.Waypoints = buildWildPatrolWaypoints(uid, spawn, pol)
 	b.ai = ai
 	return ai
 }
@@ -88,9 +151,22 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 	b.busy = true
 	defer func() { b.busy = false }()
 
+	def := combat.MonsterDefByID(r.Uid)
 	d := &ret.Move_Request{}
-	if !b.last.IsZero() {
-		ai := b.ensureNPCAI(r.Uid, b.pos)
+	move := &pbi.SceneMove{
+		Uid:      r.Uid,
+		Npc:      true,
+		Input:    d,
+		Revision: 1,
+		SpeedCm:  defaultNPCPatrolSpeedCm,
+		Faction:  def.Faction,
+	}
+	if b.last.IsZero() {
+		move.HasSpawn = true
+		move.SpawnX = def.Spawn.X
+		move.SpawnY = def.Spawn.Y
+	} else {
+		ai := b.ensureNPCAI(r.Uid, def.Spawn)
 		ai.Pos = b.pos
 		ai.Tick(4*framePeriod, time.Now().UTC(), b.observed, b.statics)
 		d.Dx = ai.Pos.X - b.pos.X
@@ -99,15 +175,20 @@ func (b *behavior) patrol(r *pbi.Patrol) {
 	maxHP := b.npcMaxHP
 	hp := b.npcHP
 	if maxHP <= 0 {
-		maxHP = 240
-		hp = 240
+		maxHP = def.MaxHP
+		hp = def.MaxHP
+		b.npcMaxHP = maxHP
+		b.npcHP = hp
 	}
-	out, err := b.route(&pbi.SceneMove{Uid: r.Uid, Npc: true, Input: d, Revision: 1, SpeedCm: 240, Faction: 3, Hp: hp, MaxHp: maxHP})
+	move.Hp = hp
+	move.MaxHp = maxHP
+	out, err := b.route(move)
 	if err != nil {
 		return
 	}
+	b.syncCombatPosition(r.Uid, true, out)
 	authPos := world.Point{X: out.X, Y: out.Y}
-	ai := b.ensureNPCAI(r.Uid, authPos)
+	ai := b.ensureNPCAI(r.Uid, def.Spawn)
 	ai.Pos = authPos
 	b.refreshObserved(out.Nearby)
 }

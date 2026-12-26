@@ -156,3 +156,72 @@ func TestCombatSkillsBuffCooldownRangeDuplicateDeathAndRespawn(t *testing.T) {
 		t.Fatalf("respawn state wrong: hp=%d max=%d dead=%v ok=%v", hp, maxHP, dead, ok)
 	}
 }
+
+func TestSafeZoneBlocksPvEAndDefaultMonstersStayOutsideSafeZone(t *testing.T) {
+	safeRect := world.DefaultSafeZoneRect()
+	cities := world.DefaultCityCatalog()
+	isSafe := func(p world.Point) bool {
+		return world.IsInSafeZone(p, safeRect, cities)
+	}
+
+	// 1. Every canonical default monster and dynamic ring spawn must reside outside safe zones.
+	defs := DefaultMonsterDefs()
+	if len(defs) < DefaultPatrolMonsterCnt {
+		t.Fatalf("expected at least %d default wild monsters, got %d", DefaultPatrolMonsterCnt, len(defs))
+	}
+	for _, d := range defs {
+		if isSafe(d.Spawn) {
+			t.Fatalf("monster %d (%s) spawn %+v must not be inside safe zone", d.ID, d.Name, d.Spawn)
+		}
+	}
+	for id := uint64(1); id <= 32; id++ {
+		sp := MonsterSpawnPos(id)
+		if isSafe(sp) {
+			t.Fatalf("dynamic monster %d spawn %+v must not be inside safe zone", id, sp)
+		}
+	}
+
+	// 2. SafeZoneChecker blocks BOTH PvP and PvE attacks when caster or target is in safe zone,
+	// while still permitting SelfOnly skills (BattleCry/Mend).
+	eng := NewDefaultEngine()
+	eng.SetSafeZoneChecker(isSafe)
+
+	playerID := world.ID{Number: 901}
+	npc1 := world.ID{Number: 1, NPC: true}
+	npcPos := MonsterSpawnPos(1)
+
+	eng.UpsertUnit(playerID, world.Point{X: 0, Y: 0}, 1000, 50, 10)
+	eng.SetUnitFaction(playerID, FactionDawn)
+	for _, sid := range []uint32{SkillIDSlash, SkillIDBattleCry, SkillIDMend, SkillIDPyroblast} {
+		if err := eng.LearnSkill(playerID, sid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !IsOffensiveSkillID(SkillIDSlash) || !IsOffensiveSkillID(SkillIDPyroblast) || IsOffensiveSkillID(SkillIDBattleCry) || IsOffensiveSkillID(SkillIDMend) {
+		t.Fatal("IsOffensiveSkillID classification mismatch")
+	}
+
+	now := time.Now().UTC()
+	// Move player near safe-zone edge inside safe zone and pull NPC nearby: attack MUST fail with ErrSafeZoneNoCombat.
+	eng.UpdateUnitPosition(playerID, world.Point{X: 3100, Y: npcPos.Y}, false)
+	eng.UpdateUnitPosition(npc1, world.Point{X: 3350, Y: npcPos.Y}, false)
+	if err := eng.SelectTarget(playerID, npc1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.CastSkill(playerID, SkillIDSlash, "pve-safe-caster", now); !errors.Is(err, ErrSafeZoneNoCombat) {
+		t.Fatalf("expected ErrSafeZoneNoCombat when caster is in safe zone, got %v", err)
+	}
+	if _, err := eng.CastSkill(playerID, SkillIDPyroblast, "pve-safe-pyro", now); !errors.Is(err, ErrSafeZoneNoCombat) {
+		t.Fatalf("expected ErrSafeZoneNoCombat for Pyroblast in safe zone, got %v", err)
+	}
+	// Self-cast skill still works inside safe zone.
+	if res, err := eng.CastSkill(playerID, SkillIDBattleCry, "safe-buff", now); err != nil || !res.BuffApplied {
+		t.Fatalf("expected BattleCry allowed inside safe zone, got res=%+v err=%v", res, err)
+	}
+
+	// Step outside safe zone -> PvE attack succeeds cleanly.
+	eng.UpdateUnitPosition(playerID, world.Point{X: 3500, Y: npcPos.Y}, false)
+	if res, err := eng.CastSkill(playerID, SkillIDSlash, "pve-wild-ok", now.Add(2*time.Second)); err != nil || res.Damage <= 0 {
+		t.Fatalf("expected wild PvE attack to succeed, got res=%+v err=%v", res, err)
+	}
+}
