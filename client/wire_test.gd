@@ -38,7 +38,7 @@ func _init():
 	var city_pb := PackedByteArray()
 	Wire.str_field(city_pb, 1, "city_ember")
 	Wire.str_field(city_pb, 2, "Ember Citadel")
-	Wire.field(city_pb, 3, (-25600 << 1) ^ (-25600 >> 31))
+	Wire.field(city_pb, 3, Wire.encode_zigzag64(-25600))
 	Wire.field(city_pb, 5, 120)
 	Wire.field(city_pb, 6, 256)
 	Wire.str_field(city_pb, 7, "busy")
@@ -57,7 +57,7 @@ func _init():
 	Wire.str_field(tp_rep_pb, 2, "Morningbreeze")
 	Wire.field(tp_rep_pb, 3, 1)
 	Wire.str_field(tp_rep_pb, 4, "city_full_redirect_satellite")
-	Wire.field(tp_rep_pb, 5, (6400 << 1) ^ (6400 >> 31))
+	Wire.field(tp_rep_pb, 5, Wire.encode_zigzag64(6400))
 	var tp_rep := Wire.decode_teleport_city_reply(tp_rep_pb)
 	assert(tp_rep.get("redirected") == true and tp_rep.get("x") == 6400, "teleport_city_reply decode failed")
 

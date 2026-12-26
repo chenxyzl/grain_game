@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math/rand/v2"
+	"strings"
 	"time"
 
 	"github.com/chenxyzl/grain"
@@ -19,6 +20,7 @@ import (
 	"grain_game/apps/game/internal/impl/reddot"
 	"grain_game/apps/game/internal/impl/wallet"
 	model "grain_game/apps/game/internal/player_model"
+	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
@@ -283,7 +285,14 @@ func (p *Player) AccountID() identity.AccountID {
 
 func (p *Player) ServerID() string {
 	if ch := p.Character(); ch != nil {
-		return ch.GetServerId()
+		if sid := strings.TrimSpace(ch.GetServerId()); sid != "" {
+			return sid
+		}
+	}
+	if cfg := config.Get(); cfg != nil {
+		if app := strings.TrimSpace(cfg.GetApp()); app != "" {
+			return app
+		}
 	}
 	return ""
 }

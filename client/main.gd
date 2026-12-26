@@ -147,6 +147,7 @@ const PYROBLAST_COOLDOWN_MS := 6000
 const BATTLECRY_BUFF_DURATION_MS := 8000
 const AOI_HEADING_BUCKETS := 256.0
 const CAST_BAR_INNER_WIDTH := 312.0
+const SMOKE_WEST_TARGET_M := -4.2
 
 const ITEM_CATALOG := {
 	1010001: "铁剑 Iron Sword (ATK+30)",
@@ -2323,12 +2324,12 @@ func _process(dt):
 		elif Time.get_ticks_msec()>15000:
 			get_tree().quit(1)
 	if smoke:
-		dir = Vector3.LEFT if goal.x > -2 else Vector3.ZERO
+		dir = Vector3.LEFT if goal.x > SMOKE_WEST_TARGET_M else Vector3.ZERO
 		if crossed and seen_npc and gates.size()>=2 and last_bound==6400:
-			print("SMOKE OK: cross-node, NPC delta, 128m world")
+			print("SMOKE OK: cross-node, NPC delta, 128m world, bitpack=%d proto=%d" % [net.aoi_bitpack_frames, net.aoi_proto_frames])
 			get_tree().quit()
 		if Time.get_ticks_msec()>20000:
-			print("SMOKE FAILED ",net.status," ",goal," ",gates," npc=",seen_npc)
+			print("SMOKE FAILED ",net.status," ",goal," ",gates," npc=",seen_npc," bp=",net.aoi_bitpack_frames)
 			get_tree().quit(1)
 	timer += dt
 	if net.joined and not net.inflight and not combat_dead and timer >= 0.05 and dir.length() > 0:
