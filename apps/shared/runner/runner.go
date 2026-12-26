@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"grain_game"
 	"grain_game/apps/shared/config"
+	"grain_game/apps/shared/metrics"
+	"grain_game/apps/shared/traceid"
 	"grain_game/apps/shared/utils"
 	"io"
 	"log/slog"
@@ -144,6 +146,22 @@ func RunWithSetup(setup func(cmd *cobra.Command), f func(logger *slog.Logger)) {
 				defer func() { _ = logCloser.Close() }()
 			}
 			slog.SetDefault(logger)
+			if telCfg := config.Telemetry(); strings.TrimSpace(telCfg.OTLPEndpoint) != "" {
+				exp := traceid.NewOTLPExporter(traceid.OTLPExporterOptions{
+					Endpoint:         telCfg.OTLPEndpoint,
+					ServiceNamespace: telCfg.ServiceNamespace,
+					OnExported: func(count int) {
+						metrics.OTLPSpansExported.Add(float64(count))
+					},
+				})
+				traceid.SetSpanHook(exp.Hook())
+				defer func() {
+					traceid.SetSpanHook(nil)
+					flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					exp.Shutdown(flushCtx)
+					cancel()
+				}()
+			}
 			f(logger)
 		},
 	}

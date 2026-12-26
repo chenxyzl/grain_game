@@ -95,12 +95,16 @@ func (*WatchArea) Descriptor() ([]byte, []int) {
 }
 
 type AreaDelta struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sequence      uint64                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	Initial       bool                   `protobuf:"varint,2,opt,name=initial,proto3" json:"initial,omitempty"`
-	Entered       []*Move_Nearby         `protobuf:"bytes,3,rep,name=entered,proto3" json:"entered,omitempty"`
-	Updated       []*Move_Nearby         `protobuf:"bytes,4,rep,name=updated,proto3" json:"updated,omitempty"`
-	Left          []*Move_Nearby         `protobuf:"bytes,5,rep,name=left,proto3" json:"left,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Sequence uint64                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Initial  bool                   `protobuf:"varint,2,opt,name=initial,proto3" json:"initial,omitempty"`
+	Entered  []*Move_Nearby         `protobuf:"bytes,3,rep,name=entered,proto3" json:"entered,omitempty"`
+	Updated  []*Move_Nearby         `protobuf:"bytes,4,rep,name=updated,proto3" json:"updated,omitempty"`
+	Left     []*Move_Nearby         `protobuf:"bytes,5,rep,name=left,proto3" json:"left,omitempty"`
+	// E03: Quantized bit-packed snapshot payload (non-empty when client enabled accept_packed).
+	PackedSnapshot []byte `protobuf:"bytes,6,opt,name=packed_snapshot,json=packedSnapshot,proto3" json:"packed_snapshot,omitempty"`
+	// 0 = legacy protobuf fields, 1 = quantized bitpack, 2 = quantized bitpack + zstd.
+	PackedCodec   uint32 `protobuf:"varint,7,opt,name=packed_codec,json=packedCodec,proto3" json:"packed_codec,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -168,6 +172,20 @@ func (x *AreaDelta) GetLeft() []*Move_Nearby {
 		return x.Left
 	}
 	return nil
+}
+
+func (x *AreaDelta) GetPackedSnapshot() []byte {
+	if x != nil {
+		return x.PackedSnapshot
+	}
+	return nil
+}
+
+func (x *AreaDelta) GetPackedCodec() uint32 {
+	if x != nil {
+		return x.PackedCodec
+	}
+	return 0
 }
 
 type Move_Request struct {
@@ -519,8 +537,10 @@ func (x *Move_Reply) GetAckSeq() uint64 {
 }
 
 type WatchArea_Request struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Enabled bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	// When true, Gate encodes AreaDelta into quantized bit-packed (+ optional zstd) packed_snapshot.
+	AcceptPacked  bool `protobuf:"varint,2,opt,name=accept_packed,json=acceptPacked,proto3" json:"accept_packed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -558,6 +578,13 @@ func (*WatchArea_Request) Descriptor() ([]byte, []int) {
 func (x *WatchArea_Request) GetEnabled() bool {
 	if x != nil {
 		return x.Enabled
+	}
+	return false
+}
+
+func (x *WatchArea_Request) GetAcceptPacked() bool {
+	if x != nil {
+		return x.AcceptPacked
 	}
 	return false
 }
@@ -640,17 +667,20 @@ const file_ret_move_proto_rawDesc = "" +
 	"\bcapacity\x18\r \x01(\rR\bcapacity\x12\x18\n" +
 	"\ahotspot\x18\x0e \x01(\bR\ahotspot\x12\"\n" +
 	"\rworld_half_cm\x18\x0f \x01(\rR\vworldHalfCm\x12\x17\n" +
-	"\aack_seq\x18\x10 \x01(\x04R\x06ackSeq\"9\n" +
-	"\tWatchArea\x1a#\n" +
+	"\aack_seq\x18\x10 \x01(\x04R\x06ackSeq\"^\n" +
+	"\tWatchArea\x1aH\n" +
 	"\aRequest\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x1a\a\n" +
-	"\x05Reply\"\xbf\x01\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12#\n" +
+	"\raccept_packed\x18\x02 \x01(\bR\facceptPacked\x1a\a\n" +
+	"\x05Reply\"\x8b\x02\n" +
 	"\tAreaDelta\x12\x1a\n" +
 	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x18\n" +
 	"\ainitial\x18\x02 \x01(\bR\ainitial\x12*\n" +
 	"\aentered\x18\x03 \x03(\v2\x10.ret.Move.NearbyR\aentered\x12*\n" +
 	"\aupdated\x18\x04 \x03(\v2\x10.ret.Move.NearbyR\aupdated\x12$\n" +
-	"\x04left\x18\x05 \x03(\v2\x10.ret.Move.NearbyR\x04left2\xd7\x01\n" +
+	"\x04left\x18\x05 \x03(\v2\x10.ret.Move.NearbyR\x04left\x12'\n" +
+	"\x0fpacked_snapshot\x18\x06 \x01(\fR\x0epackedSnapshot\x12!\n" +
+	"\fpacked_codec\x18\a \x01(\rR\vpackedCodec2\xd7\x01\n" +
 	"\x10WorldSyncService\x127\n" +
 	"\x04Move\x12\x11.ret.Move.Request\x1a\x0f.ret.Move.Reply\"\v\x8a\xb5\x18\a\b\xa0Q\x10\x03\x18\x02\x12D\n" +
 	"\tWatchArea\x12\x16.ret.WatchArea.Request\x1a\x14.ret.WatchArea.Reply\"\t\x8a\xb5\x18\x05\b\xa1Q\x18\x02\x128\n" +

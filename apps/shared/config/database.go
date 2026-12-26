@@ -57,9 +57,12 @@ type GateSettings struct {
 	StatsInterval       string `json:"statsInterval"`
 	MaxConnections      int    `json:"maxConnections"`
 	RateLimitRPS        int    `json:"rateLimitRPS"`
-	RateLimitBurst      int    `json:"rateLimitBurst"`
-	RateLimitMaxStrikes int    `json:"rateLimitMaxStrikes"`
-	DrainTimeout        string `json:"drainTimeout"`
+	RateLimitBurst       int    `json:"rateLimitBurst"`
+	RateLimitMaxStrikes  int    `json:"rateLimitMaxStrikes"`
+	DrainTimeout         string `json:"drainTimeout"`
+	AOIBudgetBytesPerSec int    `json:"aoiBudgetBytesPerSec"`
+	AOIMaxVisible        int    `json:"aoiMaxVisible"`
+	AOIRegionPruning     *bool  `json:"aoiRegionPruning"`
 }
 
 // String redacts secrets so accidental logging never leaks KCP keys.
@@ -120,7 +123,8 @@ type LogSettings struct {
 }
 
 // WorldSettings configures a World spatial simulation node's realm/world scope,
-// Dynamic Server Meshing slot identity, and layerless city traffic relief thresholds.
+// Dynamic Server Meshing slot identity, layerless city traffic relief thresholds,
+// and E01 Ghost Entity overlap & hysteresis lock-free crossing parameters.
 type WorldSettings struct {
 	WorldID                string `json:"worldId"`
 	MeshSlot               string `json:"meshSlot"`
@@ -129,18 +133,32 @@ type WorldSettings struct {
 	CityOverflowHighPct    int    `json:"cityOverflowHighPct"`
 	CityOverflowLowPct     int    `json:"cityOverflowLowPct"`
 	CityOverflowCloseDelay string `json:"cityOverflowCloseDelay"`
+	GhostOverlapCm         int    `json:"ghostOverlapCm"`
+	HysteresisCm           int    `json:"hysteresisCm"`
+	LockFreeCrossing       *bool  `json:"lockFreeCrossing"`
+	RegionInterestPruning  *bool  `json:"regionInterestPruning"`
+}
+
+// TelemetrySettings configures E06 OpenTelemetry OTLP export and anti-cheat risk scoring thresholds.
+type TelemetrySettings struct {
+	OTLPEndpoint       string  `json:"otlpEndpoint"`
+	SampleRate         float64 `json:"sampleRate"`
+	ServiceNamespace   string  `json:"serviceNamespace"`
+	AntiCheatEnabled   *bool   `json:"antiCheatEnabled"`
+	AntiCheatKickScore int     `json:"antiCheatKickScore"`
 }
 
 type databases struct {
-	Mongo    struct{ URI, Username, Password string }
-	Redis    struct{ Addr, Username, Password string }
-	Auth     AuthSettings
-	Gate     GateSettings
-	Admin    AdminSettings
-	EventLog EventLogSettings
-	Clock    ClockSettings
-	Log      LogSettings
-	World    WorldSettings
+	Mongo     struct{ URI, Username, Password string }
+	Redis     struct{ Addr, Username, Password string }
+	Auth      AuthSettings
+	Gate      GateSettings
+	Admin     AdminSettings
+	EventLog  EventLogSettings
+	Clock     ClockSettings
+	Log       LogSettings
+	World     WorldSettings
+	Telemetry TelemetrySettings
 }
 
 func (d *databases) applyEnv() {
@@ -198,6 +216,8 @@ func (d *databases) applyEnv() {
 		"GRAIN_WORLD_MESH_SLOT":                 &d.World.MeshSlot,
 		"GRAIN_WORLD_CITY_BROADCAST_INTERVAL":   &d.World.CityBroadcastInterval,
 		"GRAIN_WORLD_CITY_OVERFLOW_CLOSE_DELAY": &d.World.CityOverflowCloseDelay,
+		"GRAIN_OTLP_ENDPOINT":                   &d.Telemetry.OTLPEndpoint,
+		"GRAIN_OTLP_SERVICE_NAMESPACE":          &d.Telemetry.ServiceNamespace,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*dst = v
@@ -212,12 +232,17 @@ func (d *databases) applyEnv() {
 		"GRAIN_CLOCK_WEEKLY_RESET_WEEKDAY": &d.Clock.WeeklyResetWeekday,
 		"GRAIN_GATE_MAX_CONNECTIONS":       &d.Gate.MaxConnections,
 		"GRAIN_GATE_RATE_LIMIT_RPS":        &d.Gate.RateLimitRPS,
-		"GRAIN_GATE_RATE_LIMIT_BURST":      &d.Gate.RateLimitBurst,
-		"GRAIN_GATE_RATE_LIMIT_STRIKES":    &d.Gate.RateLimitMaxStrikes,
-		"GRAIN_AUTH_QUEUE_MAX_ONLINE":      &d.Auth.QueueMaxOnline,
+		"GRAIN_GATE_RATE_LIMIT_BURST":        &d.Gate.RateLimitBurst,
+		"GRAIN_GATE_RATE_LIMIT_STRIKES":      &d.Gate.RateLimitMaxStrikes,
+		"GRAIN_GATE_AOI_BUDGET_BYTES_PER_SEC": &d.Gate.AOIBudgetBytesPerSec,
+		"GRAIN_GATE_AOI_MAX_VISIBLE":         &d.Gate.AOIMaxVisible,
+		"GRAIN_AUTH_QUEUE_MAX_ONLINE":        &d.Auth.QueueMaxOnline,
 		"GRAIN_AUTH_QUEUE_CAPACITY":         &d.Auth.QueueCapacity,
 		"GRAIN_WORLD_CITY_OVERFLOW_HIGH_PCT": &d.World.CityOverflowHighPct,
 		"GRAIN_WORLD_CITY_OVERFLOW_LOW_PCT":  &d.World.CityOverflowLowPct,
+		"GRAIN_WORLD_GHOST_OVERLAP_CM":       &d.World.GhostOverlapCm,
+		"GRAIN_WORLD_HYSTERESIS_CM":          &d.World.HysteresisCm,
+		"GRAIN_ANTICHEAT_KICK_SCORE":         &d.Telemetry.AntiCheatKickScore,
 	} {
 		if raw, ok := os.LookupEnv(name); ok {
 			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
@@ -240,6 +265,11 @@ func (d *databases) applyEnv() {
 			d.Gate.DirectMove = &b
 		}
 	}
+	if raw, ok := os.LookupEnv("GRAIN_GATE_AOI_REGION_PRUNING"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.Gate.AOIRegionPruning = &b
+		}
+	}
 	if raw, ok := os.LookupEnv("GRAIN_ADMIN_REQUIRE_MFA"); ok {
 		if b, err := strconv.ParseBool(raw); err == nil {
 			d.Admin.RequireMFA = b
@@ -248,6 +278,26 @@ func (d *databases) applyEnv() {
 	if raw, ok := os.LookupEnv("GRAIN_WORLD_CITY_NO_PLAYER_COLLISION"); ok {
 		if b, err := strconv.ParseBool(raw); err == nil {
 			d.World.CityNoPlayerCollision = &b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_LOCKFREE_CROSSING"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.World.LockFreeCrossing = &b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_REGION_INTEREST_PRUNING"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.World.RegionInterestPruning = &b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_ANTICHEAT_ENABLED"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			d.Telemetry.AntiCheatEnabled = &b
+		}
+	}
+	if raw, ok := os.LookupEnv("GRAIN_OTLP_SAMPLE_RATE"); ok {
+		if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 && f <= 1 {
+			d.Telemetry.SampleRate = f
 		}
 	}
 	if raw, ok := os.LookupEnv("GRAIN_ADMIN_APPROVAL_GOLD_THRESHOLD"); ok {
@@ -288,6 +338,10 @@ func GateConfig() GateSettings {
 	if g.DirectMove != nil {
 		v := *g.DirectMove
 		g.DirectMove = &v
+	}
+	if g.AOIRegionPruning != nil {
+		v := *g.AOIRegionPruning
+		g.AOIRegionPruning = &v
 	}
 	return g
 }
@@ -339,7 +393,29 @@ func World() WorldSettings {
 		v := *w.CityNoPlayerCollision
 		w.CityNoPlayerCollision = &v
 	}
+	if w.LockFreeCrossing != nil {
+		v := *w.LockFreeCrossing
+		w.LockFreeCrossing = &v
+	}
+	if w.RegionInterestPruning != nil {
+		v := *w.RegionInterestPruning
+		w.RegionInterestPruning = &v
+	}
 	return w
+}
+
+// Telemetry returns OpenTelemetry OTLP and anti-cheat risk configuration after a successful Reload.
+func Telemetry() TelemetrySettings {
+	s := globalConfig.Load()
+	if s == nil {
+		return TelemetrySettings{}
+	}
+	t := s.private.Telemetry
+	if t.AntiCheatEnabled != nil {
+		v := *t.AntiCheatEnabled
+		t.AntiCheatEnabled = &v
+	}
+	return t
 }
 
 // ZoneID returns the realm/zone ID (0..31) used to partition 63-bit Snowflake IDs across realms.

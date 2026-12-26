@@ -673,6 +673,10 @@ type RegionView struct {
 	Result        *ret.Move_Reply        `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
 	Delta         *RegionDelta           `protobuf:"bytes,6,opt,name=delta,proto3" json:"delta,omitempty"`
 	Frame         uint64                 `protobuf:"varint,7,opt,name=frame,proto3" json:"frame,omitempty"`
+	HasOwner      bool                   `protobuf:"varint,8,opt,name=has_owner,json=hasOwner,proto3" json:"has_owner,omitempty"`
+	OwnerCellId   string                 `protobuf:"bytes,9,opt,name=owner_cell_id,json=ownerCellId,proto3" json:"owner_cell_id,omitempty"`
+	OwnerRx       int32                  `protobuf:"zigzag32,10,opt,name=owner_rx,json=ownerRx,proto3" json:"owner_rx,omitempty"`
+	OwnerRy       int32                  `protobuf:"zigzag32,11,opt,name=owner_ry,json=ownerRy,proto3" json:"owner_ry,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -752,6 +756,34 @@ func (x *RegionView) GetDelta() *RegionDelta {
 func (x *RegionView) GetFrame() uint64 {
 	if x != nil {
 		return x.Frame
+	}
+	return 0
+}
+
+func (x *RegionView) GetHasOwner() bool {
+	if x != nil {
+		return x.HasOwner
+	}
+	return false
+}
+
+func (x *RegionView) GetOwnerCellId() string {
+	if x != nil {
+		return x.OwnerCellId
+	}
+	return ""
+}
+
+func (x *RegionView) GetOwnerRx() int32 {
+	if x != nil {
+		return x.OwnerRx
+	}
+	return 0
+}
+
+func (x *RegionView) GetOwnerRy() int32 {
+	if x != nil {
+		return x.OwnerRy
 	}
 	return 0
 }
@@ -4585,6 +4617,284 @@ func (x *CityStatusQuery) GetWorldId() string {
 	return ""
 }
 
+// GhostSync is pushed asynchronously (fire-and-forget Tell) from an authoritative Region/MeshCell
+// to adjacent Regions/MeshCells whenever an entity enters, updates inside, or exits the overlap zone.
+type GhostSync struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SourceKey     string                 `protobuf:"bytes,1,opt,name=source_key,json=sourceKey,proto3" json:"source_key,omitempty"`
+	Changed       []*SpatialBody         `protobuf:"bytes,2,rep,name=changed,proto3" json:"changed,omitempty"`
+	Removed       []*SpatialBody         `protobuf:"bytes,3,rep,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GhostSync) Reset() {
+	*x = GhostSync{}
+	mi := &file_inner_world_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GhostSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GhostSync) ProtoMessage() {}
+
+func (x *GhostSync) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GhostSync.ProtoReflect.Descriptor instead.
+func (*GhostSync) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *GhostSync) GetSourceKey() string {
+	if x != nil {
+		return x.SourceKey
+	}
+	return ""
+}
+
+func (x *GhostSync) GetChanged() []*SpatialBody {
+	if x != nil {
+		return x.Changed
+	}
+	return nil
+}
+
+func (x *GhostSync) GetRemoved() []*SpatialBody {
+	if x != nil {
+		return x.Removed
+	}
+	return nil
+}
+
+// GhostHandoverReq executes a lock-free one-way authority handover once an entity moves beyond
+// the crossing hysteresis threshold (+hysteresisCm past the geometric boundary).
+type GhostHandoverReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	HandoverToken string                 `protobuf:"bytes,1,opt,name=handover_token,json=handoverToken,proto3" json:"handover_token,omitempty"`
+	FromKey       string                 `protobuf:"bytes,2,opt,name=from_key,json=fromKey,proto3" json:"from_key,omitempty"`
+	Body          *SpatialBody           `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GhostHandoverReq) Reset() {
+	*x = GhostHandoverReq{}
+	mi := &file_inner_world_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GhostHandoverReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GhostHandoverReq) ProtoMessage() {}
+
+func (x *GhostHandoverReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GhostHandoverReq.ProtoReflect.Descriptor instead.
+func (*GhostHandoverReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *GhostHandoverReq) GetHandoverToken() string {
+	if x != nil {
+		return x.HandoverToken
+	}
+	return ""
+}
+
+func (x *GhostHandoverReq) GetFromKey() string {
+	if x != nil {
+		return x.FromKey
+	}
+	return ""
+}
+
+func (x *GhostHandoverReq) GetBody() *SpatialBody {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
+type GhostHandoverReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	EntryDenied   bool                   `protobuf:"varint,2,opt,name=entry_denied,json=entryDenied,proto3" json:"entry_denied,omitempty"`
+	Msg           string                 `protobuf:"bytes,3,opt,name=msg,proto3" json:"msg,omitempty"`
+	TargetNode    uint64                 `protobuf:"varint,4,opt,name=target_node,json=targetNode,proto3" json:"target_node,omitempty"`
+	TargetCellId  string                 `protobuf:"bytes,5,opt,name=target_cell_id,json=targetCellId,proto3" json:"target_cell_id,omitempty"`
+	TargetRx      int32                  `protobuf:"zigzag32,6,opt,name=target_rx,json=targetRx,proto3" json:"target_rx,omitempty"`
+	TargetRy      int32                  `protobuf:"zigzag32,7,opt,name=target_ry,json=targetRy,proto3" json:"target_ry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GhostHandoverReply) Reset() {
+	*x = GhostHandoverReply{}
+	mi := &file_inner_world_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GhostHandoverReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GhostHandoverReply) ProtoMessage() {}
+
+func (x *GhostHandoverReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GhostHandoverReply.ProtoReflect.Descriptor instead.
+func (*GhostHandoverReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *GhostHandoverReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *GhostHandoverReply) GetEntryDenied() bool {
+	if x != nil {
+		return x.EntryDenied
+	}
+	return false
+}
+
+func (x *GhostHandoverReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *GhostHandoverReply) GetTargetNode() uint64 {
+	if x != nil {
+		return x.TargetNode
+	}
+	return 0
+}
+
+func (x *GhostHandoverReply) GetTargetCellId() string {
+	if x != nil {
+		return x.TargetCellId
+	}
+	return ""
+}
+
+func (x *GhostHandoverReply) GetTargetRx() int32 {
+	if x != nil {
+		return x.TargetRx
+	}
+	return 0
+}
+
+func (x *GhostHandoverReply) GetTargetRy() int32 {
+	if x != nil {
+		return x.TargetRy
+	}
+	return 0
+}
+
+// RegionInterestSync broadcasts the union of active Regions (including 3x3 neighbors)
+// and MeshCells watched by players currently connected to a Gate node.
+type RegionInterestSync struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	GateNodeId    uint64                 `protobuf:"varint,1,opt,name=gate_node_id,json=gateNodeId,proto3" json:"gate_node_id,omitempty"`
+	WorldId       string                 `protobuf:"bytes,2,opt,name=world_id,json=worldId,proto3" json:"world_id,omitempty"`
+	RegionKeys    []string               `protobuf:"bytes,3,rep,name=region_keys,json=regionKeys,proto3" json:"region_keys,omitempty"` // Canonical keys: "r:<x>:<y>" or "m:<cellId>"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegionInterestSync) Reset() {
+	*x = RegionInterestSync{}
+	mi := &file_inner_world_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegionInterestSync) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegionInterestSync) ProtoMessage() {}
+
+func (x *RegionInterestSync) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegionInterestSync.ProtoReflect.Descriptor instead.
+func (*RegionInterestSync) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *RegionInterestSync) GetGateNodeId() uint64 {
+	if x != nil {
+		return x.GateNodeId
+	}
+	return 0
+}
+
+func (x *RegionInterestSync) GetWorldId() string {
+	if x != nil {
+		return x.WorldId
+	}
+	return ""
+}
+
+func (x *RegionInterestSync) GetRegionKeys() []string {
+	if x != nil {
+		return x.RegionKeys
+	}
+	return nil
+}
+
 var File_inner_world_proto protoreflect.FileDescriptor
 
 const file_inner_world_proto_rawDesc = "" +
@@ -4653,7 +4963,7 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x05SOLVE\x10\x03\x12\b\n" +
 	"\x04SYNC\x10\x04\x12\t\n" +
 	"\x05FRAME\x10\x05J\x04\b\t\x10\n" +
-	"\"\xf1\x01\n" +
+	"\"\xe8\x02\n" +
 	"\n" +
 	"RegionView\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x12\n" +
@@ -4662,7 +4972,12 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x06closed\x18\x04 \x03(\v2\x12.inner.SpatialZoneR\x06closed\x12'\n" +
 	"\x06result\x18\x05 \x01(\v2\x0f.ret.Move.ReplyR\x06result\x12(\n" +
 	"\x05delta\x18\x06 \x01(\v2\x12.inner.RegionDeltaR\x05delta\x12\x14\n" +
-	"\x05frame\x18\a \x01(\x04R\x05frame\"d\n" +
+	"\x05frame\x18\a \x01(\x04R\x05frame\x12\x1b\n" +
+	"\thas_owner\x18\b \x01(\bR\bhasOwner\x12\"\n" +
+	"\rowner_cell_id\x18\t \x01(\tR\vownerCellId\x12\x19\n" +
+	"\bowner_rx\x18\n" +
+	" \x01(\x11R\aownerRx\x12\x19\n" +
+	"\bowner_ry\x18\v \x01(\x11R\aownerRy\"d\n" +
 	"\fRegionCursor\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x1e\n" +
@@ -4977,7 +5292,31 @@ const file_inner_world_proto_rawDesc = "" +
 	"\aentries\x18\x03 \x03(\v2\x18.inner.CityOverflowEntryR\aentries\x12&\n" +
 	"\x0fupdated_at_unix\x18\x04 \x01(\x03R\rupdatedAtUnix\",\n" +
 	"\x0fCityStatusQuery\x12\x19\n" +
-	"\bworld_id\x18\x01 \x01(\tR\aworldIdB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"\bworld_id\x18\x01 \x01(\tR\aworldId\"\x86\x01\n" +
+	"\tGhostSync\x12\x1d\n" +
+	"\n" +
+	"source_key\x18\x01 \x01(\tR\tsourceKey\x12,\n" +
+	"\achanged\x18\x02 \x03(\v2\x12.inner.SpatialBodyR\achanged\x12,\n" +
+	"\aremoved\x18\x03 \x03(\v2\x12.inner.SpatialBodyR\aremoved\"|\n" +
+	"\x10GhostHandoverReq\x12%\n" +
+	"\x0ehandover_token\x18\x01 \x01(\tR\rhandoverToken\x12\x19\n" +
+	"\bfrom_key\x18\x02 \x01(\tR\afromKey\x12&\n" +
+	"\x04body\x18\x03 \x01(\v2\x12.inner.SpatialBodyR\x04body\"\xda\x01\n" +
+	"\x12GhostHandoverReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12!\n" +
+	"\fentry_denied\x18\x02 \x01(\bR\ventryDenied\x12\x10\n" +
+	"\x03msg\x18\x03 \x01(\tR\x03msg\x12\x1f\n" +
+	"\vtarget_node\x18\x04 \x01(\x04R\n" +
+	"targetNode\x12$\n" +
+	"\x0etarget_cell_id\x18\x05 \x01(\tR\ftargetCellId\x12\x1b\n" +
+	"\ttarget_rx\x18\x06 \x01(\x11R\btargetRx\x12\x1b\n" +
+	"\ttarget_ry\x18\a \x01(\x11R\btargetRy\"r\n" +
+	"\x12RegionInterestSync\x12 \n" +
+	"\fgate_node_id\x18\x01 \x01(\x04R\n" +
+	"gateNodeId\x12\x19\n" +
+	"\bworld_id\x18\x02 \x01(\tR\aworldId\x12\x1f\n" +
+	"\vregion_keys\x18\x03 \x03(\tR\n" +
+	"regionKeysB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_world_proto_rawDescOnce sync.Once
@@ -4992,7 +5331,7 @@ func file_inner_world_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_world_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
+var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
 var file_inner_world_proto_goTypes = []any{
 	(RegionOp_Phase)(0),                // 0: inner.RegionOp.Phase
 	(*SceneMove)(nil),                  // 1: inner.SceneMove
@@ -5059,12 +5398,16 @@ var file_inner_world_proto_goTypes = []any{
 	(*CityOverflowEntry)(nil),          // 62: inner.CityOverflowEntry
 	(*CityOverflowUpdate)(nil),         // 63: inner.CityOverflowUpdate
 	(*CityStatusQuery)(nil),            // 64: inner.CityStatusQuery
-	(*ret.Move_Request)(nil),           // 65: ret.Move.Request
-	(*ret.Move_Reply)(nil),             // 66: ret.Move.Reply
-	(*ret.CastSkill_Reply)(nil),        // 67: ret.CastSkill.Reply
+	(*GhostSync)(nil),                  // 65: inner.GhostSync
+	(*GhostHandoverReq)(nil),           // 66: inner.GhostHandoverReq
+	(*GhostHandoverReply)(nil),         // 67: inner.GhostHandoverReply
+	(*RegionInterestSync)(nil),         // 68: inner.RegionInterestSync
+	(*ret.Move_Request)(nil),           // 69: ret.Move.Request
+	(*ret.Move_Reply)(nil),             // 70: ret.Move.Reply
+	(*ret.CastSkill_Reply)(nil),        // 71: ret.CastSkill.Reply
 }
 var file_inner_world_proto_depIdxs = []int32{
-	65, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	69, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
 	0,  // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	4,  // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
 	5,  // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -5072,13 +5415,13 @@ var file_inner_world_proto_depIdxs = []int32{
 	8,  // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	4,  // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	5,  // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
-	66, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
+	70, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
 	9,  // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
 	8,  // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	4,  // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	4,  // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
 	9,  // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	67, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	71, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
 	32, // 15: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
 	4,  // 16: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
 	5,  // 17: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
@@ -5096,11 +5439,14 @@ var file_inner_world_proto_depIdxs = []int32{
 	33, // 29: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
 	33, // 30: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
 	62, // 31: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	4,  // 32: inner.GhostSync.changed:type_name -> inner.SpatialBody
+	4,  // 33: inner.GhostSync.removed:type_name -> inner.SpatialBody
+	4,  // 34: inner.GhostHandoverReq.body:type_name -> inner.SpatialBody
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_inner_world_proto_init() }
@@ -5114,7 +5460,7 @@ func file_inner_world_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_world_proto_rawDesc), len(file_inner_world_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   64,
+			NumMessages:   68,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

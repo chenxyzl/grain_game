@@ -23,9 +23,12 @@ type behavior struct {
 	scheduled  bool
 	ai         *NPCAgent
 	observed   map[world.ID]ObservedPlayer
-	statics    *world.StaticMap
-	pos        point
-	busy       bool
+	statics     *world.StaticMap
+	pos         point
+	hasOwner    bool
+	ownerCellID string
+	ownerRegion point
+	busy        bool
 	last       time.Time
 	revision   uint64
 	speed      uint32

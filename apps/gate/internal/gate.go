@@ -48,6 +48,10 @@ var _ grain.Actor = (*GateServer)(nil)
 type GateServer struct {
 	grain.BaseActor
 	cache              areaCache
+	interest           *regionInterestTracker
+	aoiPolicy          AOIPolicy
+	lastInterestSync   time.Time
+	lastInterestVer    uint64
 	path               string
 	host               string
 	port               string
@@ -126,6 +130,8 @@ func NewGateServer(path, host, port string, opts GateOptions) *GateServer {
 		maxConnections:     int64(opts.MaxConnections),
 		rateLimit:          opts.RateLimit,
 		directMove:         opts.DirectMove,
+		aoiPolicy:          opts.AOI.normalized(),
+		interest:           newRegionInterestTracker(opts.ServerID),
 	}
 	g.allowGuest.Store(opts.AllowGuest)
 	return g
@@ -590,10 +596,17 @@ func (g *GateServer) Receive(ctx grain.Context) {
 		if msg != nil && msg.WorldId != "" && g.serverID != "" && msg.WorldId != g.serverID {
 			return
 		}
+		if g.aoiPolicy.RegionPruning && g.interest != nil && g.interest.HasWatchers() {
+			if !g.interest.InterestedIn(replicaKey(msg)) {
+				metrics.BatchesPruned.Inc()
+				return
+			}
+		}
 		g.cache.accept(msg, time.Now())
 	case *pbi.AreaFlush:
 		now := time.Now()
 		g.cache.expire(now)
+		g.publishRegionInterest(now)
 		if now.Sub(g.lastStatsLog) >= g.statsLogInterval {
 			g.lastStatsLog = now
 			g.LogConnectionStats(g.Logger())
@@ -631,6 +644,33 @@ func (g *GateServer) Receive(ctx grain.Context) {
 			}
 		}
 	}
+}
+
+const (
+	regionInterestHeartbeat = 2 * time.Second
+)
+
+// publishRegionInterest broadcasts this Gate's active Region (+ 3x3 neighbor) and MeshCell interest set
+// to World Region actors when interest changes or periodically to refresh the World TTL.
+func (g *GateServer) publishRegionInterest(now time.Time) {
+	if !g.aoiPolicy.RegionPruning || g.interest == nil {
+		return
+	}
+	sys := g.system()
+	if sys == nil {
+		return
+	}
+	keys, ver := g.interest.ActiveKeys()
+	if ver == g.lastInterestVer && now.Sub(g.lastInterestSync) < regionInterestHeartbeat {
+		return
+	}
+	g.lastInterestVer = ver
+	g.lastInterestSync = now
+	sys.PublishGlobal(&pbi.RegionInterestSync{
+		GateNodeId: sys.NodeID(),
+		WorldId:    g.serverID,
+		RegionKeys: keys,
+	})
 }
 
 // SetDisabledRPCs atomically replaces the live RPC circuit-breaker blocklist.

@@ -13,6 +13,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/metrics"
 	"grain_game/apps/shared/utils"
+	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 	"grain_game/proto/gen/ret"
 )
@@ -171,7 +172,10 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 			uid, _ := strconv.ParseUint(st.uid, 10, 63)
 			watch, cancel := context.WithCancel(c.Context())
 			done := make(chan struct{})
-			go func() { defer close(done); st.sock.watch(watch, &g.cache, uid) }()
+			go func() {
+				defer close(done)
+				st.sock.watch(watch, &g.cache, g.interest, uid, g.aoiPolicy, opt.AcceptPacked)
+			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}
 		return nil
@@ -186,6 +190,12 @@ func (g *GateServer) onGuestPacket(c aconn.Conn, st *guestConnState, data []byte
 	}
 	if reply.Code == 0 && req.RpcId == int32(ret.Rpc_Move) {
 		st.joined = true
+		if uid, err := strconv.ParseUint(st.uid, 10, 63); err == nil && g.interest != nil {
+			var mv ret.Move_Reply
+			if proto.Unmarshal(reply.Data, &mv) == nil {
+				g.interest.UpdateWatcher(uid, world.Point{X: mv.X, Y: mv.Y})
+			}
+		}
 	}
 	return st.sock.send(reply)
 }
@@ -262,14 +272,22 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 			uid := uint64(charID)
 			watch, cancel := context.WithCancel(c.Context())
 			done := make(chan struct{})
-			go func() { defer close(done); st.sock.watch(watch, &g.cache, uid) }()
+			go func() {
+				defer close(done)
+				st.sock.watch(watch, &g.cache, g.interest, uid, g.aoiPolicy, opt.AcceptPacked)
+			}()
 			st.stopWatch = func() { cancel(); <-done }
 		}
 		return nil
 	}
 	if req.RpcId == int32(ret.Rpc_LeaveWorld) {
 		st.stopArea()
-		g.unbindCharSocket(st.verified.CharacterID(), st.sock)
+		if charID := st.verified.CharacterID(); charID > 0 {
+			if g.interest != nil {
+				g.interest.RemoveWatcher(uint64(charID))
+			}
+			g.unbindCharSocket(charID, st.sock)
+		}
 	}
 	g.inFlightRPCs.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -278,6 +296,14 @@ func (g *GateServer) onFormalPacket(c aconn.Conn, st *formalConnState, data []by
 	g.inFlightRPCs.Add(-1)
 	if err != nil {
 		return err
+	}
+	if req.RpcId == int32(ret.Rpc_Move) && reply.Code == 0 && g.interest != nil {
+		if charID := st.verified.CharacterID(); charID > 0 {
+			var mv ret.Move_Reply
+			if proto.Unmarshal(reply.Data, &mv) == nil {
+				g.interest.UpdateWatcher(uint64(charID), world.Point{X: mv.X, Y: mv.Y})
+			}
+		}
 	}
 	if req.RpcId == int32(ret.Rpc_SelectCharacter) && reply.Code == 0 {
 		if charID := st.verified.CharacterID(); charID > 0 {
@@ -314,6 +340,9 @@ func (g *GateServer) onConnClose(c aconn.Conn, _ error) {
 		}
 		if st.verified != nil {
 			if charID := st.verified.CharacterID(); charID > 0 {
+				if g.interest != nil {
+					g.interest.RemoveWatcher(uint64(charID))
+				}
 				g.unbindCharSocket(charID, st.sock)
 				if sys := g.system(); sys != nil {
 					if accRef, err := sys.ClusterRef(common.AccountKind, strconv.FormatInt(int64(st.verified.AccountID), 10)); err == nil {

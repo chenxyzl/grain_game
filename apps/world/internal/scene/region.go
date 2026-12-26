@@ -16,6 +16,7 @@ const West = common.WestKind
 
 type regionActor struct {
 	grain.BaseActor
+	started           bool
 	worldID           string
 	sceneID           string
 	meshCellID        string
@@ -35,6 +36,10 @@ type regionActor struct {
 	sweep             time.Time
 	log               journal
 	ghosts            map[string]*mirror
+	remoteGhosts      map[world.ID]*ghostEntry
+	pushedGhosts      map[world.ID]map[string]ghostTarget
+	gateInterests     map[uint64]time.Time
+	knownGates        map[uint64]time.Time
 	waiting           []grain.Context
 	frame             uint64
 	capacity          int
@@ -47,7 +52,15 @@ type regionActor struct {
 	until             time.Time
 }
 
+func (a *regionActor) safeSystem() *grain.System {
+	if !a.started {
+		return nil
+	}
+	return a.System()
+}
+
 func (a *regionActor) Started() error {
+	a.started = true
 	a.feed.started = time.Now().UnixNano()
 	if wID, scID, cellID, ok := parseMeshRegionActorName(a.Self().Name()); ok {
 		if a.worldID == "" {
@@ -76,13 +89,16 @@ func (a *regionActor) Started() error {
 	}
 	if sys := a.System(); sys != nil {
 		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+		sys.Subscribe(a.Self(), &pbi.RegionInterestSync{})
 	}
 	return nil
 }
 func (a *regionActor) PreStop() {
-	if sys := a.System(); sys != nil {
+	if sys := a.safeSystem(); sys != nil {
 		sys.Unsubscribe(a.Self(), &pbi.OpsRuntimeConfig{})
+		sys.Unsubscribe(a.Self(), &pbi.RegionInterestSync{})
 	}
+	a.started = false
 	for _, pctx := range a.handoverPending {
 		pctx.ReplyError(errMeshRedirect)
 	}
@@ -167,6 +183,18 @@ func (a *regionActor) Receive(ctx grain.Context) {
 				}
 			}
 		}
+		return
+	}
+	if msg, ok := ctx.Message().(*pbi.RegionInterestSync); ok {
+		a.applyGateInterest(msg, time.Now())
+		return
+	}
+	if msg, ok := ctx.Message().(*pbi.GhostSync); ok {
+		a.applyGhostSync(msg, time.Now())
+		return
+	}
+	if req, ok := ctx.Message().(*pbi.GhostHandoverReq); ok {
+		a.handleGhostHandover(ctx, req)
 		return
 	}
 	if req, ok := ctx.Message().(*pbi.RegionHandoverExportReq); ok {
@@ -285,11 +313,16 @@ func (a *regionActor) handle(r *pbi.RegionOp, now time.Time) *pbi.RegionView {
 					}
 					a.log.record(a.bodies[id], nil)
 					delete(a.bodies, id)
+					a.revokeEntityGhosts(id)
 				} else {
+					delete(a.remoteGhosts, id)
 					a.log.record(a.bodies[id], b)
 					a.bodies[id] = b
 					if a.index != nil {
 						a.index.put(b)
+					}
+					if a.policy.lockFreeCrossing {
+						a.syncEntityGhosts(b)
 					}
 				}
 			}

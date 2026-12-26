@@ -58,6 +58,10 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 	if gateCfg.DirectMove != nil {
 		directMove = *gateCfg.DirectMove
 	}
+	aoiRegionPruning := true
+	if gateCfg.AOIRegionPruning != nil {
+		aoiRegionPruning = *gateCfg.AOIRegionPruning
+	}
 	opts := internal.GateOptions{
 		TLSCert:            gateCfg.TLSCert,
 		TLSKey:             gateCfg.TLSKey,
@@ -76,6 +80,11 @@ func buildGateOptions(gateCfg config.GateSettings) internal.GateOptions {
 			RPS:        gateCfg.RateLimitRPS,
 			Burst:      gateCfg.RateLimitBurst,
 			MaxStrikes: gateCfg.RateLimitMaxStrikes,
+		},
+		AOI: internal.AOIPolicy{
+			BudgetBytesPerSec: gateCfg.AOIBudgetBytesPerSec,
+			MaxVisible:        gateCfg.AOIMaxVisible,
+			RegionPruning:     aoiRegionPruning,
 		},
 	}
 	if gateCfg.KCPFEC != "" {

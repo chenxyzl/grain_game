@@ -62,6 +62,8 @@ func (b *behavior) route(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		if !isMeshRedirectErr(err) {
 			break
 		}
+		b.hasOwner = false
+		b.ownerCellID = ""
 		if attempt+1 < meshRedirectMaxAttempts {
 			time.Sleep(meshRedirectBackoff)
 		}
@@ -81,17 +83,23 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	if time.Since(b.last) >= lease {
 		b.pos = point{}
 		b.last = time.Time{}
+		b.hasOwner = false
+		b.ownerCellID = ""
 	}
 	// 区分首次出生（b.last 为零值）与已入图后坐标过期：首次携非零存档坐标进图时，
 	// 目标 Region 尚未有该实体记录属于正常状态，不应误判为 expired location；失败时重置未落地的 b.pos。
 	spawning := b.last.IsZero()
 	if spawning && input.HasSpawn {
 		b.pos = point{X: input.SpawnX, Y: input.SpawnY}
+		b.hasOwner = false
+		b.ownerCellID = ""
 	}
 	var retErr error
 	defer func() {
 		if retErr != nil && spawning && b.last.IsZero() {
 			b.pos = point{}
+			b.hasOwner = false
+			b.ownerCellID = ""
 		}
 	}()
 	token := rand.Text()
@@ -103,14 +111,27 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 		err        error
 	)
 	if topo != nil {
-		if mc, ok := topo.ResolvePoint(b.pos); ok {
-			source, err = meshCellRef(b.System(), b.worldID, mc)
-			sourceCell = mc
-			useMesh = true
+		if b.hasOwner && b.ownerCellID != "" {
+			if mc, ok := topo.CellByID(b.ownerCellID); ok {
+				source, err = meshCellRef(b.System(), b.worldID, mc)
+				sourceCell = mc
+				useMesh = true
+			}
+		}
+		if !useMesh {
+			if mc, ok := topo.ResolvePoint(b.pos); ok {
+				source, err = meshCellRef(b.System(), b.worldID, mc)
+				sourceCell = mc
+				useMesh = true
+			}
 		}
 	}
 	if !useMesh {
-		source, err = regionRef(b.System(), b.worldID, b.pos.Region())
+		if b.hasOwner && b.ownerCellID == "" {
+			source, err = regionRef(b.System(), b.worldID, b.ownerRegion)
+		} else {
+			source, err = regionRef(b.System(), b.worldID, b.pos.Region())
+		}
 	}
 	if err != nil {
 		retErr = err
@@ -124,6 +145,11 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	if frame.Result != nil {
 		b.pos = point{X: frame.Result.X, Y: frame.Result.Y}
 		b.last = time.Now()
+		if frame.HasOwner {
+			b.hasOwner = true
+			b.ownerCellID = frame.OwnerCellId
+			b.ownerRegion = point{X: frame.OwnerRx, Y: frame.OwnerRy}
+		}
 		return frame.Result, nil
 	}
 	pad := int32(3800)
@@ -291,6 +317,14 @@ func (b *behavior) routeOnce(input *pbi.SceneMove) (*ret.Move_Reply, error) {
 	}
 	b.pos = next
 	b.last = time.Now()
+	b.hasOwner = true
+	if dest.isMesh {
+		b.ownerCellID = dest.cellID
+		b.ownerRegion = dest.key
+	} else {
+		b.ownerCellID = ""
+		b.ownerRegion = dest.key
+	}
 	out := proto.CloneOf(v.Result)
 	out.RegionNode = dest.view.Node
 	return out, nil
@@ -302,7 +336,24 @@ func (b *behavior) leave(uid uint64) error {
 	if b.last.IsZero() {
 		return nil
 	}
-	ref, err := regionRefForPoint(b.System(), b.worldID, b.pos)
+	var (
+		ref *grain.ActorRef
+		err error
+	)
+	if b.hasOwner {
+		if b.ownerCellID != "" {
+			if topo := world.ActiveMeshTopology(b.worldID); topo != nil {
+				if mc, ok := topo.CellByID(b.ownerCellID); ok {
+					ref, err = meshCellRef(b.System(), b.worldID, mc)
+				}
+			}
+		} else {
+			ref, err = regionRef(b.System(), b.worldID, b.ownerRegion)
+		}
+	}
+	if ref == nil && err == nil {
+		ref, err = regionRefForPoint(b.System(), b.worldID, b.pos)
+	}
 	if err != nil {
 		return err
 	}
@@ -326,6 +377,8 @@ func (b *behavior) leave(uid uint64) error {
 	}
 	b.pos = point{}
 	b.last = time.Time{}
+	b.hasOwner = false
+	b.ownerCellID = ""
 	return nil
 }
 

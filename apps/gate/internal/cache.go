@@ -1,7 +1,7 @@
 package internal
 
 import (
-	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -31,9 +31,9 @@ func position(b *pbi.SpatialBody) world.Point { return world.Point{X: b.X, Y: b.
 
 func replicaKey(batch *pbi.RegionBatch) string {
 	if batch.CellId != "" {
-		return "m:" + batch.CellId
+		return world.CanonicalMeshCellKey(batch.CellId)
 	}
-	return fmt.Sprintf("r:%d:%d", batch.X, batch.Y)
+	return world.CanonicalRegionKey(world.Point{X: batch.X, Y: batch.Y})
 }
 
 func (c *areaCache) remove(key string, id world.ID) {
@@ -118,28 +118,66 @@ func (c *areaCache) expire(now time.Time) {
 	}
 }
 func (c *areaCache) nearby(uid uint64) ([]*ret.Move_Nearby, bool) {
+	_, rows, ok := c.nearbyWithOrigin(uid, 1000, defaultAOIMaxVisible)
+	return rows, ok
+}
+
+// nearbyWithOrigin returns the observer's current world position and up to maxVisible neighbor
+// entities within maxRadiusCm, sorted nearest-first for 3-tier LOD scheduling.
+func (c *areaCache) nearbyWithOrigin(uid uint64, maxRadiusCm int32, maxVisible int) (world.Point, []*ret.Move_Nearby, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	self := world.ID{Number: uid}
 	b := c.bodies[self]
 	if b == nil {
-		return nil, false
+		return world.Point{}, nil, false
 	}
 	at := position(b)
-	var near world.Nearest
-	c.grid.Visit(at, at, 1000, func(id world.ID) bool {
-		if id != self {
-			near.Consider(id, at, position(c.bodies[id]))
+	if maxRadiusCm <= 0 {
+		maxRadiusCm = aoiMaxViewRadiusCm
+	}
+	if maxVisible <= 0 {
+		maxVisible = defaultAOIMaxVisible
+	}
+	type rankedBody struct {
+		id     world.ID
+		body   *pbi.SpatialBody
+		distSq int64
+	}
+	maxSq := int64(maxRadiusCm) * int64(maxRadiusCm)
+	candidates := make([]rankedBody, 0, 32)
+	c.grid.Visit(at, at, maxRadiusCm, func(id world.ID) bool {
+		if id == self {
+			return true
+		}
+		q := c.bodies[id]
+		if q == nil {
+			return true
+		}
+		dx := int64(q.X - at.X)
+		dy := int64(q.Y - at.Y)
+		d2 := dx*dx + dy*dy
+		if d2 <= maxSq {
+			candidates = append(candidates, rankedBody{id: id, body: q, distSq: d2})
 		}
 		return true
 	})
-	rows := make([]*ret.Move_Nearby, 0, len(near.IDs()))
-	for _, id := range near.IDs() {
-		q := c.bodies[id]
+	if len(candidates) > maxVisible {
+		sort.Slice(candidates, func(i, j int) bool {
+			if candidates[i].distSq != candidates[j].distSq {
+				return candidates[i].distSq < candidates[j].distSq
+			}
+			return candidates[i].id.Number < candidates[j].id.Number
+		})
+		candidates = candidates[:maxVisible]
+	}
+	rows := make([]*ret.Move_Nearby, 0, len(candidates))
+	for _, item := range candidates {
+		q := item.body
 		rows = append(rows, &ret.Move_Nearby{
-			Id: id.Number, Npc: id.NPC, X: q.X, Y: q.Y, Revision: q.Revision, SpeedCm: q.Speed,
+			Id: item.id.Number, Npc: item.id.NPC, X: q.X, Y: q.Y, Revision: q.Revision, SpeedCm: q.Speed,
 			WeaponModel: q.WeaponModel, Faction: q.Faction, Hp: q.Hp, MaxHp: q.MaxHp, MountId: q.MountId,
 		})
 	}
-	return rows, true
+	return at, rows, true
 }

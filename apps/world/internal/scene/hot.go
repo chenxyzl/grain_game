@@ -9,9 +9,14 @@ import (
 	"time"
 )
 
-const defaultCityBroadcastInterval = 200 * time.Millisecond
+const (
+	defaultCityBroadcastInterval = 200 * time.Millisecond
+	defaultGhostOverlapCm        = int32(1500)
+	defaultHysteresisCm          = int32(300)
+)
 
-// policy 定义世界边界、安全区（非战斗主城）容量阈值、无碰撞高容开关与静态碰撞地图。
+// policy 定义世界边界、安全区（非战斗主城）容量阈值、无碰撞高容开关、
+// E01 幽灵镜像重叠带/滞回无锁跨界参数与静态碰撞地图。
 // 安全区默认拥有 2 倍于野外的限入容量，且与战斗区各自独立触发滞回限流（80% 解除）。
 type policy struct {
 	half                  int32
@@ -21,6 +26,10 @@ type policy struct {
 	cities                *world.CityCatalog
 	cityNoPlayerCollision bool
 	cityBroadcastInterval time.Duration
+	ghostOverlapCm        int32
+	hysteresisCm          int32
+	lockFreeCrossing      bool
+	regionInterestPruning bool
 }
 
 func policyFromEnv(capacity int) policy {
@@ -38,6 +47,42 @@ func policyFromEnv(capacity int) policy {
 	if raw, ok := os.LookupEnv("GRAIN_WORLD_CITY_BROADCAST_INTERVAL"); ok {
 		cityBroadcast = config.ParseDurationOr(raw, cityBroadcast)
 	}
+	ghostOverlap := int32(wCfg.GhostOverlapCm)
+	if ghostOverlap <= 0 {
+		ghostOverlap = defaultGhostOverlapCm
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_GHOST_OVERLAP_CM"); ok {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			ghostOverlap = int32(n)
+		}
+	}
+	hysteresis := int32(wCfg.HysteresisCm)
+	if hysteresis <= 0 {
+		hysteresis = defaultHysteresisCm
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_HYSTERESIS_CM"); ok {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			hysteresis = int32(n)
+		}
+	}
+	lockFree := true
+	if wCfg.LockFreeCrossing != nil {
+		lockFree = *wCfg.LockFreeCrossing
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_LOCKFREE_CROSSING"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			lockFree = b
+		}
+	}
+	interestPruning := true
+	if wCfg.RegionInterestPruning != nil {
+		interestPruning = *wCfg.RegionInterestPruning
+	}
+	if raw, ok := os.LookupEnv("GRAIN_WORLD_REGION_INTEREST_PRUNING"); ok {
+		if b, err := strconv.ParseBool(raw); err == nil {
+			interestPruning = b
+		}
+	}
 	p := policy{
 		half:                  limit,
 		safe:                  capacity * 2,
@@ -46,6 +91,10 @@ func policyFromEnv(capacity int) policy {
 		cities:                world.DefaultCityCatalog(),
 		cityNoPlayerCollision: cityNoCol,
 		cityBroadcastInterval: cityBroadcast,
+		ghostOverlapCm:        ghostOverlap,
+		hysteresisCm:          hysteresis,
+		lockFreeCrossing:      lockFree,
+		regionInterestPruning: interestPruning,
 	}
 	if v := os.Getenv("GRAIN_STATIC_COLLISION"); v == "1" {
 		p.statics = world.DefaultStaticMap()

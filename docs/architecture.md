@@ -485,3 +485,75 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
   1. **主城无战斗高容量**：在多主城安全区（默认 `2x` 容量）内，配置 `[world].cityNoPlayerCollision = true` 关闭玩家间动态圆形碰撞（保留静态地形/建筑碰撞，防堵门且降求解耗时），并由 `regionActor.broadcastInterval()` 对纯主城区域自动降频至 `200ms (5Hz)`（含野外玩家自动恢复 `100ms (10Hz)`）。
   2. **多主城自由传送**：内置三座跨区域主城（`city_dawn` 守望王都、`city_ember` 灰烬要塞、`city_harbor` 自由商港）与对应卫星城镇（`town_morningbreeze` 晨风镇、`town_forge_outpost` 熔炉哨站、`town_tide_village` 潮汐村），依托 `I08` 全大区共享经济/社交零割裂；新增 `CityService`（`11600..11699`）提供 `ListCities`（实时负载与推荐空闲主城）与 `TeleportCity`（支持爆满 `auto_fallback` 自动导流至开放中的卫星城镇或最空闲主城）。
   3. **满载溢出动态开放卫星城镇业务**：`regionActor` 周期向 `MeshController` 上报主城人口，`CityOverflowTracker` 按滞回阈值（默认 `>= 85%` 激活 `active`，`<= 70%` 进入 `5m` `closing` 倒计时，反弹自动取消关闭，到期回 `idle`）全集群广播 `CityOverflowUpdate`；服务端通过无锁 `world.IsCityServiceAvailableAt(worldID, pos, svc)` 统一校验拍卖/邮件/仓库/传送/任务等主城专属服务权限。
+
+## E01 幽灵镜像（Ghost Entity）与滞回带无锁跨界
+
+与 `E02` 动态网格协同，从高频移动热路径移除多区分布式锁（`LOCK → SYNC → APPLY → RELEASE`），彻底消除边界聚集排队与跨界横跳抖动（全业务 0 锁）：
+
+- **配置与指标（[base.toml](../config/base.toml) `[world]`、[metrics.go](../apps/shared/metrics/metrics.go)）**：
+  - `[world].ghostOverlapCm = 1500`（`GRAIN_WORLD_GHOST_OVERLAP_CM`，默认 15m 重叠带）、`[world].hysteresisCm = 300`（`GRAIN_WORLD_HYSTERESIS_CM`，默认 3m 滞回带）与 `[world].lockFreeCrossing = true`（`GRAIN_WORLD_LOCKFREE_CROSSING`，支持一键回退旧租约路径）。
+  - 新增 `grain_ghost_syncs_total`、`grain_ghost_handovers_total` 与 `grain_hysteresis_suppressed_total` 指标。
+- **异步只读幽灵镜像（[ghost_handover.go](../apps/world/internal/scene/ghost_handover.go)、[index.go](../apps/world/internal/scene/index.go)、[world.proto](../proto/file/inner/world.proto)）**：
+  - 实体进入本区（或动态 `MeshCell`）边界 `±(ghostOverlapCm + hysteresisCm)` 重叠带时，源 `regionActor` 异步单向 `Tell` 推送 `*pbi.GhostSync` 至相邻 Region/MeshCell；实体移出重叠带、下线或迁出时自动按 `pushedGhosts` 差集精确撤销，同时内置 10s 过期清扫防宕机残留。
+  - 邻区将收到的只读 Ghost 写入本地 `Scene.putGhost`（参与碰撞与 `Nearby` 视野可见性，**不占用本区限入配额、不污染权威 `a.bodies` 与 `RegionBatch` 广播**，并按 `Epoch`/时间戳去旧）。
+- **滞回带防抖与单向无锁切权（[frame.go](../apps/world/internal/scene/frame.go)、[route.go](../apps/world/internal/scene/route.go)、[behavior.go](../apps/world/internal/scene/behavior.go)）**：
+  - 实体越过几何边界（如 `X=0` 或动态 BSP 切分线）但仍在 `+hysteresisCm` 滞回带内时，所有权保留在原 Region、`Epoch` 不增长、不触发迁移（彻底消除边界横跳）；`behavior` 维护当前权威宿主 `ownerCellID`/`ownerRegion` 精准路由。
+  - 实体真正走出 `+hysteresisCm` 后，源 Region 递增 `Epoch` 并发送单跳无锁 `*pbi.GhostHandoverReq` 移交目标 Region（目标 Region 按单调 `Epoch` 幂等接管、校验热点限入并立刻向旧区回推只读 Ghost）；切权成功后源 Region 当即降级为只读 Ghost 并在 `RegionView` 返回新权威宿主；若目标限入拒绝或暂不可达则原位无损回滚。
+
+## E03 Gate 按区订阅裁剪、三级 LOD 频率、单连接带宽预算与位压缩快照
+
+面向千人同屏与大规模多 Region 集群，从集群内部总线与客户端下行两个维度大幅削减 AOI 流量（全业务 0 锁）：
+
+- **按需区域订阅与双重裁剪（[aoi_lod.go](../apps/gate/internal/aoi_lod.go)、[gate.go](../apps/gate/internal/gate.go)、[broadcast.go](../apps/world/internal/scene/broadcast.go)、[region.go](../apps/world/internal/scene/region.go)）**：
+  - Gate 通过 `regionInterestTracker` 动态聚合本机所有在线观察者的活跃 `Region`（自动含 `3×3` 九宫格邻接区）及视野覆盖的动态 `MeshCell`，经 `*pbi.RegionInterestSync` 周期/变化上报至 World；
+  - World `regionActor` 私有无锁追踪订阅 Gate 列表（6s TTL 自动清扫失联 Gate），在开启 `[world].regionInterestPruning = true` 且存在活跃 Gate 上报时，无订阅冷区 **0 推送**（计数至 `grain_area_batches_pruned_total`）；Gate 收到冷区批次时亦二次裁剪。
+- **三级距离/社交 LOD 频率与单连接下行带宽预算（[aoi_lod.go](../apps/gate/internal/aoi_lod.go)、[area.go](../apps/gate/internal/area.go)、[cache.go](../apps/gate/internal/cache.go)）**：
+  - 单连接独立无锁 `aoiScheduler` 以 `20Hz (50ms)` 驱动：
+    - `Tier 0`（`0..15m` 或队友/战斗目标/Boss）：`20Hz` 高精度同步；
+    - `Tier 1`（`15..40m`）：`5Hz` 常规同步；
+    - `Tier 2`（`40..80m` 远景人群）：`2Hz` 仅同步位置与朝向；
+  - 令牌桶式单连接下行预算（`[gate].aoiBudgetBytesPerSec = 24576`，支持 `GRAIN_GATE_AOI_BUDGET_BYTES_PER_SEC`）配合饥饿优先级累加器调度：`Left` 永远优先清除防幽灵，超预算更新延迟至后续帧并递增饥饿分确保公平收敛、绝不撑爆弱网缓冲区（计数至 `grain_aoi_budget_deferred_total`）。
+- **相对原点量化、位打包与 zstd 压缩（[aoi_pack.go](../apps/shared/world/aoi_pack.go)、[move.proto](../proto/file/ret/move.proto)）**：
+  - `WatchArea.Request.accept_packed = true` 时，Gate 将 `AreaDelta` 编码为紧凑 `packed_snapshot`（相对原点 `int16` 厘米定点数 + 超距自动 `svarint` 绝对坐标回退 + `uint8` 朝向 + 8-bit 实体属性掩码 + `Tier2Lite` 精简模式 + `>= 96B` 自动 `zstd` 压缩），120 实体批次实测较原生 Protobuf 降低 **74.6%** 下行带宽（统计至 `grain_aoi_packed_bytes_saved_total`）。
+
+## E04 固定 Tick 500ms 延迟补偿、GAS 技能状态机与 3D NavMesh
+
+为提升高延迟战斗手感、彻底消除隔墙施法与穿模问题，并建立数据驱动的现代技能/效果引擎，在 `apps/shared/combat` 与 `apps/shared/world` 落地三套纯 Go、0 业务锁核心组件：
+
+- **500ms 固定 Tick 服务端延迟补偿（[rewind.go](../apps/shared/combat/rewind.go)、[combat.go](../apps/shared/combat/combat.go)）**：
+  - `RewindBuffer` 按固定 20Hz（50ms）为每个战斗单位维护 12 帧定长环形 3D 坐标历史（覆盖 `>= 500ms`，零堆分配抖动），支持两帧间线性插值回溯；
+  - 内置 EWMA 平滑 RTT 追踪并将单向回溯窗口严格钳制在 `MaxLagCompensationWindow = 250ms`（防外挂伪造超大 RTT 回溯）；`CastSkillWithLagComp` 对指向/远程攻击自动回溯目标历史位置参与射程与 3D LOS 校验。
+- **GAS 数据驱动技能与 GameplayTag 状态机（[gas.go](../apps/shared/combat/gas.go)）**：
+  - 强类型层级 `GameplayTag`（支持如 `state.cc` 匹配 `state.cc.stunned`/`state.cc.silenced`）与引用计数 `TagContainer`；
+  - 数据驱动 `GameplayEffectDef` 支持叠层策略（`StackPolicyNone`/`Refresh`/`Add` + `MaxStacks`）、免疫拦阻（`BlockedByImm`）、互斥自动驱散（`CancelTags`）、显式驱散（`DispelByTag`）与周期性 DoT/HoT 跳伤；
+  - `BeginCast` / `TickGAS` 实现完整的 `Windup（前摇）→ Impact（判定帧）→ Recovery（后摇）` 状态机，支持移动打断（`InterruptibleByMove`）与受控打断（`InterruptibleByCC`）。
+- **纯 Go 3D 多层 NavMesh 与 3D LOS 视线检测（[navmesh.go](../apps/shared/world/navmesh.go)、[npc_ai.go](../apps/world/internal/scene/npc_ai.go)）**：
+  - 支持多垂直层凸多边形（高架桥、多层建筑楼层、斜坡 `NavPortal` 互不串层）、A\* 走廊寻路与路径平滑（`FindPath`），`NPCAgent.StepAlongNavMesh` 可沿 3D 路径绕障与跨层追击；
+  - `HasLineOfSight` 对 3D 建筑盒（`Box3D`）与山体地形高度（`TerrainHeightCm`）执行射线遮挡检测，防隔墙/穿山施法；`ValidatePoint3D` 校验非法悬空与穿墙供反作弊复用。
+
+## E05 Region SoA/ECS 紧凑布局、跨服 Outbox/Ledger 账本与不停服规则沙箱
+
+聚焦热点区域 CPU Cache 性能、跨服务经济最终一致性与活动逻辑安全热更新（全业务 0 锁）：
+
+- **Region SoA/ECS 紧凑空间布局与 Flat Spatial Hash（[soa.go](../apps/shared/world/soa.go)、[scene.go](../apps/world/internal/scene/scene.go)、[admission.go](../apps/world/internal/scene/admission.go)、[index.go](../apps/world/internal/scene/index.go)）**：
+  - 将高频坐标、速度、血量、Epoch、标记收纳为平行密集数组（`PosX[]`/`PosY[]`/`VelX[]`/`HP[]`/`Flags[]`），采用 O(1) `SwapRemove` 紧缩删除保持 100% 连续无空洞；
+  - 内置固定桶侵入式扁平空间哈希（`head[1024]` + `next[]` 数组，零指针节点、零 GC 扫描开销），并直接接入 `Scene.free()` 高频碰撞检测路径；实测 500 实体碰撞基准仅 **291 ns/op、0 B/op、0 allocs/op**。
+- **跨服复式资产账本与事务 Outbox（[ledger.go](../apps/shared/economy/ledger.go)、[ledger_mongo.go](../apps/shared/economy/ledger_mongo.go)）**：
+  - `LedgerTx` 强制执行全币种借贷零和守恒不变量（玩家/托管账户 + `system:faucet` 发行 + `system:sink` 回收），任何失衡写入在入库前拒绝；
+  - `MongoStore.CommitTxAndOutbox` 在同一事务中落盘账本与 `OutboxEvent`（唯一 `idempotencyKey`），由 `LedgerService.PumpOutbox` 按指数退避可靠投递与死信升级；`Reconcile()` 提供全服总量对账审计报告（精确核验 `PlayerAndEscrow == Faucet - Sink`）。
+- **无锁安全规则热更沙箱（[sandbox.go](../apps/shared/hotscript/sandbox.go)）**：
+  - 与 `I07` 配表热更中心协同，新增 `hotscript.Engine`（`atomic.Pointer[CompiledBundle]` 零锁原子切换 + SHA-256 校验 + 编译失败保留旧快照），支持声明式活动/掉落/折扣规则 AST 在严格预算边界（`MaxEvalSteps = 256`、`MaxEvalDepth = 16`、零 I/O）内不停服热重载。
+
+## E06 KCP 无感连接迁移、OpenTelemetry OTLP 追踪与反作弊行为风控
+
+面向移动端弱网无缝切换、全链路分布式诊断与外挂/刷金安全防护（业务代码 0 锁）：
+
+- **QUIC 风格 KCP/UDP Wi-Fi↔5G 无感连接迁移（[kcp_migration.go](../apps/shared/security/kcp_migration.go)）**：
+  - `MigratingPacketConn` 在 KCP 报文外层封装 36B 认证头（`SessionID + 64-bit Seq + 128-bit HMAC-SHA256`），内置 64-bit 滑动防重放窗口；
+  - 向上层 KCP 会话暴露稳定的逻辑地址 `VirtualSessionAddr{SessionID}`，当客户端从 Wi-Fi 切至 5G 导致真实 UDP 源 IP/端口变更时，校验 HMAC 与序号后自动原子刷新真实对端路由（计数至 `grain_kcp_migrations_total`），上层 KCP ARQ 零断线、零重连；伪造 HMAC 或重放报文直接静默丢弃。
+- **OpenTelemetry OTLP/HTTP 全链路追踪导出器（[otel.go](../apps/shared/traceid/otel.go)、[runner.go](../apps/shared/runner/runner.go)、[base.toml](../config/base.toml) `[telemetry]`）**：
+  - 支持标准 W3C `traceparent`（`00-<traceId>-<spanId>-01`）编解码与异步无阻塞 `OTLPExporter`（有界队列、满载丢弃不阻塞 Actor、批量 POST 标准 `ExportTraceServiceRequest` JSON 至 `/v1/traces`）；
+  - 已在 `runner.RunWithSetup` 全局集成，配置 `[telemetry].otlpEndpoint`（或 `GRAIN_OTLP_ENDPOINT`）即可零代码改动自动贯通全集群 9 类服务 Span 导出并统计 `grain_otlp_spans_exported_total`。
+- **反作弊行为风控评分与确定性回放审计（[detector.go](../apps/shared/anticheat/detector.go)）**：
+  - 无锁单角色 `CharacterDetector` 覆盖移动反作弊（超速、瞬移、联动 E04 `NavMesh.ValidatePoint3D` 的 3D 悬空/穿墙）与经济风控（滑动窗口刷金爆发、高频交易洗钱循环），按半衰期衰减风险分并分级处置（`None → AuditLog → Throttle → Kick`）；
+  - 内置 128 帧定长环形确定性行为回放缓冲，支持一键导出 JSON 证据流供 GM/安全团队复核。

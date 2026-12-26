@@ -238,6 +238,11 @@ func (a *regionActor) handleHandoverCommit(ctx grain.Context, req *pbi.RegionHan
 	}
 	a.queue = nil
 	a.clearCityLoads()
+	for id := range a.bodies {
+		a.revokeEntityGhosts(id)
+	}
+	clear(a.remoteGhosts)
+	clear(a.pushedGhosts)
 	a.bodies = make(map[world.ID]*pbi.SpatialBody)
 	a.zones = nil
 	a.index = nil

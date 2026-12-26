@@ -81,6 +81,10 @@ message RegionView {
   ret.Move.Reply result = 5;
   RegionDelta delta = 6;
   uint64 frame = 7;
+  bool has_owner = 8;
+  string owner_cell_id = 9;
+  sint32 owner_rx = 10;
+  sint32 owner_ry = 11;
 }
 
 message RegionCursor {
@@ -483,4 +487,46 @@ message CityOverflowUpdate {
 
 message CityStatusQuery {
   string world_id = 1;
+}
+
+// ============================================================================
+// E01: Ghost Entity Overlap Zone & Hysteresis Lock-Free Crossing
+// ============================================================================
+
+// GhostSync is pushed asynchronously (fire-and-forget Tell) from an authoritative Region/MeshCell
+// to adjacent Regions/MeshCells whenever an entity enters, updates inside, or exits the overlap zone.
+message GhostSync {
+  string source_key = 1;
+  repeated SpatialBody changed = 2;
+  repeated SpatialBody removed = 3;
+}
+
+// GhostHandoverReq executes a lock-free one-way authority handover once an entity moves beyond
+// the crossing hysteresis threshold (+hysteresisCm past the geometric boundary).
+message GhostHandoverReq {
+  string handover_token = 1;
+  string from_key = 2;
+  SpatialBody body = 3;
+}
+
+message GhostHandoverReply {
+  bool ok = 1;
+  bool entry_denied = 2;
+  string msg = 3;
+  uint64 target_node = 4;
+  string target_cell_id = 5;
+  sint32 target_rx = 6;
+  sint32 target_ry = 7;
+}
+
+// ============================================================================
+// E03: Gate On-Demand Region Interest Subscription & Pruning
+// ============================================================================
+
+// RegionInterestSync broadcasts the union of active Regions (including 3x3 neighbors)
+// and MeshCells watched by players currently connected to a Gate node.
+message RegionInterestSync {
+  uint64 gate_node_id = 1;
+  string world_id = 2;
+  repeated string region_keys = 3; // Canonical keys: "r:<x>:<y>" or "m:<cellId>"
 }

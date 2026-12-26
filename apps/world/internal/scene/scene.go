@@ -40,12 +40,22 @@ type Scene struct {
 	policy
 	hot     map[point]occupancy
 	grid    world.Grid
+	soa     *world.SoASpace // E05: Cache-friendly Structure-of-Arrays + intrusive flat spatial hash
 	players map[world.ID]*avatar
+	ghosts  map[world.ID]bool // Read-only remote ghost entities replicated from neighbor regions/cells
 	statics *world.StaticMap
 }
 
 func New() *Scene {
-	return &Scene{hot: make(map[point]occupancy), capacity: 128, cells: make(map[point]occupancy), grid: make(world.Grid), players: make(map[world.ID]*avatar)}
+	return &Scene{
+		hot:      make(map[point]occupancy),
+		capacity: 128,
+		cells:    make(map[point]occupancy),
+		grid:     make(world.Grid),
+		soa:      world.NewSoASpace(64),
+		players:  make(map[world.ID]*avatar),
+		ghosts:   make(map[world.ID]bool),
+	}
 }
 
 // SetStatics attaches static terrain/tree/building colliders to the Scene.
@@ -65,6 +75,10 @@ func (s *Scene) free(uid world.ID, a, b point) bool {
 	}
 	if s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(a) && s.safe(b) {
 		return true
+	}
+	if s.soa != nil {
+		skipPvP := s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(b)
+		return !s.soa.SegmentBlocked(uid, a.X, a.Y, b.X, b.Y, 2*Radius, skipPvP)
 	}
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
 	d2 := dx*dx + dy*dy
@@ -101,12 +115,18 @@ func (s *Scene) move(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error) {
 }
 func (s *Scene) expire(now time.Time) {
 	for id, p := range s.players {
+		if s.ghosts[id] {
+			continue
+		}
 		if now.Sub(p.last) >= lease {
 			if !id.NPC {
 				s.change(p.Position.Cell(), -1)
 				s.density(p.Position, -1)
 			}
 			s.grid.Remove(p.Entity)
+			if s.soa != nil {
+				s.soa.Remove(id)
+			}
 			delete(s.players, id)
 		}
 	}

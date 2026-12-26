@@ -60,6 +60,9 @@ rateLimitRPS = 30
 rateLimitBurst = 60
 rateLimitMaxStrikes = 5
 drainTimeout = "10s"
+aoiBudgetBytesPerSec = 24576
+aoiMaxVisible = 128
+aoiRegionPruning = true
 
 # 游戏管理后台（GM）、运维后台（Ops）与系统治理配置（凭据与私钥保持空值占位）
 [admin]
@@ -109,3 +112,15 @@ cityBroadcastInterval = "200ms"
 cityOverflowHighPct = 85
 cityOverflowLowPct = 70
 cityOverflowCloseDelay = "5m"
+ghostOverlapCm = 1500
+hysteresisCm = 300
+lockFreeCrossing = true
+regionInterestPruning = true
+
+# E06 OpenTelemetry 全链路追踪与反作弊风控配置（私有 OTLP 端点留空由 secret.toml 或环境变量注入）
+[telemetry]
+otlpEndpoint = ""
+sampleRate = 1.0
+serviceNamespace = "grain_game"
+antiCheatEnabled = true
+antiCheatKickScore = 100

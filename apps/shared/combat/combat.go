@@ -39,15 +39,22 @@ type UnitStats struct {
 }
 
 type SkillDef struct {
-	SkillID         uint32
-	Name            string
-	RangeCm         int32
-	Cooldown        time.Duration
-	BaseDamage      int32
-	HealAmount      int32
-	BuffAttackBonus int32
-	BuffDuration    time.Duration
-	SelfOnly        bool
+	SkillID             uint32
+	Name                string
+	RangeCm             int32
+	Cooldown            time.Duration
+	BaseDamage          int32
+	HealAmount          int32
+	BuffAttackBonus     int32
+	BuffDuration        time.Duration
+	SelfOnly            bool
+	WindupDuration      time.Duration
+	RecoveryDuration    time.Duration
+	InterruptibleByMove bool
+	InterruptibleByCC   bool
+	RequireLOS          bool
+	BlockedByTags       []GameplayTag
+	Effects             []GameplayEffectDef
 }
 
 type ActiveBuff struct {
@@ -59,6 +66,7 @@ type ActiveBuff struct {
 type Unit struct {
 	ID         world.ID
 	Pos        world.Point
+	Z          int32
 	Stats      UnitStats
 	Faction    uint32
 	InSafeZone bool
@@ -66,6 +74,9 @@ type Unit struct {
 	Target     *world.ID
 	Cooldowns  map[uint32]time.Time
 	Buffs      []ActiveBuff
+	Tags       TagContainer
+	Effects    []ActiveEffect
+	ActiveCast *ActiveCast
 	SeenCasts  map[string]bool
 	Dead       bool
 }
@@ -87,14 +98,41 @@ type CastResult struct {
 }
 
 type Engine struct {
-	skills map[uint32]SkillDef
-	units  map[world.ID]*Unit
+	skills  map[uint32]SkillDef
+	units   map[world.ID]*Unit
+	rewind  *RewindBuffer
+	navMesh *world.NavMesh
 }
 
 func NewEngine() *Engine {
 	return &Engine{
 		skills: make(map[uint32]SkillDef),
 		units:  make(map[world.ID]*Unit),
+		rewind: NewRewindBuffer(),
+	}
+}
+
+// SetNavMesh attaches a 3D NavMesh used for 3D Line-of-Sight (LOS) skill checks.
+func (c *Engine) SetNavMesh(nm *world.NavMesh) {
+	c.navMesh = nm
+}
+
+// Rewind exposes the 500ms fixed-tick history buffer owned by this Engine.
+func (c *Engine) Rewind() *RewindBuffer {
+	if c.rewind == nil {
+		c.rewind = NewRewindBuffer()
+	}
+	return c.rewind
+}
+
+// RecordHistoryFrame snapshots all unit positions into the 500ms lag-compensation ring at server time now.
+func (c *Engine) RecordHistoryFrame(now time.Time) {
+	rb := c.Rewind()
+	for _, u := range c.units {
+		if u == nil {
+			continue
+		}
+		rb.Record(u.ID, u.Pos, u.Z, u.Dead, now)
 	}
 }
 
@@ -174,12 +212,23 @@ func (c *Engine) SetUnitFaction(id world.ID, faction uint32) {
 }
 
 func (c *Engine) UpdateUnitPosition(id world.ID, pos world.Point, inSafeZone bool) {
+	c.UpdateUnitPositionAt(id, pos, world.TerrainHeightCm(pos.X, pos.Y), inSafeZone, time.Now())
+}
+
+// UpdateUnitPositionAt updates unit 3D coordinates, notifies GAS movement interrupt, and records lag-comp history.
+func (c *Engine) UpdateUnitPositionAt(id world.ID, pos world.Point, z int32, inSafeZone bool, at time.Time) {
 	u, ok := c.units[id]
 	if !ok {
 		return
 	}
+	moved := u.Pos != pos || u.Z != z
 	u.Pos = pos
+	u.Z = z
 	u.InSafeZone = inSafeZone
+	if moved {
+		c.OnUnitMoved(id)
+	}
+	c.Rewind().Record(id, pos, z, u.Dead, at)
 }
 
 func (c *Engine) LearnSkill(id world.ID, skillID uint32) error {
@@ -208,6 +257,12 @@ func (c *Engine) SelectTarget(id, targetID world.ID) error {
 }
 
 func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now time.Time) (*CastResult, error) {
+	return c.CastSkillWithLagComp(casterID, skillID, castID, 0, now)
+}
+
+// CastSkillWithLagComp executes a skill with optional 500ms server-rewind lag compensation
+// (clamped to MaxLagCompensationWindow = 250ms), GAS tag gating/effects, and 3D NavMesh LOS checks.
+func (c *Engine) CastSkillWithLagComp(casterID world.ID, skillID uint32, castID string, clientRTT time.Duration, now time.Time) (*CastResult, error) {
 	caster, ok := c.units[casterID]
 	if !ok {
 		return nil, ErrUnitNotFound
@@ -215,12 +270,16 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 	if caster.Dead {
 		return nil, ErrCasterDead
 	}
+	c.pruneExpiredEffects(caster, now)
 	def, ok := c.skills[skillID]
 	if !ok {
 		return nil, ErrSkillNotFound
 	}
 	if !caster.Learned[skillID] {
 		return nil, ErrSkillNotLearned
+	}
+	if len(def.BlockedByTags) > 0 && caster.Tags.HasAny(def.BlockedByTags) {
+		return nil, ErrBlockedByTag
 	}
 	if castID != "" && caster.SeenCasts[castID] {
 		return nil, ErrDuplicateCast
@@ -248,8 +307,23 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 		if !caster.ID.NPC && !target.ID.NPC && (caster.InSafeZone || target.InSafeZone) {
 			return nil, ErrSafeZoneNoPvP
 		}
-		if math.Hypot(float64(target.Pos.X-caster.Pos.X), float64(target.Pos.Y-caster.Pos.Y)) > float64(def.RangeCm) {
+		targetPos := target.Pos
+		targetZ := target.Z
+		if lagOffset := c.Rewind().EffectiveRewindOffset(casterID, clientRTT); lagOffset > 0 {
+			if rewound, found := c.Rewind().RewindAt(target.ID, now, lagOffset); found {
+				targetPos = rewound.Pos
+				targetZ = rewound.Z
+			}
+		}
+		if math.Hypot(float64(targetPos.X-caster.Pos.X), float64(targetPos.Y-caster.Pos.Y)) > float64(def.RangeCm) {
 			return nil, ErrOutOfRange
+		}
+		if def.RequireLOS && c.navMesh != nil {
+			from := world.Vec3{X: caster.Pos.X, Y: caster.Pos.Y, Z: caster.Z}
+			to := world.Vec3{X: targetPos.X, Y: targetPos.Y, Z: targetZ}
+			if !c.navMesh.HasLineOfSight(from, to, world.DefaultEyeHeightCm) {
+				return nil, ErrLineOfSightBlock
+			}
 		}
 	}
 	if castID != "" {
@@ -268,6 +342,13 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 		}
 	}
 	caster.Buffs = kept
+	for _, ef := range caster.Effects {
+		effAtk += ef.Def.AttackDelta * ef.Stacks
+	}
+	effDef := target.Stats.Defense
+	for _, ef := range target.Effects {
+		effDef += ef.Def.DefenseDelta * ef.Stacks
+	}
 	if def.BuffDuration > 0 {
 		target.Buffs = append(target.Buffs, ActiveBuff{SkillID: skillID, AttackBonus: def.BuffAttackBonus, ExpiresAt: now.Add(def.BuffDuration)})
 		res.BuffApplied = true
@@ -277,13 +358,14 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 		target.Stats.CurrentHP = min(target.Stats.MaxHP, target.Stats.CurrentHP+def.HealAmount)
 		res.Healed = target.Stats.CurrentHP - before
 	}
-	if def.BaseDamage > 0 {
-		dmg := max(int32(1), def.BaseDamage+effAtk-target.Stats.Defense)
+	if def.BaseDamage > 0 && !target.Tags.HasTag(TagImmuneDamage) && !target.Tags.HasTag(TagStateInvulnerable) {
+		dmg := max(int32(1), def.BaseDamage+effAtk-effDef)
 		target.Stats.CurrentHP -= dmg
 		if target.Stats.CurrentHP <= 0 {
 			target.Stats.CurrentHP = 0
 			target.Dead = true
 			res.TargetDead = true
+			c.interruptActiveCast(target)
 		}
 		res.Damage = dmg
 		if !target.Dead && target.ID.NPC && target.Faction == FactionHostile && !caster.ID.NPC {
@@ -292,8 +374,16 @@ func (c *Engine) CastSkill(casterID world.ID, skillID uint32, castID string, now
 			if caster.Stats.CurrentHP <= 0 {
 				caster.Stats.CurrentHP = 0
 				caster.Dead = true
+				c.interruptActiveCast(caster)
 			}
 			res.CounterDamage = counter
+		}
+	}
+	if !target.Dead && len(def.Effects) > 0 {
+		for _, ge := range def.Effects {
+			if applied, _ := c.ApplyEffect(casterID, target.ID, ge, now); applied {
+				res.BuffApplied = true
+			}
 		}
 	}
 	res.TargetHP = target.Stats.CurrentHP

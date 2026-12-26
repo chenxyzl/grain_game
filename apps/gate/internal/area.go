@@ -70,10 +70,14 @@ func (s *socket) send(r *ret.ReplyPack) error {
 	return err
 }
 
-// watch 以 10Hz（100ms）周期采样本地 areaCache 中的近邻实体，并通过 AreaDelta 增量下发至客户端。
-func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
-	var view areaView
-	tick := time.NewTicker(100 * time.Millisecond)
+// watch 以 20Hz（50ms）基础周期运行三级距离 LOD 频率调度、单连接下行带宽预算与可选位压缩快照下发，
+// 并实时刷新 Gate 的按需活跃 Region 兴趣集。
+func (s *socket) watch(ctx context.Context, cache *areaCache, interest *regionInterestTracker, uid uint64, policy AOIPolicy, acceptPacked bool) {
+	sched := newAOIScheduler(policy, acceptPacked)
+	if interest != nil {
+		defer interest.RemoveWatcher(uid)
+	}
+	tick := time.NewTicker(aoiTickInterval)
 	defer tick.Stop()
 	for {
 		select {
@@ -81,11 +85,14 @@ func (s *socket) watch(ctx context.Context, cache *areaCache, uid uint64) {
 			return
 		case <-tick.C:
 		}
-		rows, ok := cache.nearby(uid)
-		if !ok && view.prev == nil {
+		origin, rows, ok := cache.nearbyWithOrigin(uid, aoiMaxViewRadiusCm, sched.policy.MaxVisible)
+		if !ok && !sched.initialized {
 			continue
 		}
-		if d := view.diff(rows); d != nil {
+		if ok && interest != nil {
+			interest.UpdateWatcher(uid, origin)
+		}
+		if d, _ := sched.step(origin, rows); d != nil {
 			data, err := proto.Marshal(d)
 			if err != nil || s.send(&ret.ReplyPack{RpcId: int32(ret.Rpc_AreaDelta), Data: data}) != nil {
 				_ = s.Close()

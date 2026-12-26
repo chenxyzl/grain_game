@@ -29,7 +29,11 @@ message Move {
 }
 
 message WatchArea {
-  message Request { bool enabled = 1; }
+  message Request {
+    bool enabled = 1;
+    // When true, Gate encodes AreaDelta into quantized bit-packed (+ optional zstd) packed_snapshot.
+    bool accept_packed = 2;
+  }
   message Reply {}
 }
 
@@ -39,6 +43,10 @@ message AreaDelta {
   repeated Move.Nearby entered = 3;
   repeated Move.Nearby updated = 4;
   repeated Move.Nearby left = 5;
+  // E03: Quantized bit-packed snapshot payload (non-empty when client enabled accept_packed).
+  bytes packed_snapshot = 6;
+  // 0 = legacy protobuf fields, 1 = quantized bitpack, 2 = quantized bitpack + zstd.
+  uint32 packed_codec = 7;
 }
 
 service WorldSyncService {

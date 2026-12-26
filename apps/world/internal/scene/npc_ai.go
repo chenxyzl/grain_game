@@ -219,3 +219,36 @@ func steerToward(from, goal world.Point, step float64, statics *world.StaticMap)
 	}
 	return from
 }
+
+// StepAlongNavMesh advances an NPC by stepDist along a 3D NavMesh A* path toward goal3D,
+// supporting multi-layer bridges/buildings and obstacle detouring without getting stuck in local minima.
+func (n *NPCAgent) StepAlongNavMesh(nav *world.NavMesh, curZ int32, goal3D world.Vec3, stepDist float64) (world.Vec3, bool) {
+	cur := world.Vec3{X: n.Pos.X, Y: n.Pos.Y, Z: curZ}
+	if nav == nil {
+		return cur, false
+	}
+	path, ok := nav.FindPath(cur, goal3D)
+	if !ok || len(path) < 2 {
+		return cur, false
+	}
+	remaining := stepDist
+	pos := path[0]
+	for i := 1; i < len(path) && remaining > 0; i++ {
+		wp := path[i]
+		d := pos.Dist3D(wp)
+		if d <= remaining {
+			pos = wp
+			remaining -= d
+		} else {
+			ratio := remaining / d
+			pos = world.Vec3{
+				X: int32(math.Round(float64(pos.X) + ratio*float64(wp.X-pos.X))),
+				Y: int32(math.Round(float64(pos.Y) + ratio*float64(wp.Y-pos.Y))),
+				Z: int32(math.Round(float64(pos.Z) + ratio*float64(wp.Z-pos.Z))),
+			}
+			remaining = 0
+		}
+	}
+	n.Pos = world.Point{X: pos.X, Y: pos.Y}
+	return pos, true
+}

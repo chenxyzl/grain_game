@@ -33,6 +33,13 @@ func (s *Scene) place(p *avatar, to point) {
 		}
 	}
 	s.grid.Place(&p.Entity, to)
+	if s.soa != nil {
+		var flags world.EntityFlags
+		if p.ID.NPC {
+			flags |= world.EntityFlagNPC
+		}
+		s.soa.Upsert(p.ID, to.X, to.Y, 0, 0, p.hp, p.maxHP, p.speed, p.Epoch, flags)
+	}
 }
 // spawn 在原点及周围 8 个邻接格内按 1 米步长搜寻首个未封锁且无碰撞的出生空位（玩家出生安全兜底）。
 func (s *Scene) spawn(id world.ID) *avatar {

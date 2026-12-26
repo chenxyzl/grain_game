@@ -41,6 +41,7 @@ type GateOptions struct {
 	MaxConnections      int
 	RateLimit           RateLimitPolicy
 	DrainTimeout        time.Duration
+	AOI                 AOIPolicy
 }
 
 // VerifiedSession holds server-verified identity bound to an authenticated Gate connection.
