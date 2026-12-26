@@ -79,13 +79,15 @@ func main() {
 			loginQueue = redisQueue
 		}
 		svc := internal.NewService(store, limiter, internal.ServiceOptions{
-			Tickets:        tickets,
-			Directory:      dir,
-			Queue:          loginQueue,
-			QueueMaxOnline: cfg.QueueMaxOnline,
-			QueueCapacity:  cfg.QueueCapacity,
-			QueueTTL:       queueTTL,
-			Logger:         safeLog,
+			Tickets:         tickets,
+			Directory:       dir,
+			Queue:           loginQueue,
+			QueueMaxOnline:  cfg.QueueMaxOnline,
+			QueueCapacity:   cfg.QueueCapacity,
+			QueueTTL:        queueTTL,
+			LoginIPLimit:    cfg.LoginIPLimit,
+			RegisterIPLimit: cfg.RegisterIPLimit,
+			Logger:          safeLog,
 		})
 		handler := internal.NewHTTPServer(svc, cfg.AdminToken, safeLog).WithInternalToken(cfg.InternalToken).Handler()
 		defer metrics.Start(nil, metrics.WithReadinessCheck("auth_deps", svc.Health), metrics.WithLogger(safeLog))()

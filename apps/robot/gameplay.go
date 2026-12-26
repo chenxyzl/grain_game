@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/chenxyzl/aconn"
@@ -66,6 +67,11 @@ func gameplayFormal(base formalOptions, n, steps int) {
 	hosts := strings.Split(base.GateURL, ",")
 	results := make([]runStats, n)
 	var wg sync.WaitGroup
+	// Bound concurrent Argon2id Auth register/login bursts so Auth anti-bruteforce hashing
+	// does not starve HTTP WriteTimeout during single-host load tests; once connected, all n
+	// players move and receive AOI pushes simultaneously.
+	loginSem := make(chan struct{}, 6)
+	var loggedErrors atomic.Int32
 	start := time.Now()
 	for i := range n {
 		wg.Go(func() {
@@ -76,10 +82,10 @@ func gameplayFormal(base formalOptions, n, steps int) {
 			if len(hosts) > 0 && hosts[i%len(hosts)] != "" {
 				opt.GateURL = hosts[i%len(hosts)]
 			}
-			if err := results[i].playFormal(opt, i, steps); err != nil {
+			if err := results[i].playFormal(opt, i, steps, loginSem); err != nil {
 				results[i].failed++
-				if i < 3 {
-					log.Print(err)
+				if loggedErrors.Add(1) <= 5 {
+					log.Printf("robot[%d]: %v", i, err)
 				}
 			}
 		})
@@ -106,10 +112,12 @@ func gameplayFormal(base formalOptions, n, steps int) {
 	}
 }
 
-func (s *runStats) playFormal(opt formalOptions, index, steps int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+func (s *runStats) playFormal(opt formalOptions, index, steps int, loginSem chan struct{}) error {
+	loginSem <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	fc, err := connectFormal(ctx, opt)
+	cancel()
+	<-loginSem
 	if err != nil {
 		return err
 	}

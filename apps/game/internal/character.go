@@ -130,7 +130,6 @@ func ensureCharacterIndexes(ctx context.Context, col *mongo.Collection) error {
 				SetUnique(true).
 				SetName(charNameIndexName).
 				SetPartialFilterExpression(bson.M{
-					"deleted":        bson.M{"$ne": true},
 					"base.nameLower": bson.M{"$exists": true, "$gt": ""},
 				}),
 		},
@@ -336,6 +335,9 @@ func (m *MongoCharacterStore) SoftDelete(ctx context.Context, id identity.Charac
 	}
 	c.SetDeleted(true)
 	c.SetDeletedAt(now.UTC().Unix())
+	if base := c.GetBase(); base != nil {
+		base.SetNameLower("")
+	}
 	if err := mongo_helper.SaveDirty(ctx, m.col, bson.M{"_id": id}, c); err != nil {
 		return nil, err
 	}

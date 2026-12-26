@@ -25,9 +25,11 @@ type AuthSettings struct {
 	TLSKey        string `json:"tlsKey"`
 	AdminToken     string `json:"adminToken"`
 	InternalToken  string `json:"internalToken"`
-	QueueMaxOnline int    `json:"queueMaxOnline"`
-	QueueCapacity  int    `json:"queueCapacity"`
-	QueueTTL       string `json:"queueTTL"`
+	QueueMaxOnline  int    `json:"queueMaxOnline"`
+	QueueCapacity   int    `json:"queueCapacity"`
+	QueueTTL        string `json:"queueTTL"`
+	LoginIPLimit    int    `json:"loginIPLimit"`
+	RegisterIPLimit int    `json:"registerIPLimit"`
 }
 
 // String redacts secrets so accidental logging never leaks credentials.
@@ -237,7 +239,9 @@ func (d *databases) applyEnv() {
 		"GRAIN_GATE_AOI_BUDGET_BYTES_PER_SEC": &d.Gate.AOIBudgetBytesPerSec,
 		"GRAIN_GATE_AOI_MAX_VISIBLE":         &d.Gate.AOIMaxVisible,
 		"GRAIN_AUTH_QUEUE_MAX_ONLINE":        &d.Auth.QueueMaxOnline,
-		"GRAIN_AUTH_QUEUE_CAPACITY":         &d.Auth.QueueCapacity,
+		"GRAIN_AUTH_QUEUE_CAPACITY":          &d.Auth.QueueCapacity,
+		"GRAIN_AUTH_LOGIN_IP_LIMIT":          &d.Auth.LoginIPLimit,
+		"GRAIN_AUTH_REGISTER_IP_LIMIT":       &d.Auth.RegisterIPLimit,
 		"GRAIN_WORLD_CITY_OVERFLOW_HIGH_PCT": &d.World.CityOverflowHighPct,
 		"GRAIN_WORLD_CITY_OVERFLOW_LOW_PCT":  &d.World.CityOverflowLowPct,
 		"GRAIN_WORLD_GHOST_OVERLAP_CM":       &d.World.GhostOverlapCm,

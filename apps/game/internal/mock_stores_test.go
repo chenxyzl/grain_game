@@ -258,6 +258,9 @@ func (m *MemoryCharacterStore) SoftDelete(_ context.Context, id identity.Charact
 	}
 	c.SetDeleted(true)
 	c.SetDeletedAt(now.UTC().Unix())
+	if base := c.GetBase(); base != nil {
+		base.SetNameLower("")
+	}
 	c.CleanDirty()
 	return cloneChar(c), nil
 }

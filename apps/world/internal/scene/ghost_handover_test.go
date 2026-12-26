@@ -176,6 +176,9 @@ func TestLockFreeGhostHandoverEndToEndAndPingPongSuppression(t *testing.T) {
 		}, OptionsForWorld(worldID, "east", 128)...)...,
 	)
 	_ = testkit.StartGrainSystem(t, appName, OptionsForWorld(worldID, "west", 128)...)
+	testkit.WaitKind(t, eastSys, common.WorldScopedKind(worldID, common.EastKind))
+	testkit.WaitKind(t, eastSys, common.WorldScopedKind(worldID, common.WestKind))
+	testkit.WaitKind(t, eastSys, common.WorldScopedKind(worldID, common.AvatarKind))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -194,23 +197,63 @@ func TestLockFreeGhostHandoverEndToEndAndPingPongSuppression(t *testing.T) {
 	}
 	initialNode := mv0.RegionNode
 
-	// Step into West geometric side (-100) within 300cm hysteresis -> stays on East node, Epoch remains 1!
-	time.Sleep(400 * time.Millisecond)
-	mvHyst, err := grain.Ask[*ret.Move_Reply](ctx, av1, &pbi.SceneMove{
-		Uid: 1001, Revision: 1, SpeedCm: 600, ConnGen: 1,
-		Input: &ret.Move_Request{Dx: -200, Dy: 0},
-	})
-	if err != nil || mvHyst.Blocked || mvHyst.X != -100 || mvHyst.Epoch != 1 || mvHyst.RegionNode != initialNode {
-		t.Fatalf("expected hysteresis suppression at X=-100 (Epoch=1, same node), got mv=%+v err=%v", mvHyst, err)
+	// Step into West geometric side (-100) within 300cm hysteresis in two legal <=150cm steps -> stays on East node, Epoch remains 1!
+	for _, dx := range []int32{-100, -100} {
+		time.Sleep(250 * time.Millisecond)
+		mvHyst, err := grain.Ask[*ret.Move_Reply](ctx, av1, &pbi.SceneMove{
+			Uid: 1001, Revision: 1, SpeedCm: 600, ConnGen: 1,
+			Input: &ret.Move_Request{Dx: dx, Dy: 0},
+		})
+		if err != nil || mvHyst.Blocked || mvHyst.Epoch != 1 || mvHyst.RegionNode != initialNode {
+			t.Fatalf("expected hysteresis suppression for dx=%d (Epoch=1, same node), got mv=%+v err=%v", dx, mvHyst, err)
+		}
 	}
 
-	// Step past -300cm to -360cm -> lock-free one-way GhostHandover switches authority to West node (Epoch=2)!
-	time.Sleep(500 * time.Millisecond)
+	// Step past -300cm to -360cm in two legal <=150cm steps -> lock-free one-way GhostHandover switches authority to West node (Epoch=2)!
+	time.Sleep(250 * time.Millisecond)
+	mvMid, err := grain.Ask[*ret.Move_Reply](ctx, av1, &pbi.SceneMove{
+		Uid: 1001, Revision: 1, SpeedCm: 600, ConnGen: 1,
+		Input: &ret.Move_Request{Dx: -130, Dy: 0},
+	})
+	if err != nil || mvMid.Blocked || mvMid.X != -230 || mvMid.Epoch != 1 || mvMid.RegionNode != initialNode {
+		t.Fatalf("expected still inside 300cm hysteresis at X=-230 (Epoch=1, same node), got mv=%+v err=%v", mvMid, err)
+	}
+	time.Sleep(250 * time.Millisecond)
 	mvCross, err := grain.Ask[*ret.Move_Reply](ctx, av1, &pbi.SceneMove{
 		Uid: 1001, Revision: 1, SpeedCm: 600, ConnGen: 1,
-		Input: &ret.Move_Request{Dx: -260, Dy: 0},
+		Input: &ret.Move_Request{Dx: -130, Dy: 0},
 	})
 	if err != nil || mvCross.Blocked || mvCross.X != -360 || mvCross.Epoch != 2 || mvCross.RegionNode == initialNode {
 		t.Fatalf("expected lock-free handover to West at X=-360 (Epoch=2, new node), got mv=%+v err=%v", mvCross, err)
+	}
+}
+
+func TestRegionSolveWithReadOnlyRemoteGhostsDoesNotPanic(t *testing.T) {
+	now := time.Now()
+	reg := &regionActor{
+		capacity: 16,
+		policy:   policy{half: 6400, safe: 32, ghostOverlapCm: 1500, hysteresisCm: 300, lockFreeCrossing: true},
+		feed:     areaFeed{key: point{X: 0, Y: 0}},
+		bodies:   make(map[world.ID]*pbi.SpatialBody),
+	}
+	// Inject a read-only remote ghost into spatial index without placing it in authoritative a.bodies.
+	reg.applyGhostSync(&pbi.GhostSync{
+		SourceKey: world.CanonicalRegionKey(point{X: -1, Y: 0}),
+		Changed: []*pbi.SpatialBody{
+			{Uid: 9001, X: -40, Y: 0, Epoch: 1, Speed: 600, Revision: 1, Updated: now.UnixNano()},
+		},
+	}, now)
+	_ = reg.spatial(now)
+
+	// Calling solve() when a read-only ghost resides in index.grid must never nil-dereference a.bodies[id].
+	view, err := reg.solve(&pbi.RegionOp{
+		Frame: 1,
+		Input: &pbi.SceneMove{
+			Uid: 9002, Revision: 1, SpeedCm: 600,
+			Input: &ret.Move_Request{}, HasSpawn: true, SpawnX: 200, SpawnY: 0,
+		},
+	}, now)
+	if err != nil || view == nil || view.Result == nil || view.Result.Blocked {
+		t.Fatalf("expected solve() with remote ghost in grid to succeed cleanly, got view=%+v err=%v", view, err)
 	}
 }

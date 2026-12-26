@@ -252,6 +252,9 @@ bash tools/formal-world.sh
 # 一键端到端多协议验收（/v1/servers 零泄漏、WSS/TCP+TLS/KCP 跨区与后台健康检查）
 bash tools/formal-baseline.sh
 
+# 一键单机 9 进程全项实盘验收（多协议基线 + 多主城 + C04 强杀 World-East RTO + C06 阶梯压测 + D06 探针/指标/告警）
+bash tools/local-acceptance.sh
+
 # Robot 分别测试三种接入协议（自动从 Auth 读取对应端点）
 go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport ws
 go run ./apps/robot -auth https://127.0.0.1:8443 -auth-ca bin/tls/dev.crt -transport tcp

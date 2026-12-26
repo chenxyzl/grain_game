@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,4 +84,19 @@ func StartGrainSystem(t testing.TB, app string, opts ...grain.Option) *grain.Sys
 		_ = sys.Shutdown(ctx)
 	})
 	return sys
+}
+
+// WaitKind waits until sys's cluster membership view contains at least one member hosting kind.
+func WaitKind(t testing.TB, sys *grain.System, kind string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, m := range sys.Members() {
+			if slices.Contains(m.Kinds, kind) {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for cluster kind %q to become visible", kind)
 }

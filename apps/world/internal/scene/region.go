@@ -364,7 +364,14 @@ func (a *regionActor) solve(r *pbi.RegionOp, now time.Time) (*pbi.RegionView, er
 		center = point{X: r.Input.SpawnX, Y: r.Input.SpawnY}
 		pad = 3800
 	}
-	idx.grid.Visit(center, center, pad, func(id world.ID) bool { s.put(a.bodies[id]); return true })
+	idx.grid.Visit(center, center, pad, func(id world.ID) bool {
+		if b := a.bodies[id]; b != nil {
+			s.put(b)
+		} else if g := a.remoteGhosts[id]; g != nil && g.body != nil {
+			s.putGhost(g.body)
+		}
+		return true
+	})
 	for _, peer := range r.Peers {
 		m := a.ghosts[ghostKey(peer)]
 		if m == nil {

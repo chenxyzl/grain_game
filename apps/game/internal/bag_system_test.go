@@ -439,7 +439,7 @@ func TestInventoryRPCUseItemHealAndBuffEndToEndWithWorldCombatActor(t *testing.T
 		if req != nil {
 			data, _ = proto.Marshal(req)
 		}
-		rep := hub.HandleRPC(ctx, p, "s1", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
+		rep := hub.HandleRPC(ctx, p, "", &ret.ReqPack{Sn: 1, RpcId: int32(rpcID), Data: data}, nil)
 		if rep.Code == 0 && out != nil && len(rep.Data) > 0 {
 			if err := proto.Unmarshal(rep.Data, out); err != nil {
 				t.Fatal(err)

@@ -217,6 +217,10 @@ func TestLiveWorldZeroDowntimeDrainSplitMergeEndToEnd(t *testing.T) {
 			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return NewNPCForWorld(worldID) }),
 		}, OptionsForWorldMesh(worldID, "slot-v1", 128)...)...,
 	)
+	testkit.WaitKind(t, ctrlSys, common.WorldScopedKind(worldID, common.AvatarKind))
+	testkit.WaitKind(t, ctrlSys, common.MeshSlotRegionKind(worldID, "slot-v1"))
+	testkit.WaitKind(t, ctrlSys, common.MeshSlotCombatKind(worldID, "slot-v1"))
+	testkit.WaitKind(t, worldV1, common.MeshControllerKind)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -233,6 +237,7 @@ func TestLiveWorldZeroDowntimeDrainSplitMergeEndToEnd(t *testing.T) {
 	if err != nil || !reg1.Ok || reg1.Topology.CombatSlotId != "slot-v1" {
 		t.Fatalf("register slot-v1 failed: rep=%+v err=%v", reg1, err)
 	}
+	world.PublishMeshTopology(world.MeshTopologyFromProto(reg1.Topology))
 
 	// Spawn two players on opposite sides of X=0 (for later BSP split test) and move player 1001.
 	av1, err := ctrlSys.ClusterRef(common.WorldScopedKind(worldID, common.AvatarKind), "c:1001")
@@ -283,6 +288,10 @@ func TestLiveWorldZeroDowntimeDrainSplitMergeEndToEnd(t *testing.T) {
 			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return NewNPCForWorld(worldID) }),
 		}, OptionsForWorldMesh(worldID, "slot-v2", 128)...)...,
 	)
+	testkit.WaitKind(t, ctrlSys, common.MeshSlotRegionKind(worldID, "slot-v2"))
+	testkit.WaitKind(t, ctrlSys, common.MeshSlotCombatKind(worldID, "slot-v2"))
+	testkit.WaitKind(t, worldV1, common.MeshSlotRegionKind(worldID, "slot-v2"))
+	testkit.WaitKind(t, worldV2, common.MeshControllerKind)
 	reg2, err := grain.Ask[*pbi.MeshRegisterSlotReply](ctx, ctrlRef, &pbi.MeshRegisterSlotReq{
 		WorldId: worldID, SlotId: "slot-v2", NodeId: worldV2.NodeID(),
 	})

@@ -31,6 +31,9 @@ func (s *Scene) drop(id world.ID) {
 	delete(s.players, id)
 }
 func (s *Scene) put(b *pbi.SpatialBody) {
+	if b == nil {
+		return
+	}
 	id := identity(b)
 	if s.ghosts[id] {
 		// Promote from read-only ghost to authoritative entity cleanly.

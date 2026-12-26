@@ -149,17 +149,30 @@ func main() {
 			log.Fatal("expected empty spawn")
 		}
 		first := avatar.RegionNode
-		epoch := avatar.Epoch
-		for i, dx := range []int32{-100, -10, 110} {
-			time.Sleep(300 * time.Millisecond)
+		initEpoch := avatar.Epoch
+		// Walk past the E01 300cm hysteresis band into West (-360cm), then return past +300cm into East (+360cm).
+		for _, dx := range []int32{-120, -120, -120} {
+			time.Sleep(260 * time.Millisecond)
 			call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx})
-			if i != 1 {
-				epoch++
+			if avatar.Blocked {
+				log.Fatalf("migration west step blocked at x=%d", avatar.X)
 			}
-			fmt.Printf("node=%d epoch=%d x=%d\n", avatar.RegionNode, avatar.Epoch, avatar.X)
-			if avatar.Blocked || avatar.Epoch != epoch || avatar.X != []int32{-100, -110, 0}[i] || (avatar.RegionNode == first) != (i == 2) {
-				log.Fatal("migration failed")
+		}
+		fmt.Printf("west node=%d epoch=%d x=%d\n", avatar.RegionNode, avatar.Epoch, avatar.X)
+		if avatar.X != -360 || avatar.RegionNode == first || avatar.Epoch <= initEpoch {
+			log.Fatal("migration to west failed")
+		}
+		westEpoch := avatar.Epoch
+		for _, dx := range []int32{120, 120, 120, 120, 120, 120} {
+			time.Sleep(260 * time.Millisecond)
+			call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx})
+			if avatar.Blocked {
+				log.Fatalf("migration east step blocked at x=%d", avatar.X)
 			}
+		}
+		fmt.Printf("east node=%d epoch=%d x=%d\n", avatar.RegionNode, avatar.Epoch, avatar.X)
+		if avatar.X != 360 || avatar.RegionNode != first || avatar.Epoch <= westEpoch {
+			log.Fatal("migration back to east failed")
 		}
 		return
 	}
@@ -209,19 +222,34 @@ func runFormal(opt formalOptions, cross, watch bool) {
 			log.Fatal("expected empty spawn")
 		}
 		first := avatar.RegionNode
-		epoch := avatar.Epoch
-		for i, dx := range []int32{-100, -10, 110} {
-			time.Sleep(300 * time.Millisecond)
+		initEpoch := avatar.Epoch
+		// Walk past the E01 300cm hysteresis band into West (-360cm), then return past +300cm into East (+360cm).
+		for _, dx := range []int32{-120, -120, -120} {
+			time.Sleep(260 * time.Millisecond)
 			if err := fc.call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx}); err != nil {
 				log.Fatalf("formal move failed: %v", err)
 			}
-			if i != 1 {
-				epoch++
+			if avatar.Blocked {
+				log.Fatalf("formal migration west blocked at x=%d", avatar.X)
 			}
-			fmt.Printf("char=%d node=%d epoch=%d x=%d\n", fc.character.CharacterId, avatar.RegionNode, avatar.Epoch, avatar.X)
-			if avatar.Blocked || avatar.Epoch != epoch || avatar.X != []int32{-100, -110, 0}[i] || (avatar.RegionNode == first) != (i == 2) {
-				log.Fatal("formal migration failed")
+		}
+		fmt.Printf("char=%d west node=%d epoch=%d x=%d\n", fc.character.CharacterId, avatar.RegionNode, avatar.Epoch, avatar.X)
+		if avatar.X != -360 || avatar.RegionNode == first || avatar.Epoch <= initEpoch {
+			log.Fatal("formal migration to west failed")
+		}
+		westEpoch := avatar.Epoch
+		for _, dx := range []int32{120, 120, 120, 120, 120, 120} {
+			time.Sleep(260 * time.Millisecond)
+			if err := fc.call(ret.Rpc_Move, avatar, &ret.Move_Request{Dx: dx}); err != nil {
+				log.Fatalf("formal move failed: %v", err)
 			}
+			if avatar.Blocked {
+				log.Fatalf("formal migration east blocked at x=%d", avatar.X)
+			}
+		}
+		fmt.Printf("char=%d east node=%d epoch=%d x=%d\n", fc.character.CharacterId, avatar.RegionNode, avatar.Epoch, avatar.X)
+		if avatar.X != 360 || avatar.RegionNode != first || avatar.Epoch <= westEpoch {
+			log.Fatal("formal migration back to east failed")
 		}
 		return
 	}

@@ -34,6 +34,8 @@ internalToken = ""
 queueMaxOnline = 0
 queueCapacity = 10000
 queueTTL = "5m"
+loginIPLimit = 20
+registerIPLimit = 10
 
 # Gate 网关配置（证书路径与 kcpKey 保持空值占位，由 secret.toml 或环境变量注入）
 [gate]

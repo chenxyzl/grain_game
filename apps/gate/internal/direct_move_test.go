@@ -22,7 +22,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 	},
 		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st} }),
 		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st} }),
-		grain.WithKind(common.AvatarKind, func() grain.Actor { return &testAvatarActor{st: avatar} }),
+		grain.WithKind(common.WorldScopedKind("s1", common.AvatarKind), func() grain.Actor { return &testAvatarActor{st: avatar} }),
 	)
 	verifier.add("t-direct", stubTicket{
 		accountID: 801,
@@ -114,7 +114,7 @@ func TestGateDirectMoveRoutingGenerationAdmissionMigrationAndRollback(t *testing
 	},
 		grain.WithKind(common.AccountKind, func() grain.Actor { return &testAccountActor{st: st2} }),
 		grain.WithKind(common.PlayerKind, func() grain.Actor { return &testPlayerActor{st: st2} }),
-		grain.WithKind(common.AvatarKind, func() grain.Actor { return &testAvatarActor{st: avatar2} }),
+		grain.WithKind(common.WorldScopedKind("s1", common.AvatarKind), func() grain.Actor { return &testAvatarActor{st: avatar2} }),
 	)
 	verifier.add("t-rollback", stubTicket{
 		accountID: 802,
