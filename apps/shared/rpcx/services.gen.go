@@ -50,9 +50,6 @@ func BindCityService[C any](d *Dispatcher[C], srv CityServiceServer[C]) {
 // CombatServiceServer is the compile-time checked RPC contract for CombatService (ret/combat.proto).
 type CombatServiceServer[C any] interface {
 	LearnSkill(ctx context.Context, call C, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error)
-	SelectTarget(ctx context.Context, call C, req *ret.SelectTarget_Request) (*ret.SelectTarget_Reply, error)
-	CastSkill(ctx context.Context, call C, req *ret.CastSkill_Request) (*ret.CastSkill_Reply, error)
-	Respawn(ctx context.Context, call C, req *ret.Respawn_Request) (*ret.Respawn_Reply, error)
 	SwitchInstance(ctx context.Context, call C, req *ret.SwitchInstance_Request) (*ret.SwitchInstance_Reply, error)
 	SaveSkillChain(ctx context.Context, call C, req *ret.SaveSkillChain_Request) (*ret.SaveSkillChain_Reply, error)
 	SetTalents(ctx context.Context, call C, req *ret.SetTalents_Request) (*ret.SetTalents_Reply, error)
@@ -62,9 +59,6 @@ type CombatServiceServer[C any] interface {
 // BindCombatService binds every RPC method of CombatService onto d with zero reflection.
 func BindCombatService[C any](d *Dispatcher[C], srv CombatServiceServer[C]) {
 	Handle(d, ret.Rpc_LearnSkill, srv.LearnSkill)
-	Handle(d, ret.Rpc_SelectTarget, srv.SelectTarget)
-	Handle(d, ret.Rpc_CastSkill, srv.CastSkill)
-	Handle(d, ret.Rpc_Respawn, srv.Respawn)
 	Handle(d, ret.Rpc_SwitchInstance, srv.SwitchInstance)
 	Handle(d, ret.Rpc_SaveSkillChain, srv.SaveSkillChain)
 	Handle(d, ret.Rpc_SetTalents, srv.SetTalents)

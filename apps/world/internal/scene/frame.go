@@ -109,6 +109,8 @@ func (a *regionActor) localStepWithOwner(input *pbi.SceneMove, n uint64, now tim
 		Uid: b.Uid, Npc: b.Npc, X: p.Position.X, Y: p.Position.Y,
 		Epoch: nextEpoch, Revision: p.revision, Speed: p.speed, Credit: p.credit, Updated: p.last.UnixNano(),
 		WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
+		Z: p.z, Yaw: p.yaw, ActionMask: p.actionMask, DefenseMask: p.defenseMask,
+		Poise: p.poise, MaxPoise: p.maxPoise, Stamina: p.stamina, MaxStamina: p.maxStamina,
 	}
 	a.log.record(b, body)
 	a.bodies[id] = body

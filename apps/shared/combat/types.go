@@ -162,6 +162,7 @@ var (
 	ErrInsufficientStam = errors.New("insufficient stamina")
 	ErrNotKnockedDown   = errors.New("unit is not knocked down")
 	ErrNoKiPulseWindow  = errors.New("no active ki pulse window")
+	ErrInvalidAction    = errors.New("invalid combat action type")
 )
 
 // UnitKind 区分玩家、普通怪、精英怪与 Boss（用于 DR 递减与处决模式判定）。

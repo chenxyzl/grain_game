@@ -53,6 +53,14 @@ func (s *Scene) put(b *pbi.SpatialBody) {
 	p.hp = b.Hp
 	p.maxHP = b.MaxHp
 	p.mountID = b.MountId
+	p.z = b.Z
+	p.yaw = b.Yaw
+	p.actionMask = b.ActionMask
+	p.defenseMask = b.DefenseMask
+	p.poise = b.Poise
+	p.maxPoise = b.MaxPoise
+	p.stamina = b.Stamina
+	p.maxStamina = b.MaxStamina
 	s.place(p, point{X: b.X, Y: b.Y})
 	p.Epoch = b.Epoch
 	if s.soa != nil {
@@ -91,6 +99,14 @@ func (s *Scene) putGhost(b *pbi.SpatialBody) {
 		hp:          b.Hp,
 		maxHP:       b.MaxHp,
 		mountID:     b.MountId,
+		z:           b.Z,
+		yaw:         b.Yaw,
+		actionMask:  b.ActionMask,
+		defenseMask: b.DefenseMask,
+		poise:       b.Poise,
+		maxPoise:    b.MaxPoise,
+		stamina:     b.Stamina,
+		maxStamina:  b.MaxStamina,
 	}
 	s.grid.Place(&p.Entity, point{X: b.X, Y: b.Y})
 	p.Epoch = b.Epoch

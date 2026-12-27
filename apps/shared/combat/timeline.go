@@ -534,7 +534,7 @@ func (c *Engine) PerformAction(unitID world.ID, in ActionInput, now time.Time) (
 		return ActionOutcome{Success: true}, nil
 	}
 
-	return ActionOutcome{}, nil
+	return ActionOutcome{}, ErrInvalidAction
 }
 
 // executeResolvedSkill 执行已校验完毕的技能效果列表、消耗、冷却与敌对 NPC 反击。

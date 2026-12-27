@@ -57,6 +57,23 @@ var prev_region := Vector2i(0, 0)
 var prev_node := 0
 var combat_hp := 1000
 var combat_max_hp := 1000
+var hero_action_mask := 0
+var hero_defense_mask := 0
+var hero_stamina := 100
+var hero_max_stamina := 100
+var hero_poise := 100
+var hero_max_poise := 100
+var hero_buffs: Array = []
+var hitstop_remaining_sec := 0.0
+var buffered_action := {} # 200ms 单槽动作预输入缓冲 {"kind": "skill"|"action", "id": int, "expires_ms": int}
+var forced_motion_state := {} # 被动强制运动快进插值状态（击飞/击落/击退）
+var dash_predict_timer := 0.0
+var dash_predict_vel := Vector3.ZERO
+var crowd_vfx_this_frame := 0
+var stamina_bar_fill: ColorRect
+var poise_bar_fill: ColorRect
+var resource_label: Label
+var target_poise_fill: ColorRect
 var combat_target := "None"
 var combat_dead := false
 var selected_target_key := ""
@@ -142,12 +159,60 @@ const SKILL_ID_MEND := 3
 const SKILL_ID_PYROBLAST := 4
 const SKILL_SLOT_RESPAWN := 5
 const SKILL_SLOT_MOUNT := 6
+const SKILL_SLOT_PARRY := 7
+const SKILL_SLOT_DODGE := 8
+const SKILL_SLOT_KIPULSE := 9
 const PYROBLAST_WINDUP_MS := 400
 const PYROBLAST_COOLDOWN_MS := 6000
 const BATTLECRY_BUFF_DURATION_MS := 8000
+const INPUT_BUFFER_WINDOW_MS := 200
 const AOI_HEADING_BUCKETS := 256.0
 const CAST_BAR_INNER_WIDTH := 312.0
+const RESOURCE_BAR_WIDTH := 280.0
 const SMOKE_WEST_TARGET_M := -4.2
+
+# 与服务端 apps/shared/combat/types.go 严格逐位对齐的原子状态掩码与动作枚举
+const ACT_NO_MOVE := 1 << 0
+const ACT_NO_TURN := 1 << 1
+const ACT_NO_JUMP := 1 << 2
+const ACT_NO_MOUNT := 1 << 3
+const ACT_NO_BASIC_ATTACK := 1 << 4
+const ACT_NO_CAST_ACTIVE := 1 << 5
+const ACT_NO_CAST_MOVEMENT := 1 << 6
+const ACT_NO_CAST_CLEANSE := 1 << 7
+
+const DEF_INVULNERABLE := 1 << 1
+const DEF_EVADE := 1 << 2
+const DEF_PERFECT_PARRY := 1 << 3
+const DEF_UNSTOPPABLE := 1 << 5
+const DEF_STEALTH := 1 << 10
+const DEF_NO_UNIT_COLLISION := 1 << 13
+const DEF_HEAL_BLOCK := 1 << 15
+
+const ACTION_INPUT_PARRY := 0
+const ACTION_INPUT_BLOCK_START := 1
+const ACTION_INPUT_BLOCK_END := 2
+const ACTION_INPUT_DODGE := 3
+const ACTION_INPUT_KI_PULSE := 4
+const ACTION_INPUT_TECH_ROLL := 5
+const ACTION_INPUT_CANCEL_CAST := 6
+
+const COMBAT_EV_SKILL_HIT := 1
+const COMBAT_EV_PARRY_CLANG := 2
+const COMBAT_EV_POISE_BREAK := 3
+
+const MOTION_KNOCKDOWN := 2
+const MOTION_KNOCKBACK := 3
+const MOTION_AIRBORNE := 4
+const MOTION_DASH := 5
+const MOTION_SLAM_DOWN := 6
+
+# 百人同屏 GameplayCue 分级渲染预算
+const CUE_TIER_HERO := 0
+const CUE_TIER_PARTY := 1
+const CUE_TIER_CROWD := 2
+const MAX_ACTIVE_VFX := 48
+const MAX_CROWD_VFX_PER_FRAME := 12
 
 const ITEM_CATALOG := {
 	1010001: "铁剑 Iron Sword (ATK+30)",
@@ -624,6 +689,8 @@ func _ready():
 	net.inventory_loaded.connect(_on_inventory_loaded)
 	net.chat_received.connect(_on_chat_received)
 	net.skill_cast_result.connect(_on_skill_cast_result)
+	net.combat_action_result.connect(_on_combat_action_result)
+	net.combat_event_pushed.connect(_on_combat_event_pushed)
 	net.respawned.connect(_on_respawned)
 	net.quests_loaded.connect(_on_quests_loaded)
 	net.mount_changed.connect(_on_mount_changed)
@@ -988,7 +1055,7 @@ func _build_combat_ui(layer: CanvasLayer):
 	target_panel = ColorRect.new()
 	target_panel.color = Color(0.05, 0.06, 0.09, 0.88)
 	target_panel.position = Vector2(460, 18)
-	target_panel.size = Vector2(360, 62)
+	target_panel.size = Vector2(360, 74)
 	target_panel.visible = false
 	layer.add_child(target_panel)
 	target_name_label = Label.new()
@@ -1011,6 +1078,50 @@ func _build_combat_ui(layer: CanvasLayer):
 	target_hp_label.add_theme_font_size_override("font_size", 13)
 	target_hp_label.modulate = Color("ffffff")
 	target_panel.add_child(target_hp_label)
+	var t_poise_bg := ColorRect.new()
+	t_poise_bg.color = Color(0.16, 0.14, 0.06, 0.95)
+	t_poise_bg.position = Vector2(12, 56)
+	t_poise_bg.size = Vector2(336, 8)
+	target_panel.add_child(t_poise_bg)
+	target_poise_fill = ColorRect.new()
+	target_poise_fill.color = Color("facc15")
+	target_poise_fill.position = Vector2(12, 56)
+	target_poise_fill.size = Vector2(336, 8)
+	target_panel.add_child(target_poise_fill)
+
+	# Stamina (精力) & Poise (定力) bars above hotbar
+	var res_panel := ColorRect.new()
+	res_panel.color = Color(0.03, 0.06, 0.10, 0.84)
+	res_panel.position = Vector2(405, 538)
+	res_panel.size = Vector2(600, 24)
+	layer.add_child(res_panel)
+	var stam_bg := ColorRect.new()
+	stam_bg.color = Color(0.08, 0.18, 0.12, 0.95)
+	stam_bg.position = Vector2(10, 6)
+	stam_bg.size = Vector2(RESOURCE_BAR_WIDTH, 12)
+	res_panel.add_child(stam_bg)
+	stamina_bar_fill = ColorRect.new()
+	stamina_bar_fill.color = Color("22c55e")
+	stamina_bar_fill.position = Vector2(10, 6)
+	stamina_bar_fill.size = Vector2(RESOURCE_BAR_WIDTH, 12)
+	res_panel.add_child(stamina_bar_fill)
+	var poise_bg := ColorRect.new()
+	poise_bg.color = Color(0.20, 0.16, 0.06, 0.95)
+	poise_bg.position = Vector2(310, 6)
+	poise_bg.size = Vector2(RESOURCE_BAR_WIDTH, 12)
+	res_panel.add_child(poise_bg)
+	poise_bar_fill = ColorRect.new()
+	poise_bar_fill.color = Color("eab308")
+	poise_bar_fill.position = Vector2(310, 6)
+	poise_bar_fill.size = Vector2(RESOURCE_BAR_WIDTH, 12)
+	res_panel.add_child(poise_bar_fill)
+	resource_label = Label.new()
+	resource_label.position = Vector2(14, 4)
+	resource_label.size = Vector2(572, 16)
+	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resource_label.add_theme_font_size_override("font_size", 11)
+	resource_label.modulate = Color("ffffff")
+	res_panel.add_child(resource_label)
 
 	# GAS Active Buff / Tag strip & Cast Windup Progress Bar above skill hotbar
 	buff_strip_label = Label.new()
@@ -1059,8 +1170,11 @@ func _build_combat_ui(layer: CanvasLayer):
 	var specs := [
 		[SKILL_ID_SLASH, "[1] 斩击"],
 		[SKILL_ID_BATTLECRY, "[2] 战吼"],
-		[SKILL_ID_MEND, "[3] 治疗"],
+		[SKILL_ID_MEND, "[3] 自愈"],
 		[SKILL_ID_PYROBLAST, "[4] 火球"],
+		[SKILL_SLOT_PARRY, "[E] 弹反"],
+		[SKILL_SLOT_DODGE, "[Shift] 闪避"],
+		[SKILL_SLOT_KIPULSE, "[C] 残心"],
 		[SKILL_SLOT_RESPAWN, "[R] 复活"],
 		[SKILL_SLOT_MOUNT, "[G] 坐骑"],
 	]
@@ -1178,7 +1292,22 @@ func _on_mount_changed(mount_id: int, speed_cm: int):
 		hero_speed_cm = speed_cm
 	apply_entity_visuals(hero, hero_faction, false, hero_weapon_model, hero_mount_id, combat_hp, combat_max_hp, hero_name)
 
-func _spawn_floating_text(world_pos: Vector3, text: String, color: Color):
+func _can_spawn_vfx(tier := CUE_TIER_HERO) -> bool:
+	if tier == CUE_TIER_HERO:
+		if vfx_items.size() >= MAX_ACTIVE_VFX + 8:
+			return false
+		return true
+	if vfx_items.size() >= MAX_ACTIVE_VFX:
+		return false
+	if tier >= CUE_TIER_CROWD:
+		if crowd_vfx_this_frame >= MAX_CROWD_VFX_PER_FRAME:
+			return false
+		crowd_vfx_this_frame += 1
+	return true
+
+func _spawn_floating_text(world_pos: Vector3, text: String, color: Color, tier := CUE_TIER_HERO):
+	if not _can_spawn_vfx(tier):
+		return
 	var lbl := Label3D.new()
 	lbl.text = text
 	lbl.font_size = 54
@@ -1189,7 +1318,9 @@ func _spawn_floating_text(world_pos: Vector3, text: String, color: Color):
 	add_child(lbl)
 	vfx_items.append({"node": lbl, "kind": "text", "age": 0.0, "life": 0.95})
 
-func _spawn_slash_vfx(origin: Vector3, yaw_angle: float):
+func _spawn_slash_vfx(origin: Vector3, yaw_angle: float, tier := CUE_TIER_HERO):
+	if not _can_spawn_vfx(tier):
+		return
 	var arc := TorusMesh.new()
 	arc.inner_radius = 0.85
 	arc.outer_radius = 1.28
@@ -1204,7 +1335,9 @@ func _spawn_slash_vfx(origin: Vector3, yaw_angle: float):
 	inst.rotation = Vector3(0.25, yaw_angle, 0.2)
 	vfx_items.append({"node": inst, "kind": "slash", "age": 0.0, "life": 0.30, "base_yaw": yaw_angle})
 
-func _spawn_ring_vfx(origin: Vector3, color: Color, max_scale: float):
+func _spawn_ring_vfx(origin: Vector3, color: Color, max_scale: float, tier := CUE_TIER_HERO):
+	if not _can_spawn_vfx(tier):
+		return
 	var sh := TorusMesh.new()
 	sh.inner_radius = 0.45
 	sh.outer_radius = 0.62
@@ -1330,8 +1463,28 @@ func _trigger_hotbar_action(slot: int):
 		mounted = not mounted
 		net.toggle_mount(1 if mounted else 0)
 		return
+	if slot == SKILL_SLOT_PARRY:
+		_trigger_combat_action(ACTION_INPUT_PARRY)
+		return
+	if slot == SKILL_SLOT_DODGE:
+		_trigger_combat_action(ACTION_INPUT_DODGE)
+		return
+	if slot == SKILL_SLOT_KIPULSE:
+		_trigger_combat_action(ACTION_INPUT_KI_PULSE)
+		return
 	if combat_dead:
 		last_notice = "You are dead! Press [R] to Respawn."
+		return
+	# 原子状态受控门禁：沉默/眩晕/缴械时禁用主动技能
+	if slot == SKILL_ID_SLASH and (hero_action_mask & ACT_NO_BASIC_ATTACK) != 0:
+		_on_gameplay_notice("受控/缴械状态，无法普攻")
+		return
+	if slot != SKILL_ID_SLASH and (hero_action_mask & ACT_NO_CAST_ACTIVE) != 0:
+		_on_gameplay_notice("受控/沉默状态，无法释放技能")
+		return
+	# 200ms 动作预输入缓冲：若正在吟唱读条中，写入单槽缓冲等待完成后自动无缝衔接
+	if active_cast_skill != 0:
+		buffered_action = {"kind": "skill", "id": slot, "expires_ms": now_ms + INPUT_BUFFER_WINDOW_MS}
 		return
 	if int(skill_cd_until.get(slot, 0)) > now_ms:
 		return
@@ -1358,7 +1511,7 @@ func _trigger_hotbar_action(slot: int):
 			_cancel_active_cast("")
 			skill_cd_until[SKILL_ID_SLASH] = now_ms + 1500
 			_spawn_slash_vfx(hero.position, hero.rotation.y)
-			net.select_and_cast(tid, is_npc, SKILL_ID_SLASH)
+			net.select_and_cast(tid, is_npc, SKILL_ID_SLASH, hero.rotation.y)
 		else:
 			# Skill 4: Pyroblast with 400ms GAS cast windup (interruptible by moving)
 			active_cast_skill = SKILL_ID_PYROBLAST
@@ -1373,11 +1526,107 @@ func _trigger_hotbar_action(slot: int):
 		battlecry_buff_until_ms = now_ms + BATTLECRY_BUFF_DURATION_MS
 		_spawn_ring_vfx(hero.position, Color("f6c343"), 3.6)
 		_spawn_floating_text(hero.position, "战吼 ATK+40!", Color("ffd54f"))
-		net.cast_self_skill(SKILL_ID_BATTLECRY)
+		net.cast_self_skill(SKILL_ID_BATTLECRY, hero.rotation.y)
 	elif slot == SKILL_ID_MEND:
 		skill_cd_until[SKILL_ID_MEND] = now_ms + 5000
 		_spawn_ring_vfx(hero.position, Color("4ade80"), 2.8)
-		net.cast_self_skill(SKILL_ID_MEND)
+		net.cast_self_skill(SKILL_ID_MEND, hero.rotation.y)
+
+func _trigger_combat_action(action_type: int):
+	if not net.joined or not net.formal_mode or combat_dead:
+		return
+	var now_ms := Time.get_ticks_msec()
+	if active_cast_skill != 0 and action_type != ACTION_INPUT_CANCEL_CAST:
+		buffered_action = {"kind": "action", "id": action_type, "expires_ms": now_ms + INPUT_BUFFER_WINDOW_MS}
+		return
+	if action_type == ACTION_INPUT_DODGE:
+		if (hero_action_mask & (ACT_NO_MOVE | ACT_NO_CAST_MOVEMENT)) != 0:
+			_on_gameplay_notice("定身/受控状态，无法闪避")
+			return
+		# 客户端主动冲锋/闪避预测：沿朝向前冲 3m，服务端 Move/CombatEventPush 平滑校正
+		var fwd := Vector3(-sin(hero.rotation.y), 0.0, -cos(hero.rotation.y)).normalized()
+		dash_predict_timer = 0.25
+		dash_predict_vel = fwd * 10.0
+		_spawn_ring_vfx(hero.position, Color("38bdf8"), 2.4)
+	elif action_type == ACTION_INPUT_PARRY:
+		_spawn_ring_vfx(hero.position, Color("fde047"), 2.2)
+		_spawn_floating_text(hero.position, "卸势!", Color("fef08a"))
+	elif action_type == ACTION_INPUT_KI_PULSE:
+		_spawn_ring_vfx(hero.position, Color("67e8f9"), 3.2)
+	elif action_type == ACTION_INPUT_TECH_ROLL:
+		_spawn_ring_vfx(hero.position, Color("a78bfa"), 2.6)
+		_spawn_floating_text(hero.position, "受身!", Color("c4b5fd"))
+	net.send_combat_action(action_type, hero.rotation.y)
+
+func _apply_hitstop(hitstop_ms: int):
+	if hitstop_ms > 0:
+		hitstop_remaining_sec = maxf(hitstop_remaining_sec, clampf(float(hitstop_ms) / 1000.0, 0.02, 0.14))
+
+func _on_combat_action_result(res: Dictionary):
+	hero_action_mask = int(res.get("action_mask", hero_action_mask))
+	hero_defense_mask = int(res.get("defense_mask", hero_defense_mask))
+	if int(res.get("max_stamina", 0)) > 0:
+		hero_stamina = int(res.get("stamina", hero_stamina))
+		hero_max_stamina = int(res.get("max_stamina", hero_max_stamina))
+	if int(res.get("max_poise", 0)) > 0:
+		hero_poise = int(res.get("poise", hero_poise))
+		hero_max_poise = int(res.get("max_poise", hero_max_poise))
+
+func _on_combat_event_pushed(push: Dictionary):
+	var my_id: int = int(net.selected_character.get("id", 0))
+	for ev in push.get("events", []):
+		var kind: int = int(ev.get("kind", 0))
+		var src_id: int = int(ev.get("source_id", 0))
+		var tgt_id: int = int(ev.get("target_id", 0))
+		var tgt_npc: bool = bool(ev.get("target_npc", false))
+		var is_hero_tgt: bool = (not tgt_npc and tgt_id == my_id and my_id > 0)
+		var is_hero_src: bool = (not bool(ev.get("source_npc", false)) and src_id == my_id and my_id > 0)
+		var tier: int = CUE_TIER_HERO if (is_hero_tgt or is_hero_src) else CUE_TIER_CROWD
+		if is_hero_tgt:
+			hero_action_mask = int(ev.get("action_mask", hero_action_mask))
+			hero_defense_mask = int(ev.get("defense_mask", hero_defense_mask))
+			if int(ev.get("max_stamina", 0)) > 0:
+				hero_stamina = int(ev.get("stamina", hero_stamina))
+				hero_max_stamina = int(ev.get("max_stamina", hero_max_stamina))
+			if int(ev.get("max_poise", 0)) > 0:
+				hero_poise = int(ev.get("poise", hero_poise))
+				hero_max_poise = int(ev.get("max_poise", hero_max_poise))
+			if int(ev.get("max_hp", 0)) > 0:
+				combat_hp = int(ev.get("hp", combat_hp))
+				combat_max_hp = int(ev.get("max_hp", combat_max_hp))
+			hero_buffs = ev.get("buffs", [])
+			var motion: Dictionary = ev.get("motion", {})
+			if not motion.is_empty():
+				var mtype: int = int(motion.get("motion_type", 0))
+				if mtype == MOTION_KNOCKBACK or mtype == MOTION_AIRBORNE or mtype == MOTION_SLAM_DOWN:
+					var dest := Vector3(float(motion.get("dest_x", 0)) / 100.0, terrain_height(float(motion.get("dest_x", 0)) / 100.0, float(motion.get("dest_y", 0)) / 100.0), float(motion.get("dest_y", 0)) / 100.0)
+					forced_motion_state = {
+						"type": mtype,
+						"dest": dest,
+						"vel_z": float(motion.get("vel_z", 0)) / 100.0,
+						"elev": float(motion.get("dest_z", 0)) / 100.0,
+						"rem_sec": maxf(0.15, float(motion.get("duration_ms", 350)) / 1000.0),
+					}
+					goal = dest
+		else:
+			var tkey := ("NPC " if tgt_npc else "P ") + str(tgt_id)
+			if others.has(tkey):
+				var oe: Dictionary = others[tkey]
+				oe["action_mask"] = int(ev.get("action_mask", oe.get("action_mask", 0)))
+				oe["defense_mask"] = int(ev.get("defense_mask", oe.get("defense_mask", 0)))
+				if int(ev.get("max_poise", 0)) > 0:
+					oe["poise"] = int(ev.get("poise", oe.get("poise", 100)))
+					oe["max_poise"] = int(ev.get("max_poise", oe.get("max_poise", 100)))
+				var broken_now := (kind == COMBAT_EV_POISE_BREAK) or (int(oe.get("poise", 1)) <= 0 and int(oe.get("max_poise", 0)) > 0)
+				oe["broken"] = broken_now
+				if kind == COMBAT_EV_POISE_BREAK:
+					_spawn_floating_text((oe["body"] as Node3D).position + Vector3(0, 0.6, 0), "破防! 可处决", Color("facc15"), tier)
+					_spawn_ring_vfx((oe["body"] as Node3D).position, Color("facc15"), 3.8, tier)
+		if is_hero_src or is_hero_tgt:
+			_apply_hitstop(int(ev.get("hitstop_ms", 0)))
+		if kind == COMBAT_EV_PARRY_CLANG and hero != null:
+			_spawn_ring_vfx(hero.position, Color("fef08a"), 2.8, tier)
+			_spawn_floating_text(hero.position + Vector3(0, 0.4, 0), "叮! 卸势", Color("fde047"), tier)
 
 func _on_skill_cast_result(res: Dictionary):
 	var tid: int = int(res.get("target_id", 0))
@@ -1390,6 +1639,15 @@ func _on_skill_cast_result(res: Dictionary):
 	var cmax: int = int(res.get("caster_max_hp", combat_max_hp))
 	var counter: int = int(res.get("counter_damage", 0))
 	var cdead: bool = bool(res.get("caster_dead", false))
+	hero_action_mask = int(res.get("action_mask", hero_action_mask))
+	hero_defense_mask = int(res.get("defense_mask", hero_defense_mask))
+	if int(res.get("max_stamina", 0)) > 0:
+		hero_stamina = int(res.get("stamina", hero_stamina))
+		hero_max_stamina = int(res.get("max_stamina", hero_max_stamina))
+	if int(res.get("max_poise", 0)) > 0:
+		hero_poise = int(res.get("poise", hero_poise))
+		hero_max_poise = int(res.get("max_poise", hero_max_poise))
+	_apply_hitstop(int(res.get("hitstop_ms", 0)))
 	if cmax > 0:
 		combat_max_hp = cmax
 		combat_hp = chp
@@ -1421,6 +1679,15 @@ func _on_skill_cast_result(res: Dictionary):
 
 func _on_respawned(res: Dictionary):
 	combat_dead = false
+	hero_action_mask = 0
+	hero_defense_mask = 0
+	hero_buffs.clear()
+	buffered_action = {}
+	forced_motion_state = {}
+	hitstop_remaining_sec = 0.0
+	dash_predict_timer = 0.0
+	hero_stamina = hero_max_stamina
+	hero_poise = hero_max_poise
 	combat_hp = int(res.get("hp", combat_max_hp))
 	combat_max_hp = int(res.get("max_hp", combat_max_hp))
 	var rx: float = float(res.get("x", 0)) / 100.0
@@ -1583,15 +1850,41 @@ func _update_combat_hud():
 		if skill_btns.has(sid):
 			var btn: Button = skill_btns[sid]
 			var rem: int = int(skill_cd_until.get(sid, 0)) - now_ms
-			if (sid == SKILL_ID_SLASH or sid == SKILL_ID_PYROBLAST) and mounted:
+			var cc_blocked: bool = ((sid == SKILL_ID_SLASH and (hero_action_mask & ACT_NO_BASIC_ATTACK) != 0) or (sid != SKILL_ID_SLASH and (hero_action_mask & ACT_NO_CAST_ACTIVE) != 0))
+			if cc_blocked:
+				btn.text = "[%d] 受控" % sid
+				btn.disabled = true
+				btn.modulate = Color(0.55, 0.55, 0.62)
+			elif (sid == SKILL_ID_SLASH or sid == SKILL_ID_PYROBLAST) and mounted:
 				btn.text = "[%d] 下马可攻" % sid
 				btn.disabled = true
+				btn.modulate = Color(0.7, 0.7, 0.7)
 			elif rem > 0:
 				btn.text = "%s (%.1fs)" % [base_labels[sid], float(rem) / 1000.0]
 				btn.disabled = false
+				btn.modulate = Color(0.85, 0.85, 0.9)
 			else:
 				btn.text = base_labels[sid]
 				btn.disabled = false
+				# 目标破防失衡时高亮斩击提示可处决
+				var tgt_broken := (not selected_target_key.is_empty() and others.has(selected_target_key) and bool(others[selected_target_key].get("broken", false)))
+				btn.modulate = Color("fde047") if (sid == SKILL_ID_SLASH and tgt_broken) else Color(1, 1, 1)
+	if skill_btns.has(SKILL_SLOT_PARRY):
+		var pbtn: Button = skill_btns[SKILL_SLOT_PARRY]
+		pbtn.modulate = Color("fde047") if (hero_defense_mask & DEF_PERFECT_PARRY) != 0 else Color(1, 1, 1)
+	if skill_btns.has(SKILL_SLOT_DODGE):
+		var dbtn: Button = skill_btns[SKILL_SLOT_DODGE]
+		var dodge_blocked := (hero_action_mask & (ACT_NO_MOVE | ACT_NO_CAST_MOVEMENT)) != 0
+		dbtn.disabled = dodge_blocked
+		dbtn.modulate = Color(0.55, 0.55, 0.62) if dodge_blocked else Color(1, 1, 1)
+	if stamina_bar_fill != null:
+		var s_ratio := clampf(float(hero_stamina) / float(maxi(1, hero_max_stamina)), 0.0, 1.0)
+		stamina_bar_fill.size.x = RESOURCE_BAR_WIDTH * s_ratio
+	if poise_bar_fill != null:
+		var p_ratio := clampf(float(hero_poise) / float(maxi(1, hero_max_poise)), 0.0, 1.0)
+		poise_bar_fill.size.x = RESOURCE_BAR_WIDTH * p_ratio
+	if resource_label != null:
+		resource_label.text = "精力 %d/%d   |   定力 %d/%d" % [hero_stamina, hero_max_stamina, hero_poise, hero_max_poise]
 	if skill_btns.has(SKILL_SLOT_RESPAWN):
 		(skill_btns[SKILL_SLOT_RESPAWN] as Button).disabled = not combat_dead
 	if skill_btns.has(SKILL_SLOT_MOUNT):
@@ -1632,6 +1925,23 @@ func _update_combat_hud():
 			tags.append("[TAG] 骑乘加速")
 		if combat_dead:
 			tags.append("[TAG] 阵亡")
+		if (hero_defense_mask & DEF_UNSTOPPABLE) != 0:
+			tags.append("[霸体]")
+		if (hero_defense_mask & DEF_PERFECT_PARRY) != 0:
+			tags.append("[卸势弹反]")
+		if (hero_defense_mask & DEF_EVADE) != 0:
+			tags.append("[闪避无敌]")
+		if (hero_defense_mask & DEF_STEALTH) != 0:
+			tags.append("[潜行]")
+		if (hero_defense_mask & DEF_HEAL_BLOCK) != 0:
+			tags.append("[禁疗]")
+		if (hero_action_mask & ACT_NO_MOVE) != 0:
+			tags.append("[受控不可移动]")
+		for b in hero_buffs:
+			var eid: String = str(b.get("effect_id", ""))
+			if not eid.is_empty():
+				var st_cnt: int = int(b.get("stacks", 1))
+				tags.append("[%s%s]" % [eid, "x%d" % st_cnt if st_cnt > 1 else ""])
 		buff_strip_label.text = "   ".join(PackedStringArray(tags))
 	if selected_target_key.is_empty() or not others.has(selected_target_key):
 		if target_ring != null:
@@ -1657,6 +1967,10 @@ func _update_combat_hud():
 		target_hp_fill.size.x = 336.0 * ratio
 		target_hp_fill.color = faction_color(fac, is_npc)
 		target_hp_label.text = "%d / %d" % [hp_v, max_v]
+		if target_poise_fill != null:
+			var tp_v: int = int(e.get("poise", 100))
+			var tp_max: int = maxi(1, int(e.get("max_poise", 100)))
+			target_poise_fill.size.x = 336.0 * clampf(float(tp_v) / float(tp_max), 0.0, 1.0)
 
 func _build_debug_overlay(layer: CanvasLayer):
 	debug_panel = ColorRect.new()
@@ -2233,6 +2547,14 @@ func _unhandled_input(event):
 			_trigger_hotbar_action(SKILL_ID_MEND)
 		elif event.keycode == KEY_4:
 			_trigger_hotbar_action(SKILL_ID_PYROBLAST)
+		elif event.keycode == KEY_E:
+			_trigger_combat_action(ACTION_INPUT_PARRY)
+		elif event.keycode == KEY_SHIFT:
+			_trigger_combat_action(ACTION_INPUT_DODGE)
+		elif event.keycode == KEY_C:
+			_trigger_combat_action(ACTION_INPUT_KI_PULSE)
+		elif event.keycode == KEY_V:
+			_trigger_combat_action(ACTION_INPUT_TECH_ROLL)
 		elif event.keycode == KEY_R:
 			_trigger_hotbar_action(SKILL_SLOT_RESPAWN)
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
@@ -2334,8 +2656,48 @@ func _process(dt):
 		if Time.get_ticks_msec()>20000:
 			print("SMOKE FAILED ",net.status," ",goal," ",gates," npc=",seen_npc," bp=",net.aoi_bitpack_frames)
 			get_tree().quit(1)
+	crowd_vfx_this_frame = 0
+	var now_ms_tick := Time.get_ticks_msec()
+	# 消费 200ms 客户端预输入缓冲
+	if active_cast_skill == 0 and not buffered_action.is_empty():
+		if now_ms_tick <= int(buffered_action.get("expires_ms", 0)):
+			var bkind: String = str(buffered_action.get("kind", ""))
+			var bid: int = int(buffered_action.get("id", 0))
+			buffered_action = {}
+			if bkind == "skill":
+				_trigger_hotbar_action(bid)
+			elif bkind == "action":
+				_trigger_combat_action(bid)
+		else:
+			buffered_action = {}
+	# HitstopMs 命中顿帧（仅轻微定格视觉子节点，不阻塞网络收发与位移权威同步）
+	if hitstop_remaining_sec > 0.0:
+		hitstop_remaining_sec = maxf(0.0, hitstop_remaining_sec - dt)
+		var vroot := hero.get_node_or_null("VisualRoot") if hero != null else null
+		if vroot != null:
+			vroot.position.x = sin(float(now_ms_tick) * 0.25) * 0.06
+	else:
+		var vroot2 := hero.get_node_or_null("VisualRoot") if hero != null else null
+		if vroot2 != null:
+			vroot2.position.x = 0.0
+	# 主动冲锋/闪避预测推进
+	if dash_predict_timer > 0.0:
+		dash_predict_timer = maxf(0.0, dash_predict_timer - dt)
+		goal += dash_predict_vel * dt
+		goal.y = terrain_height(goal.x, goal.z)
+	# 被动强制运动快进插值（击飞抛物线 / 击落砸地 / 击退）
+	if not forced_motion_state.is_empty():
+		var rem_m: float = float(forced_motion_state.get("rem_sec", 0.0)) - dt
+		forced_motion_state["rem_sec"] = rem_m
+		var mdest: Vector3 = forced_motion_state.get("dest", goal)
+		var elev: float = maxf(0.0, float(forced_motion_state.get("elev", 0.0)) + float(forced_motion_state.get("vel_z", 0.0)) * dt)
+		forced_motion_state["elev"] = elev
+		hero.position = hero.position.lerp(mdest + Vector3(0, elev, 0), 1.0 - exp(-dt * 28.0))
+		if rem_m <= 0.0:
+			forced_motion_state = {}
 	timer += dt
-	if net.joined and not net.inflight and not combat_dead and timer >= 0.05 and dir.length() > 0:
+	var move_blocked_by_cc := (hero_action_mask & ACT_NO_MOVE) != 0
+	if net.joined and not net.inflight and not combat_dead and not move_blocked_by_cc and timer >= 0.05 and dir.length() > 0:
 		if active_cast_skill != 0:
 			_cancel_active_cast("移动打断施法!")
 		timer = 0
@@ -2345,7 +2707,8 @@ func _process(dt):
 		goal.y = terrain_height(goal.x, goal.z)
 		net.step(step_delta)
 		hero.rotation.y = atan2(-dir.x, -dir.z)
-	hero.position = hero.position.lerp(goal, 1 - exp(-dt * 22))
+	if forced_motion_state.is_empty():
+		hero.position = hero.position.lerp(goal, 1 - exp(-dt * 22))
 	_update_remote_entities(dt)
 	_update_vfx(dt)
 	_update_combat_hud()

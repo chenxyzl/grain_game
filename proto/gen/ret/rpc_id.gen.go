@@ -45,6 +45,8 @@ const (
 	Rpc_SaveSkillChain    Rpc_Id = 10705 // CombatService.SaveSkillChain
 	Rpc_SetTalents        Rpc_Id = 10706 // CombatService.SetTalents
 	Rpc_GetSkillProfile   Rpc_Id = 10707 // CombatService.GetSkillProfile
+	Rpc_CombatAction      Rpc_Id = 10708 // CombatService.CombatAction
+	Rpc_CombatEventPush   Rpc_Id = 10709 // CombatService.CombatEventPush
 	Rpc_ListQuests        Rpc_Id = 10800 // QuestService.ListQuests
 	Rpc_AcceptQuest       Rpc_Id = 10801 // QuestService.AcceptQuest
 	Rpc_ClaimQuestReward  Rpc_Id = 10802 // QuestService.ClaimQuestReward
@@ -121,6 +123,8 @@ var Rpc_Id_name = map[int32]string{
 	10705: "SaveSkillChain",
 	10706: "SetTalents",
 	10707: "GetSkillProfile",
+	10708: "CombatAction",
+	10709: "CombatEventPush",
 	10800: "ListQuests",
 	10801: "AcceptQuest",
 	10802: "ClaimQuestReward",
@@ -197,6 +201,8 @@ var Rpc_Id_value = map[string]int32{
 	"SaveSkillChain":    10705,
 	"SetTalents":        10706,
 	"GetSkillProfile":   10707,
+	"CombatAction":      10708,
+	"CombatEventPush":   10709,
 	"ListQuests":        10800,
 	"AcceptQuest":       10801,
 	"ClaimQuestReward":  10802,

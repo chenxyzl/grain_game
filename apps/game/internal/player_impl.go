@@ -298,6 +298,41 @@ func (s *Services) NewPlayer() grain.Actor {
 		}
 	})
 
+	// CombatPlayerEvent asynchronously delivers authoritative World combat side-effects
+	// (monster kills for drops/quests/season rank, long cooldown persistence, HP resync)
+	// back to the owning PlayerActor when high-frequency combat bypasses Game via ROUTE_AVATAR.
+	p.Handle(func(_ grain.Context, ev *pbi.CombatPlayerEvent) {
+		if ev == nil || ev.CharId <= 0 || !p.loaded {
+			return
+		}
+		charID := identity.CharacterID(ev.CharId)
+		if p.Self().Name() != FormalActorName(charID) {
+			return
+		}
+		switch ev.Kind {
+		case pbi.CombatPlayerEvent_KILL_MONSTER:
+			killID := ev.EventId
+			if killID == "" {
+				killID = fmt.Sprintf("kill:%d:%d:%d", charID, ev.TargetId, p.now().UnixNano())
+			}
+			giface.Emit(p, iface.EventMonsterKilled{
+				KillEventID:  killID,
+				TargetID:     ev.TargetId,
+				NPCTemplate:  defaultMonsterNPCTemplate,
+				DropTemplate: iface.TplWolfPelt,
+				At:           p.now().UTC(),
+			})
+		case pbi.CombatPlayerEvent_LONG_COOLDOWN:
+			if ev.SkillId > 0 && ev.ReadyAtMs > 0 {
+				giface.GetMust[iface.ISkill](p).RecordLongCooldown(ev.SkillId, ev.ReadyAtMs)
+			}
+		case pbi.CombatPlayerEvent_HP_SYNC:
+			if s.gameplay != nil {
+				s.gameplay.RefreshPlayerStats(p)
+			}
+		}
+	})
+
 	// PlayerDrainOfflineInbox lets an online PlayerActor immediately consume newly queued offline_inbox records.
 	p.Handle(func(_ grain.Context, msg *pbi.PlayerDrainOfflineInbox) {
 		if msg == nil || msg.CharacterId <= 0 || !p.loaded || s.offlineInbox == nil {

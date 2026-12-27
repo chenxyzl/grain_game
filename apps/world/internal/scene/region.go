@@ -417,6 +417,8 @@ func (a *regionActor) solve(r *pbi.RegionOp, now time.Time) (*pbi.RegionView, er
 		Uid: p.ID.Number, Npc: p.ID.NPC, X: p.Position.X, Y: p.Position.Y,
 		Epoch: p.Epoch, Speed: p.speed, Revision: p.revision, Credit: p.credit, Updated: p.last.UnixNano(),
 		WeaponModel: p.weaponModel, Faction: p.faction, Hp: p.hp, MaxHp: p.maxHP, MountId: p.mountID,
+		Z: p.z, Yaw: p.yaw, ActionMask: p.actionMask, DefenseMask: p.defenseMask,
+		Poise: p.poise, MaxPoise: p.maxPoise, Stamina: p.stamina, MaxStamina: p.maxStamina,
 	}}
 	for disk, m := range map[bool]map[point]occupancy{true: s.hot, false: s.cells} {
 		for k, v := range m {

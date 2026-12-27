@@ -16,6 +16,8 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
+const directAvatarCombatTimeout = 5 * time.Second
+
 // The connection reader waits for each reply, preserving request order even
 // when Grain permits reentry during a remote Ask.
 type session struct {
@@ -94,8 +96,11 @@ func (p *session) handleFormal(req *ret.ReqPack, tid string) *ret.ReplyPack {
 		return p.forwardService(spec, charID, req, tid)
 	case ret.RouteTarget_ROUTE_AVATAR:
 		charActorName := "c:" + strconv.FormatInt(int64(charID), 10)
-		if p.directMove && req.RpcId == int32(ret.Rpc_Move) {
-			return p.forwardDirectMove(charActorName, req)
+		if p.directMove {
+			if req.RpcId == int32(ret.Rpc_Move) {
+				return p.forwardDirectMove(charActorName, req)
+			}
+			return p.forwardDirectAvatarRPC(charActorName, charID, req, tid)
 		}
 		return p.forwardPlayer(spec, charID, req, tid)
 	case ret.RouteTarget_ROUTE_PLAYER:
@@ -236,6 +241,38 @@ func (p *session) forwardPlayer(spec rpcmeta.RouteSpec, charID identity.Characte
 		metrics.Failures.Inc()
 	}
 	return reply
+}
+
+// forwardDirectAvatarRPC sends high-frequency ROUTE_AVATAR combat RPCs (SelectTarget / CastSkill /
+// CombatAction / Respawn) directly from Gate to World AvatarActor, bypassing Game/PlayerActor.
+func (p *session) forwardDirectAvatarRPC(charActorName string, charID identity.CharacterID, req *ret.ReqPack, tid string) *ret.ReplyPack {
+	reply := &ret.ReplyPack{Sn: req.Sn, RpcId: req.RpcId}
+	if p.avatar == nil {
+		ref, err := p.System().ClusterRef(common.WorldScopedKind(p.auth.ServerID, common.AvatarKind), charActorName)
+		if err != nil {
+			metrics.Failures.Inc()
+			reply.Code = 503
+			return reply
+		}
+		p.avatar = ref
+	}
+	env := &pbi.AvatarCombatRPC{
+		Uid:     uint64(charID),
+		ConnGen: p.auth.ConnGen,
+		Req:     req,
+		TraceId: tid,
+	}
+	deadline, cancel := context.WithTimeout(context.Background(), directAvatarCombatTimeout)
+	defer cancel()
+	out, err := p.AskContext[*ret.ReplyPack](deadline, p.avatar, env)
+	if err != nil || out == nil {
+		// Invalidate potentially stale Avatar route so the next request re-resolves cleanly.
+		p.avatar = nil
+		metrics.Failures.Inc()
+		reply.Code = 503
+		return reply
+	}
+	return out
 }
 
 // forwardDirectMove sends Move directly from Gate to World AvatarActor, bypassing Game/PlayerActor.

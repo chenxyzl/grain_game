@@ -129,6 +129,482 @@ func (*CastSkill) Descriptor() ([]byte, []int) {
 	return file_ret_combat_proto_rawDescGZIP(), []int{2}
 }
 
+type CombatAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatAction) Reset() {
+	*x = CombatAction{}
+	mi := &file_ret_combat_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatAction) ProtoMessage() {}
+
+func (x *CombatAction) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatAction.ProtoReflect.Descriptor instead.
+func (*CombatAction) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{3}
+}
+
+type CombatBuffBrief struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EffectId      string                 `protobuf:"bytes,1,opt,name=effect_id,json=effectId,proto3" json:"effect_id,omitempty"`
+	Stacks        int32                  `protobuf:"varint,2,opt,name=stacks,proto3" json:"stacks,omitempty"`
+	ExpiresAtMs   int64                  `protobuf:"varint,3,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	CueId         uint32                 `protobuf:"varint,4,opt,name=cue_id,json=cueId,proto3" json:"cue_id,omitempty"`
+	Hostile       bool                   `protobuf:"varint,5,opt,name=hostile,proto3" json:"hostile,omitempty"`
+	SyncScope     uint32                 `protobuf:"varint,6,opt,name=sync_scope,json=syncScope,proto3" json:"sync_scope,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatBuffBrief) Reset() {
+	*x = CombatBuffBrief{}
+	mi := &file_ret_combat_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatBuffBrief) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatBuffBrief) ProtoMessage() {}
+
+func (x *CombatBuffBrief) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatBuffBrief.ProtoReflect.Descriptor instead.
+func (*CombatBuffBrief) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CombatBuffBrief) GetEffectId() string {
+	if x != nil {
+		return x.EffectId
+	}
+	return ""
+}
+
+func (x *CombatBuffBrief) GetStacks() int32 {
+	if x != nil {
+		return x.Stacks
+	}
+	return 0
+}
+
+func (x *CombatBuffBrief) GetExpiresAtMs() int64 {
+	if x != nil {
+		return x.ExpiresAtMs
+	}
+	return 0
+}
+
+func (x *CombatBuffBrief) GetCueId() uint32 {
+	if x != nil {
+		return x.CueId
+	}
+	return 0
+}
+
+func (x *CombatBuffBrief) GetHostile() bool {
+	if x != nil {
+		return x.Hostile
+	}
+	return false
+}
+
+func (x *CombatBuffBrief) GetSyncScope() uint32 {
+	if x != nil {
+		return x.SyncScope
+	}
+	return 0
+}
+
+type CombatMotionPush struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	MotionType    uint32                 `protobuf:"varint,1,opt,name=motion_type,json=motionType,proto3" json:"motion_type,omitempty"`
+	DestX         int32                  `protobuf:"zigzag32,2,opt,name=dest_x,json=destX,proto3" json:"dest_x,omitempty"`
+	DestY         int32                  `protobuf:"zigzag32,3,opt,name=dest_y,json=destY,proto3" json:"dest_y,omitempty"`
+	DestZ         int32                  `protobuf:"zigzag32,4,opt,name=dest_z,json=destZ,proto3" json:"dest_z,omitempty"`
+	SpeedCm       int32                  `protobuf:"varint,5,opt,name=speed_cm,json=speedCm,proto3" json:"speed_cm,omitempty"`
+	VelZ          int32                  `protobuf:"varint,6,opt,name=vel_z,json=velZ,proto3" json:"vel_z,omitempty"`
+	DurationMs    int32                  `protobuf:"varint,7,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatMotionPush) Reset() {
+	*x = CombatMotionPush{}
+	mi := &file_ret_combat_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatMotionPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatMotionPush) ProtoMessage() {}
+
+func (x *CombatMotionPush) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatMotionPush.ProtoReflect.Descriptor instead.
+func (*CombatMotionPush) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CombatMotionPush) GetMotionType() uint32 {
+	if x != nil {
+		return x.MotionType
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetDestX() int32 {
+	if x != nil {
+		return x.DestX
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetDestY() int32 {
+	if x != nil {
+		return x.DestY
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetDestZ() int32 {
+	if x != nil {
+		return x.DestZ
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetSpeedCm() int32 {
+	if x != nil {
+		return x.SpeedCm
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetVelZ() int32 {
+	if x != nil {
+		return x.VelZ
+	}
+	return 0
+}
+
+func (x *CombatMotionPush) GetDurationMs() int32 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+type CombatEventItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          uint32                 `protobuf:"varint,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	SourceId      uint64                 `protobuf:"varint,2,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	SourceNpc     bool                   `protobuf:"varint,3,opt,name=source_npc,json=sourceNpc,proto3" json:"source_npc,omitempty"`
+	TargetId      uint64                 `protobuf:"varint,4,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
+	TargetNpc     bool                   `protobuf:"varint,5,opt,name=target_npc,json=targetNpc,proto3" json:"target_npc,omitempty"`
+	SkillId       uint32                 `protobuf:"varint,6,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
+	Damage        int32                  `protobuf:"varint,7,opt,name=damage,proto3" json:"damage,omitempty"`
+	Healed        int32                  `protobuf:"varint,8,opt,name=healed,proto3" json:"healed,omitempty"`
+	PoiseDamaged  int32                  `protobuf:"varint,9,opt,name=poise_damaged,json=poiseDamaged,proto3" json:"poise_damaged,omitempty"`
+	HitstopMs     int32                  `protobuf:"varint,10,opt,name=hitstop_ms,json=hitstopMs,proto3" json:"hitstop_ms,omitempty"`
+	CueId         uint32                 `protobuf:"varint,11,opt,name=cue_id,json=cueId,proto3" json:"cue_id,omitempty"`
+	ActionMask    uint64                 `protobuf:"varint,12,opt,name=action_mask,json=actionMask,proto3" json:"action_mask,omitempty"`
+	DefenseMask   uint64                 `protobuf:"varint,13,opt,name=defense_mask,json=defenseMask,proto3" json:"defense_mask,omitempty"`
+	Stamina       int32                  `protobuf:"varint,14,opt,name=stamina,proto3" json:"stamina,omitempty"`
+	MaxStamina    int32                  `protobuf:"varint,15,opt,name=max_stamina,json=maxStamina,proto3" json:"max_stamina,omitempty"`
+	Poise         int32                  `protobuf:"varint,16,opt,name=poise,proto3" json:"poise,omitempty"`
+	MaxPoise      int32                  `protobuf:"varint,17,opt,name=max_poise,json=maxPoise,proto3" json:"max_poise,omitempty"`
+	Hp            int32                  `protobuf:"varint,18,opt,name=hp,proto3" json:"hp,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,19,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Buffs         []*CombatBuffBrief     `protobuf:"bytes,20,rep,name=buffs,proto3" json:"buffs,omitempty"`
+	Motion        *CombatMotionPush      `protobuf:"bytes,21,opt,name=motion,proto3" json:"motion,omitempty"`
+	CueAnim       uint32                 `protobuf:"varint,22,opt,name=cue_anim,json=cueAnim,proto3" json:"cue_anim,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatEventItem) Reset() {
+	*x = CombatEventItem{}
+	mi := &file_ret_combat_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatEventItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatEventItem) ProtoMessage() {}
+
+func (x *CombatEventItem) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatEventItem.ProtoReflect.Descriptor instead.
+func (*CombatEventItem) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CombatEventItem) GetKind() uint32 {
+	if x != nil {
+		return x.Kind
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetSourceId() uint64 {
+	if x != nil {
+		return x.SourceId
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetSourceNpc() bool {
+	if x != nil {
+		return x.SourceNpc
+	}
+	return false
+}
+
+func (x *CombatEventItem) GetTargetId() uint64 {
+	if x != nil {
+		return x.TargetId
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetTargetNpc() bool {
+	if x != nil {
+		return x.TargetNpc
+	}
+	return false
+}
+
+func (x *CombatEventItem) GetSkillId() uint32 {
+	if x != nil {
+		return x.SkillId
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetDamage() int32 {
+	if x != nil {
+		return x.Damage
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetHealed() int32 {
+	if x != nil {
+		return x.Healed
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetPoiseDamaged() int32 {
+	if x != nil {
+		return x.PoiseDamaged
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetHitstopMs() int32 {
+	if x != nil {
+		return x.HitstopMs
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetCueId() uint32 {
+	if x != nil {
+		return x.CueId
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetActionMask() uint64 {
+	if x != nil {
+		return x.ActionMask
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetDefenseMask() uint64 {
+	if x != nil {
+		return x.DefenseMask
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetStamina() int32 {
+	if x != nil {
+		return x.Stamina
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetMaxStamina() int32 {
+	if x != nil {
+		return x.MaxStamina
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetPoise() int32 {
+	if x != nil {
+		return x.Poise
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetMaxPoise() int32 {
+	if x != nil {
+		return x.MaxPoise
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatEventItem) GetBuffs() []*CombatBuffBrief {
+	if x != nil {
+		return x.Buffs
+	}
+	return nil
+}
+
+func (x *CombatEventItem) GetMotion() *CombatMotionPush {
+	if x != nil {
+		return x.Motion
+	}
+	return nil
+}
+
+func (x *CombatEventItem) GetCueAnim() uint32 {
+	if x != nil {
+		return x.CueAnim
+	}
+	return 0
+}
+
+type CombatEventPush struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ServerTsMs    uint64                 `protobuf:"varint,1,opt,name=server_ts_ms,json=serverTsMs,proto3" json:"server_ts_ms,omitempty"`
+	Events        []*CombatEventItem     `protobuf:"bytes,2,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatEventPush) Reset() {
+	*x = CombatEventPush{}
+	mi := &file_ret_combat_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatEventPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatEventPush) ProtoMessage() {}
+
+func (x *CombatEventPush) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatEventPush.ProtoReflect.Descriptor instead.
+func (*CombatEventPush) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CombatEventPush) GetServerTsMs() uint64 {
+	if x != nil {
+		return x.ServerTsMs
+	}
+	return 0
+}
+
+func (x *CombatEventPush) GetEvents() []*CombatEventItem {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
 type Respawn struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -137,7 +613,7 @@ type Respawn struct {
 
 func (x *Respawn) Reset() {
 	*x = Respawn{}
-	mi := &file_ret_combat_proto_msgTypes[3]
+	mi := &file_ret_combat_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -149,7 +625,7 @@ func (x *Respawn) String() string {
 func (*Respawn) ProtoMessage() {}
 
 func (x *Respawn) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[3]
+	mi := &file_ret_combat_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -162,7 +638,7 @@ func (x *Respawn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Respawn.ProtoReflect.Descriptor instead.
 func (*Respawn) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{3}
+	return file_ret_combat_proto_rawDescGZIP(), []int{8}
 }
 
 type SwitchInstance struct {
@@ -173,7 +649,7 @@ type SwitchInstance struct {
 
 func (x *SwitchInstance) Reset() {
 	*x = SwitchInstance{}
-	mi := &file_ret_combat_proto_msgTypes[4]
+	mi := &file_ret_combat_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -185,7 +661,7 @@ func (x *SwitchInstance) String() string {
 func (*SwitchInstance) ProtoMessage() {}
 
 func (x *SwitchInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[4]
+	mi := &file_ret_combat_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -198,7 +674,7 @@ func (x *SwitchInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchInstance.ProtoReflect.Descriptor instead.
 func (*SwitchInstance) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{4}
+	return file_ret_combat_proto_rawDescGZIP(), []int{9}
 }
 
 type SkillChainProto struct {
@@ -211,7 +687,7 @@ type SkillChainProto struct {
 
 func (x *SkillChainProto) Reset() {
 	*x = SkillChainProto{}
-	mi := &file_ret_combat_proto_msgTypes[5]
+	mi := &file_ret_combat_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -223,7 +699,7 @@ func (x *SkillChainProto) String() string {
 func (*SkillChainProto) ProtoMessage() {}
 
 func (x *SkillChainProto) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[5]
+	mi := &file_ret_combat_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -236,7 +712,7 @@ func (x *SkillChainProto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillChainProto.ProtoReflect.Descriptor instead.
 func (*SkillChainProto) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{5}
+	return file_ret_combat_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SkillChainProto) GetSlot() uint32 {
@@ -263,7 +739,7 @@ type SkillEntryProto struct {
 
 func (x *SkillEntryProto) Reset() {
 	*x = SkillEntryProto{}
-	mi := &file_ret_combat_proto_msgTypes[6]
+	mi := &file_ret_combat_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -275,7 +751,7 @@ func (x *SkillEntryProto) String() string {
 func (*SkillEntryProto) ProtoMessage() {}
 
 func (x *SkillEntryProto) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[6]
+	mi := &file_ret_combat_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -288,7 +764,7 @@ func (x *SkillEntryProto) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SkillEntryProto.ProtoReflect.Descriptor instead.
 func (*SkillEntryProto) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{6}
+	return file_ret_combat_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SkillEntryProto) GetSkillId() uint32 {
@@ -313,7 +789,7 @@ type SaveSkillChain struct {
 
 func (x *SaveSkillChain) Reset() {
 	*x = SaveSkillChain{}
-	mi := &file_ret_combat_proto_msgTypes[7]
+	mi := &file_ret_combat_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -325,7 +801,7 @@ func (x *SaveSkillChain) String() string {
 func (*SaveSkillChain) ProtoMessage() {}
 
 func (x *SaveSkillChain) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[7]
+	mi := &file_ret_combat_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -338,7 +814,7 @@ func (x *SaveSkillChain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSkillChain.ProtoReflect.Descriptor instead.
 func (*SaveSkillChain) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{7}
+	return file_ret_combat_proto_rawDescGZIP(), []int{12}
 }
 
 type SetTalents struct {
@@ -349,7 +825,7 @@ type SetTalents struct {
 
 func (x *SetTalents) Reset() {
 	*x = SetTalents{}
-	mi := &file_ret_combat_proto_msgTypes[8]
+	mi := &file_ret_combat_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -361,7 +837,7 @@ func (x *SetTalents) String() string {
 func (*SetTalents) ProtoMessage() {}
 
 func (x *SetTalents) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[8]
+	mi := &file_ret_combat_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -374,7 +850,7 @@ func (x *SetTalents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTalents.ProtoReflect.Descriptor instead.
 func (*SetTalents) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{8}
+	return file_ret_combat_proto_rawDescGZIP(), []int{13}
 }
 
 type GetSkillProfile struct {
@@ -385,7 +861,7 @@ type GetSkillProfile struct {
 
 func (x *GetSkillProfile) Reset() {
 	*x = GetSkillProfile{}
-	mi := &file_ret_combat_proto_msgTypes[9]
+	mi := &file_ret_combat_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -397,7 +873,7 @@ func (x *GetSkillProfile) String() string {
 func (*GetSkillProfile) ProtoMessage() {}
 
 func (x *GetSkillProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[9]
+	mi := &file_ret_combat_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -410,7 +886,7 @@ func (x *GetSkillProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillProfile.ProtoReflect.Descriptor instead.
 func (*GetSkillProfile) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{9}
+	return file_ret_combat_proto_rawDescGZIP(), []int{14}
 }
 
 type LearnSkill_Request struct {
@@ -422,7 +898,7 @@ type LearnSkill_Request struct {
 
 func (x *LearnSkill_Request) Reset() {
 	*x = LearnSkill_Request{}
-	mi := &file_ret_combat_proto_msgTypes[10]
+	mi := &file_ret_combat_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +910,7 @@ func (x *LearnSkill_Request) String() string {
 func (*LearnSkill_Request) ProtoMessage() {}
 
 func (x *LearnSkill_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[10]
+	mi := &file_ret_combat_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -466,7 +942,7 @@ type LearnSkill_Reply struct {
 
 func (x *LearnSkill_Reply) Reset() {
 	*x = LearnSkill_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[11]
+	mi := &file_ret_combat_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +954,7 @@ func (x *LearnSkill_Reply) String() string {
 func (*LearnSkill_Reply) ProtoMessage() {}
 
 func (x *LearnSkill_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[11]
+	mi := &file_ret_combat_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +987,7 @@ type SelectTarget_Request struct {
 
 func (x *SelectTarget_Request) Reset() {
 	*x = SelectTarget_Request{}
-	mi := &file_ret_combat_proto_msgTypes[12]
+	mi := &file_ret_combat_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -523,7 +999,7 @@ func (x *SelectTarget_Request) String() string {
 func (*SelectTarget_Request) ProtoMessage() {}
 
 func (x *SelectTarget_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[12]
+	mi := &file_ret_combat_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,7 +1039,7 @@ type SelectTarget_Reply struct {
 
 func (x *SelectTarget_Reply) Reset() {
 	*x = SelectTarget_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[13]
+	mi := &file_ret_combat_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +1051,7 @@ func (x *SelectTarget_Reply) String() string {
 func (*SelectTarget_Reply) ProtoMessage() {}
 
 func (x *SelectTarget_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[13]
+	mi := &file_ret_combat_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,13 +1085,19 @@ type CastSkill_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SkillId       uint32                 `protobuf:"varint,1,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
 	CastId        string                 `protobuf:"bytes,2,opt,name=cast_id,json=castId,proto3" json:"cast_id,omitempty"`
+	AimX          int32                  `protobuf:"zigzag32,3,opt,name=aim_x,json=aimX,proto3" json:"aim_x,omitempty"`
+	AimY          int32                  `protobuf:"zigzag32,4,opt,name=aim_y,json=aimY,proto3" json:"aim_y,omitempty"`
+	AimYaw        float32                `protobuf:"fixed32,5,opt,name=aim_yaw,json=aimYaw,proto3" json:"aim_yaw,omitempty"`
+	ChargeMs      int32                  `protobuf:"varint,6,opt,name=charge_ms,json=chargeMs,proto3" json:"charge_ms,omitempty"`
+	ClientTsMs    int64                  `protobuf:"varint,7,opt,name=client_ts_ms,json=clientTsMs,proto3" json:"client_ts_ms,omitempty"`
+	ChainSlot     uint32                 `protobuf:"varint,8,opt,name=chain_slot,json=chainSlot,proto3" json:"chain_slot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CastSkill_Request) Reset() {
 	*x = CastSkill_Request{}
-	mi := &file_ret_combat_proto_msgTypes[14]
+	mi := &file_ret_combat_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +1109,7 @@ func (x *CastSkill_Request) String() string {
 func (*CastSkill_Request) ProtoMessage() {}
 
 func (x *CastSkill_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[14]
+	mi := &file_ret_combat_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,6 +1139,48 @@ func (x *CastSkill_Request) GetCastId() string {
 	return ""
 }
 
+func (x *CastSkill_Request) GetAimX() int32 {
+	if x != nil {
+		return x.AimX
+	}
+	return 0
+}
+
+func (x *CastSkill_Request) GetAimY() int32 {
+	if x != nil {
+		return x.AimY
+	}
+	return 0
+}
+
+func (x *CastSkill_Request) GetAimYaw() float32 {
+	if x != nil {
+		return x.AimYaw
+	}
+	return 0
+}
+
+func (x *CastSkill_Request) GetChargeMs() int32 {
+	if x != nil {
+		return x.ChargeMs
+	}
+	return 0
+}
+
+func (x *CastSkill_Request) GetClientTsMs() int64 {
+	if x != nil {
+		return x.ClientTsMs
+	}
+	return 0
+}
+
+func (x *CastSkill_Request) GetChainSlot() uint32 {
+	if x != nil {
+		return x.ChainSlot
+	}
+	return 0
+}
+
 type CastSkill_Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TargetId      uint64                 `protobuf:"varint,1,opt,name=target_id,json=targetId,proto3" json:"target_id,omitempty"`
@@ -671,13 +1195,23 @@ type CastSkill_Reply struct {
 	CasterMaxHp   int32                  `protobuf:"varint,10,opt,name=caster_max_hp,json=casterMaxHp,proto3" json:"caster_max_hp,omitempty"`
 	CounterDamage int32                  `protobuf:"varint,11,opt,name=counter_damage,json=counterDamage,proto3" json:"counter_damage,omitempty"`
 	CasterDead    bool                   `protobuf:"varint,12,opt,name=caster_dead,json=casterDead,proto3" json:"caster_dead,omitempty"`
+	HitstopMs     int32                  `protobuf:"varint,13,opt,name=hitstop_ms,json=hitstopMs,proto3" json:"hitstop_ms,omitempty"`
+	PoiseDamaged  int32                  `protobuf:"varint,14,opt,name=poise_damaged,json=poiseDamaged,proto3" json:"poise_damaged,omitempty"`
+	TargetBroken  bool                   `protobuf:"varint,15,opt,name=target_broken,json=targetBroken,proto3" json:"target_broken,omitempty"`
+	Empowered     bool                   `protobuf:"varint,16,opt,name=empowered,proto3" json:"empowered,omitempty"`
+	ActionMask    uint64                 `protobuf:"varint,17,opt,name=action_mask,json=actionMask,proto3" json:"action_mask,omitempty"`
+	DefenseMask   uint64                 `protobuf:"varint,18,opt,name=defense_mask,json=defenseMask,proto3" json:"defense_mask,omitempty"`
+	Stamina       int32                  `protobuf:"varint,19,opt,name=stamina,proto3" json:"stamina,omitempty"`
+	MaxStamina    int32                  `protobuf:"varint,20,opt,name=max_stamina,json=maxStamina,proto3" json:"max_stamina,omitempty"`
+	Poise         int32                  `protobuf:"varint,21,opt,name=poise,proto3" json:"poise,omitempty"`
+	MaxPoise      int32                  `protobuf:"varint,22,opt,name=max_poise,json=maxPoise,proto3" json:"max_poise,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CastSkill_Reply) Reset() {
 	*x = CastSkill_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[15]
+	mi := &file_ret_combat_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +1223,7 @@ func (x *CastSkill_Reply) String() string {
 func (*CastSkill_Reply) ProtoMessage() {}
 
 func (x *CastSkill_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[15]
+	mi := &file_ret_combat_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -789,6 +1323,252 @@ func (x *CastSkill_Reply) GetCasterDead() bool {
 	return false
 }
 
+func (x *CastSkill_Reply) GetHitstopMs() int32 {
+	if x != nil {
+		return x.HitstopMs
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetPoiseDamaged() int32 {
+	if x != nil {
+		return x.PoiseDamaged
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetTargetBroken() bool {
+	if x != nil {
+		return x.TargetBroken
+	}
+	return false
+}
+
+func (x *CastSkill_Reply) GetEmpowered() bool {
+	if x != nil {
+		return x.Empowered
+	}
+	return false
+}
+
+func (x *CastSkill_Reply) GetActionMask() uint64 {
+	if x != nil {
+		return x.ActionMask
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetDefenseMask() uint64 {
+	if x != nil {
+		return x.DefenseMask
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetStamina() int32 {
+	if x != nil {
+		return x.Stamina
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetMaxStamina() int32 {
+	if x != nil {
+		return x.MaxStamina
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetPoise() int32 {
+	if x != nil {
+		return x.Poise
+	}
+	return 0
+}
+
+func (x *CastSkill_Reply) GetMaxPoise() int32 {
+	if x != nil {
+		return x.MaxPoise
+	}
+	return 0
+}
+
+type CombatAction_Request struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ActionType    uint32                 `protobuf:"varint,1,opt,name=action_type,json=actionType,proto3" json:"action_type,omitempty"`
+	AimYaw        float32                `protobuf:"fixed32,2,opt,name=aim_yaw,json=aimYaw,proto3" json:"aim_yaw,omitempty"`
+	ClientTsMs    int64                  `protobuf:"varint,3,opt,name=client_ts_ms,json=clientTsMs,proto3" json:"client_ts_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CombatAction_Request) Reset() {
+	*x = CombatAction_Request{}
+	mi := &file_ret_combat_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatAction_Request) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatAction_Request) ProtoMessage() {}
+
+func (x *CombatAction_Request) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatAction_Request.ProtoReflect.Descriptor instead.
+func (*CombatAction_Request) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{3, 0}
+}
+
+func (x *CombatAction_Request) GetActionType() uint32 {
+	if x != nil {
+		return x.ActionType
+	}
+	return 0
+}
+
+func (x *CombatAction_Request) GetAimYaw() float32 {
+	if x != nil {
+		return x.AimYaw
+	}
+	return 0
+}
+
+func (x *CombatAction_Request) GetClientTsMs() int64 {
+	if x != nil {
+		return x.ClientTsMs
+	}
+	return 0
+}
+
+type CombatAction_Reply struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Ok               bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	StaminaRestored  int32                  `protobuf:"varint,2,opt,name=stamina_restored,json=staminaRestored,proto3" json:"stamina_restored,omitempty"`
+	ZonePurged       bool                   `protobuf:"varint,3,opt,name=zone_purged,json=zonePurged,proto3" json:"zone_purged,omitempty"`
+	ParryWindowEndMs int64                  `protobuf:"varint,4,opt,name=parry_window_end_ms,json=parryWindowEndMs,proto3" json:"parry_window_end_ms,omitempty"`
+	ActionMask       uint64                 `protobuf:"varint,5,opt,name=action_mask,json=actionMask,proto3" json:"action_mask,omitempty"`
+	DefenseMask      uint64                 `protobuf:"varint,6,opt,name=defense_mask,json=defenseMask,proto3" json:"defense_mask,omitempty"`
+	Stamina          int32                  `protobuf:"varint,7,opt,name=stamina,proto3" json:"stamina,omitempty"`
+	MaxStamina       int32                  `protobuf:"varint,8,opt,name=max_stamina,json=maxStamina,proto3" json:"max_stamina,omitempty"`
+	Poise            int32                  `protobuf:"varint,9,opt,name=poise,proto3" json:"poise,omitempty"`
+	MaxPoise         int32                  `protobuf:"varint,10,opt,name=max_poise,json=maxPoise,proto3" json:"max_poise,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CombatAction_Reply) Reset() {
+	*x = CombatAction_Reply{}
+	mi := &file_ret_combat_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatAction_Reply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatAction_Reply) ProtoMessage() {}
+
+func (x *CombatAction_Reply) ProtoReflect() protoreflect.Message {
+	mi := &file_ret_combat_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatAction_Reply.ProtoReflect.Descriptor instead.
+func (*CombatAction_Reply) Descriptor() ([]byte, []int) {
+	return file_ret_combat_proto_rawDescGZIP(), []int{3, 1}
+}
+
+func (x *CombatAction_Reply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatAction_Reply) GetStaminaRestored() int32 {
+	if x != nil {
+		return x.StaminaRestored
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetZonePurged() bool {
+	if x != nil {
+		return x.ZonePurged
+	}
+	return false
+}
+
+func (x *CombatAction_Reply) GetParryWindowEndMs() int64 {
+	if x != nil {
+		return x.ParryWindowEndMs
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetActionMask() uint64 {
+	if x != nil {
+		return x.ActionMask
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetDefenseMask() uint64 {
+	if x != nil {
+		return x.DefenseMask
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetStamina() int32 {
+	if x != nil {
+		return x.Stamina
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetMaxStamina() int32 {
+	if x != nil {
+		return x.MaxStamina
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetPoise() int32 {
+	if x != nil {
+		return x.Poise
+	}
+	return 0
+}
+
+func (x *CombatAction_Reply) GetMaxPoise() int32 {
+	if x != nil {
+		return x.MaxPoise
+	}
+	return 0
+}
+
 type Respawn_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -797,7 +1577,7 @@ type Respawn_Request struct {
 
 func (x *Respawn_Request) Reset() {
 	*x = Respawn_Request{}
-	mi := &file_ret_combat_proto_msgTypes[16]
+	mi := &file_ret_combat_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +1589,7 @@ func (x *Respawn_Request) String() string {
 func (*Respawn_Request) ProtoMessage() {}
 
 func (x *Respawn_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[16]
+	mi := &file_ret_combat_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +1602,7 @@ func (x *Respawn_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Respawn_Request.ProtoReflect.Descriptor instead.
 func (*Respawn_Request) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{3, 0}
+	return file_ret_combat_proto_rawDescGZIP(), []int{8, 0}
 }
 
 type Respawn_Reply struct {
@@ -837,7 +1617,7 @@ type Respawn_Reply struct {
 
 func (x *Respawn_Reply) Reset() {
 	*x = Respawn_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[17]
+	mi := &file_ret_combat_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -849,7 +1629,7 @@ func (x *Respawn_Reply) String() string {
 func (*Respawn_Reply) ProtoMessage() {}
 
 func (x *Respawn_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[17]
+	mi := &file_ret_combat_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -862,7 +1642,7 @@ func (x *Respawn_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Respawn_Reply.ProtoReflect.Descriptor instead.
 func (*Respawn_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{3, 1}
+	return file_ret_combat_proto_rawDescGZIP(), []int{8, 1}
 }
 
 func (x *Respawn_Reply) GetHp() int32 {
@@ -903,7 +1683,7 @@ type SwitchInstance_Request struct {
 
 func (x *SwitchInstance_Request) Reset() {
 	*x = SwitchInstance_Request{}
-	mi := &file_ret_combat_proto_msgTypes[18]
+	mi := &file_ret_combat_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -915,7 +1695,7 @@ func (x *SwitchInstance_Request) String() string {
 func (*SwitchInstance_Request) ProtoMessage() {}
 
 func (x *SwitchInstance_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[18]
+	mi := &file_ret_combat_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -928,7 +1708,7 @@ func (x *SwitchInstance_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchInstance_Request.ProtoReflect.Descriptor instead.
 func (*SwitchInstance_Request) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{4, 0}
+	return file_ret_combat_proto_rawDescGZIP(), []int{9, 0}
 }
 
 func (x *SwitchInstance_Request) GetMapId() string {
@@ -956,7 +1736,7 @@ type SwitchInstance_Reply struct {
 
 func (x *SwitchInstance_Reply) Reset() {
 	*x = SwitchInstance_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[19]
+	mi := &file_ret_combat_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -968,7 +1748,7 @@ func (x *SwitchInstance_Reply) String() string {
 func (*SwitchInstance_Reply) ProtoMessage() {}
 
 func (x *SwitchInstance_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[19]
+	mi := &file_ret_combat_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -981,7 +1761,7 @@ func (x *SwitchInstance_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchInstance_Reply.ProtoReflect.Descriptor instead.
 func (*SwitchInstance_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{4, 1}
+	return file_ret_combat_proto_rawDescGZIP(), []int{9, 1}
 }
 
 func (x *SwitchInstance_Reply) GetWorldId() string {
@@ -1015,7 +1795,7 @@ type SaveSkillChain_Request struct {
 
 func (x *SaveSkillChain_Request) Reset() {
 	*x = SaveSkillChain_Request{}
-	mi := &file_ret_combat_proto_msgTypes[20]
+	mi := &file_ret_combat_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1027,7 +1807,7 @@ func (x *SaveSkillChain_Request) String() string {
 func (*SaveSkillChain_Request) ProtoMessage() {}
 
 func (x *SaveSkillChain_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[20]
+	mi := &file_ret_combat_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1040,7 +1820,7 @@ func (x *SaveSkillChain_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSkillChain_Request.ProtoReflect.Descriptor instead.
 func (*SaveSkillChain_Request) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{7, 0}
+	return file_ret_combat_proto_rawDescGZIP(), []int{12, 0}
 }
 
 func (x *SaveSkillChain_Request) GetSlot() uint32 {
@@ -1066,7 +1846,7 @@ type SaveSkillChain_Reply struct {
 
 func (x *SaveSkillChain_Reply) Reset() {
 	*x = SaveSkillChain_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[21]
+	mi := &file_ret_combat_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1078,7 +1858,7 @@ func (x *SaveSkillChain_Reply) String() string {
 func (*SaveSkillChain_Reply) ProtoMessage() {}
 
 func (x *SaveSkillChain_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[21]
+	mi := &file_ret_combat_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1091,7 +1871,7 @@ func (x *SaveSkillChain_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveSkillChain_Reply.ProtoReflect.Descriptor instead.
 func (*SaveSkillChain_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{7, 1}
+	return file_ret_combat_proto_rawDescGZIP(), []int{12, 1}
 }
 
 func (x *SaveSkillChain_Reply) GetChain() *SkillChainProto {
@@ -1110,7 +1890,7 @@ type SetTalents_Request struct {
 
 func (x *SetTalents_Request) Reset() {
 	*x = SetTalents_Request{}
-	mi := &file_ret_combat_proto_msgTypes[22]
+	mi := &file_ret_combat_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1122,7 +1902,7 @@ func (x *SetTalents_Request) String() string {
 func (*SetTalents_Request) ProtoMessage() {}
 
 func (x *SetTalents_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[22]
+	mi := &file_ret_combat_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1135,7 +1915,7 @@ func (x *SetTalents_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTalents_Request.ProtoReflect.Descriptor instead.
 func (*SetTalents_Request) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{8, 0}
+	return file_ret_combat_proto_rawDescGZIP(), []int{13, 0}
 }
 
 func (x *SetTalents_Request) GetTalentEffectIds() []string {
@@ -1154,7 +1934,7 @@ type SetTalents_Reply struct {
 
 func (x *SetTalents_Reply) Reset() {
 	*x = SetTalents_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[23]
+	mi := &file_ret_combat_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1166,7 +1946,7 @@ func (x *SetTalents_Reply) String() string {
 func (*SetTalents_Reply) ProtoMessage() {}
 
 func (x *SetTalents_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[23]
+	mi := &file_ret_combat_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1179,7 +1959,7 @@ func (x *SetTalents_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTalents_Reply.ProtoReflect.Descriptor instead.
 func (*SetTalents_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{8, 1}
+	return file_ret_combat_proto_rawDescGZIP(), []int{13, 1}
 }
 
 func (x *SetTalents_Reply) GetTalentEffectIds() []string {
@@ -1197,7 +1977,7 @@ type GetSkillProfile_Request struct {
 
 func (x *GetSkillProfile_Request) Reset() {
 	*x = GetSkillProfile_Request{}
-	mi := &file_ret_combat_proto_msgTypes[24]
+	mi := &file_ret_combat_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1209,7 +1989,7 @@ func (x *GetSkillProfile_Request) String() string {
 func (*GetSkillProfile_Request) ProtoMessage() {}
 
 func (x *GetSkillProfile_Request) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[24]
+	mi := &file_ret_combat_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1222,7 +2002,7 @@ func (x *GetSkillProfile_Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillProfile_Request.ProtoReflect.Descriptor instead.
 func (*GetSkillProfile_Request) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{9, 0}
+	return file_ret_combat_proto_rawDescGZIP(), []int{14, 0}
 }
 
 type GetSkillProfile_Reply struct {
@@ -1237,7 +2017,7 @@ type GetSkillProfile_Reply struct {
 
 func (x *GetSkillProfile_Reply) Reset() {
 	*x = GetSkillProfile_Reply{}
-	mi := &file_ret_combat_proto_msgTypes[25]
+	mi := &file_ret_combat_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1249,7 +2029,7 @@ func (x *GetSkillProfile_Reply) String() string {
 func (*GetSkillProfile_Reply) ProtoMessage() {}
 
 func (x *GetSkillProfile_Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_ret_combat_proto_msgTypes[25]
+	mi := &file_ret_combat_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1262,7 +2042,7 @@ func (x *GetSkillProfile_Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSkillProfile_Reply.ProtoReflect.Descriptor instead.
 func (*GetSkillProfile_Reply) Descriptor() ([]byte, []int) {
-	return file_ret_combat_proto_rawDescGZIP(), []int{9, 1}
+	return file_ret_combat_proto_rawDescGZIP(), []int{14, 1}
 }
 
 func (x *GetSkillProfile_Reply) GetLearned() []*SkillEntryProto {
@@ -1310,11 +2090,19 @@ const file_ret_combat_proto_rawDesc = "" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x1a6\n" +
 	"\x05Reply\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\x04R\btargetId\x12\x10\n" +
-	"\x03npc\x18\x02 \x01(\bR\x03npc\"\xce\x03\n" +
-	"\tCastSkill\x1a=\n" +
+	"\x03npc\x18\x02 \x01(\bR\x03npc\"\xa9\a\n" +
+	"\tCastSkill\x1a\xde\x01\n" +
 	"\aRequest\x12\x19\n" +
 	"\bskill_id\x18\x01 \x01(\rR\askillId\x12\x17\n" +
-	"\acast_id\x18\x02 \x01(\tR\x06castId\x1a\x81\x03\n" +
+	"\acast_id\x18\x02 \x01(\tR\x06castId\x12\x13\n" +
+	"\x05aim_x\x18\x03 \x01(\x11R\x04aimX\x12\x13\n" +
+	"\x05aim_y\x18\x04 \x01(\x11R\x04aimY\x12\x17\n" +
+	"\aaim_yaw\x18\x05 \x01(\x02R\x06aimYaw\x12\x1b\n" +
+	"\tcharge_ms\x18\x06 \x01(\x05R\bchargeMs\x12 \n" +
+	"\fclient_ts_ms\x18\a \x01(\x03R\n" +
+	"clientTsMs\x12\x1d\n" +
+	"\n" +
+	"chain_slot\x18\b \x01(\rR\tchainSlot\x1a\xba\x05\n" +
 	"\x05Reply\x12\x1b\n" +
 	"\ttarget_id\x18\x01 \x01(\x04R\btargetId\x12\x1d\n" +
 	"\n" +
@@ -1331,7 +2119,93 @@ const file_ret_combat_proto_rawDesc = "" +
 	" \x01(\x05R\vcasterMaxHp\x12%\n" +
 	"\x0ecounter_damage\x18\v \x01(\x05R\rcounterDamage\x12\x1f\n" +
 	"\vcaster_dead\x18\f \x01(\bR\n" +
-	"casterDead\"`\n" +
+	"casterDead\x12\x1d\n" +
+	"\n" +
+	"hitstop_ms\x18\r \x01(\x05R\thitstopMs\x12#\n" +
+	"\rpoise_damaged\x18\x0e \x01(\x05R\fpoiseDamaged\x12#\n" +
+	"\rtarget_broken\x18\x0f \x01(\bR\ftargetBroken\x12\x1c\n" +
+	"\tempowered\x18\x10 \x01(\bR\tempowered\x12\x1f\n" +
+	"\vaction_mask\x18\x11 \x01(\x04R\n" +
+	"actionMask\x12!\n" +
+	"\fdefense_mask\x18\x12 \x01(\x04R\vdefenseMask\x12\x18\n" +
+	"\astamina\x18\x13 \x01(\x05R\astamina\x12\x1f\n" +
+	"\vmax_stamina\x18\x14 \x01(\x05R\n" +
+	"maxStamina\x12\x14\n" +
+	"\x05poise\x18\x15 \x01(\x05R\x05poise\x12\x1b\n" +
+	"\tmax_poise\x18\x16 \x01(\x05R\bmaxPoise\"\xbc\x03\n" +
+	"\fCombatAction\x1ae\n" +
+	"\aRequest\x12\x1f\n" +
+	"\vaction_type\x18\x01 \x01(\rR\n" +
+	"actionType\x12\x17\n" +
+	"\aaim_yaw\x18\x02 \x01(\x02R\x06aimYaw\x12 \n" +
+	"\fclient_ts_ms\x18\x03 \x01(\x03R\n" +
+	"clientTsMs\x1a\xc4\x02\n" +
+	"\x05Reply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12)\n" +
+	"\x10stamina_restored\x18\x02 \x01(\x05R\x0fstaminaRestored\x12\x1f\n" +
+	"\vzone_purged\x18\x03 \x01(\bR\n" +
+	"zonePurged\x12-\n" +
+	"\x13parry_window_end_ms\x18\x04 \x01(\x03R\x10parryWindowEndMs\x12\x1f\n" +
+	"\vaction_mask\x18\x05 \x01(\x04R\n" +
+	"actionMask\x12!\n" +
+	"\fdefense_mask\x18\x06 \x01(\x04R\vdefenseMask\x12\x18\n" +
+	"\astamina\x18\a \x01(\x05R\astamina\x12\x1f\n" +
+	"\vmax_stamina\x18\b \x01(\x05R\n" +
+	"maxStamina\x12\x14\n" +
+	"\x05poise\x18\t \x01(\x05R\x05poise\x12\x1b\n" +
+	"\tmax_poise\x18\n" +
+	" \x01(\x05R\bmaxPoise\"\xba\x01\n" +
+	"\x0fCombatBuffBrief\x12\x1b\n" +
+	"\teffect_id\x18\x01 \x01(\tR\beffectId\x12\x16\n" +
+	"\x06stacks\x18\x02 \x01(\x05R\x06stacks\x12\"\n" +
+	"\rexpires_at_ms\x18\x03 \x01(\x03R\vexpiresAtMs\x12\x15\n" +
+	"\x06cue_id\x18\x04 \x01(\rR\x05cueId\x12\x18\n" +
+	"\ahostile\x18\x05 \x01(\bR\ahostile\x12\x1d\n" +
+	"\n" +
+	"sync_scope\x18\x06 \x01(\rR\tsyncScope\"\xc9\x01\n" +
+	"\x10CombatMotionPush\x12\x1f\n" +
+	"\vmotion_type\x18\x01 \x01(\rR\n" +
+	"motionType\x12\x15\n" +
+	"\x06dest_x\x18\x02 \x01(\x11R\x05destX\x12\x15\n" +
+	"\x06dest_y\x18\x03 \x01(\x11R\x05destY\x12\x15\n" +
+	"\x06dest_z\x18\x04 \x01(\x11R\x05destZ\x12\x19\n" +
+	"\bspeed_cm\x18\x05 \x01(\x05R\aspeedCm\x12\x13\n" +
+	"\x05vel_z\x18\x06 \x01(\x05R\x04velZ\x12\x1f\n" +
+	"\vduration_ms\x18\a \x01(\x05R\n" +
+	"durationMs\"\x92\x05\n" +
+	"\x0fCombatEventItem\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\rR\x04kind\x12\x1b\n" +
+	"\tsource_id\x18\x02 \x01(\x04R\bsourceId\x12\x1d\n" +
+	"\n" +
+	"source_npc\x18\x03 \x01(\bR\tsourceNpc\x12\x1b\n" +
+	"\ttarget_id\x18\x04 \x01(\x04R\btargetId\x12\x1d\n" +
+	"\n" +
+	"target_npc\x18\x05 \x01(\bR\ttargetNpc\x12\x19\n" +
+	"\bskill_id\x18\x06 \x01(\rR\askillId\x12\x16\n" +
+	"\x06damage\x18\a \x01(\x05R\x06damage\x12\x16\n" +
+	"\x06healed\x18\b \x01(\x05R\x06healed\x12#\n" +
+	"\rpoise_damaged\x18\t \x01(\x05R\fpoiseDamaged\x12\x1d\n" +
+	"\n" +
+	"hitstop_ms\x18\n" +
+	" \x01(\x05R\thitstopMs\x12\x15\n" +
+	"\x06cue_id\x18\v \x01(\rR\x05cueId\x12\x1f\n" +
+	"\vaction_mask\x18\f \x01(\x04R\n" +
+	"actionMask\x12!\n" +
+	"\fdefense_mask\x18\r \x01(\x04R\vdefenseMask\x12\x18\n" +
+	"\astamina\x18\x0e \x01(\x05R\astamina\x12\x1f\n" +
+	"\vmax_stamina\x18\x0f \x01(\x05R\n" +
+	"maxStamina\x12\x14\n" +
+	"\x05poise\x18\x10 \x01(\x05R\x05poise\x12\x1b\n" +
+	"\tmax_poise\x18\x11 \x01(\x05R\bmaxPoise\x12\x0e\n" +
+	"\x02hp\x18\x12 \x01(\x05R\x02hp\x12\x15\n" +
+	"\x06max_hp\x18\x13 \x01(\x05R\x05maxHp\x12*\n" +
+	"\x05buffs\x18\x14 \x03(\v2\x14.ret.CombatBuffBriefR\x05buffs\x12-\n" +
+	"\x06motion\x18\x15 \x01(\v2\x15.ret.CombatMotionPushR\x06motion\x12\x19\n" +
+	"\bcue_anim\x18\x16 \x01(\rR\acueAnim\"a\n" +
+	"\x0fCombatEventPush\x12 \n" +
+	"\fserver_ts_ms\x18\x01 \x01(\x04R\n" +
+	"serverTsMs\x12,\n" +
+	"\x06events\x18\x02 \x03(\v2\x14.ret.CombatEventItemR\x06events\"`\n" +
 	"\aRespawn\x1a\t\n" +
 	"\aRequest\x1aJ\n" +
 	"\x05Reply\x12\x0e\n" +
@@ -1374,18 +2248,20 @@ const file_ret_combat_proto_rawDesc = "" +
 	"\x0elong_cooldowns\x18\x04 \x03(\v2-.ret.GetSkillProfile.Reply.LongCooldownsEntryR\rlongCooldowns\x1a@\n" +
 	"\x12LongCooldownsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x012\x94\x05\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x012\xb1\x06\n" +
 	"\rCombatService\x12I\n" +
 	"\n" +
 	"LearnSkill\x12\x17.ret.LearnSkill.Request\x1a\x15.ret.LearnSkill.Reply\"\v\x8a\xb5\x18\a\b\xccS\x10\x02\x18\x02\x12O\n" +
-	"\fSelectTarget\x12\x19.ret.SelectTarget.Request\x1a\x17.ret.SelectTarget.Reply\"\v\x8a\xb5\x18\a\b\xcdS\x10\x02\x18\x02\x12F\n" +
-	"\tCastSkill\x12\x16.ret.CastSkill.Request\x1a\x14.ret.CastSkill.Reply\"\v\x8a\xb5\x18\a\b\xceS\x10\x02\x18\x02\x12@\n" +
-	"\aRespawn\x12\x14.ret.Respawn.Request\x1a\x12.ret.Respawn.Reply\"\v\x8a\xb5\x18\a\b\xcfS\x10\x02\x18\x02\x12U\n" +
+	"\fSelectTarget\x12\x19.ret.SelectTarget.Request\x1a\x17.ret.SelectTarget.Reply\"\v\x8a\xb5\x18\a\b\xcdS\x10\x03\x18\x02\x12F\n" +
+	"\tCastSkill\x12\x16.ret.CastSkill.Request\x1a\x14.ret.CastSkill.Reply\"\v\x8a\xb5\x18\a\b\xceS\x10\x03\x18\x02\x12@\n" +
+	"\aRespawn\x12\x14.ret.Respawn.Request\x1a\x12.ret.Respawn.Reply\"\v\x8a\xb5\x18\a\b\xcfS\x10\x03\x18\x02\x12U\n" +
 	"\x0eSwitchInstance\x12\x1b.ret.SwitchInstance.Request\x1a\x19.ret.SwitchInstance.Reply\"\v\x8a\xb5\x18\a\b\xd0S\x10\x02\x18\x02\x12U\n" +
 	"\x0eSaveSkillChain\x12\x1b.ret.SaveSkillChain.Request\x1a\x19.ret.SaveSkillChain.Reply\"\v\x8a\xb5\x18\a\b\xd1S\x10\x02\x18\x02\x12I\n" +
 	"\n" +
 	"SetTalents\x12\x17.ret.SetTalents.Request\x1a\x15.ret.SetTalents.Reply\"\v\x8a\xb5\x18\a\b\xd2S\x10\x02\x18\x02\x12X\n" +
-	"\x0fGetSkillProfile\x12\x1c.ret.GetSkillProfile.Request\x1a\x1a.ret.GetSkillProfile.Reply\"\v\x8a\xb5\x18\a\b\xd3S\x10\x02\x18\x02\x1a\n" +
+	"\x0fGetSkillProfile\x12\x1c.ret.GetSkillProfile.Request\x1a\x1a.ret.GetSkillProfile.Reply\"\v\x8a\xb5\x18\a\b\xd3S\x10\x02\x18\x02\x12O\n" +
+	"\fCombatAction\x12\x19.ret.CombatAction.Request\x1a\x17.ret.CombatAction.Reply\"\v\x8a\xb5\x18\a\b\xd4S\x10\x03\x18\x02\x12J\n" +
+	"\x0fCombatEventPush\x12\x14.ret.CombatEventPush\x1a\x14.ret.CombatEventPush\"\v\x8a\xb5\x18\a\b\xd5S\x18\x020\x01\x1a\n" +
 	"\x92\xb5\x18\x06\b\xccS\x10\xafTB\x1aZ\x18grain_game/proto/gen/retb\x06proto3"
 
 var (
@@ -1400,62 +2276,76 @@ func file_ret_combat_proto_rawDescGZIP() []byte {
 	return file_ret_combat_proto_rawDescData
 }
 
-var file_ret_combat_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_ret_combat_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_ret_combat_proto_goTypes = []any{
 	(*LearnSkill)(nil),              // 0: ret.LearnSkill
 	(*SelectTarget)(nil),            // 1: ret.SelectTarget
 	(*CastSkill)(nil),               // 2: ret.CastSkill
-	(*Respawn)(nil),                 // 3: ret.Respawn
-	(*SwitchInstance)(nil),          // 4: ret.SwitchInstance
-	(*SkillChainProto)(nil),         // 5: ret.SkillChainProto
-	(*SkillEntryProto)(nil),         // 6: ret.SkillEntryProto
-	(*SaveSkillChain)(nil),          // 7: ret.SaveSkillChain
-	(*SetTalents)(nil),              // 8: ret.SetTalents
-	(*GetSkillProfile)(nil),         // 9: ret.GetSkillProfile
-	(*LearnSkill_Request)(nil),      // 10: ret.LearnSkill.Request
-	(*LearnSkill_Reply)(nil),        // 11: ret.LearnSkill.Reply
-	(*SelectTarget_Request)(nil),    // 12: ret.SelectTarget.Request
-	(*SelectTarget_Reply)(nil),      // 13: ret.SelectTarget.Reply
-	(*CastSkill_Request)(nil),       // 14: ret.CastSkill.Request
-	(*CastSkill_Reply)(nil),         // 15: ret.CastSkill.Reply
-	(*Respawn_Request)(nil),         // 16: ret.Respawn.Request
-	(*Respawn_Reply)(nil),           // 17: ret.Respawn.Reply
-	(*SwitchInstance_Request)(nil),  // 18: ret.SwitchInstance.Request
-	(*SwitchInstance_Reply)(nil),    // 19: ret.SwitchInstance.Reply
-	(*SaveSkillChain_Request)(nil),  // 20: ret.SaveSkillChain.Request
-	(*SaveSkillChain_Reply)(nil),    // 21: ret.SaveSkillChain.Reply
-	(*SetTalents_Request)(nil),      // 22: ret.SetTalents.Request
-	(*SetTalents_Reply)(nil),        // 23: ret.SetTalents.Reply
-	(*GetSkillProfile_Request)(nil), // 24: ret.GetSkillProfile.Request
-	(*GetSkillProfile_Reply)(nil),   // 25: ret.GetSkillProfile.Reply
-	nil,                             // 26: ret.GetSkillProfile.Reply.LongCooldownsEntry
+	(*CombatAction)(nil),            // 3: ret.CombatAction
+	(*CombatBuffBrief)(nil),         // 4: ret.CombatBuffBrief
+	(*CombatMotionPush)(nil),        // 5: ret.CombatMotionPush
+	(*CombatEventItem)(nil),         // 6: ret.CombatEventItem
+	(*CombatEventPush)(nil),         // 7: ret.CombatEventPush
+	(*Respawn)(nil),                 // 8: ret.Respawn
+	(*SwitchInstance)(nil),          // 9: ret.SwitchInstance
+	(*SkillChainProto)(nil),         // 10: ret.SkillChainProto
+	(*SkillEntryProto)(nil),         // 11: ret.SkillEntryProto
+	(*SaveSkillChain)(nil),          // 12: ret.SaveSkillChain
+	(*SetTalents)(nil),              // 13: ret.SetTalents
+	(*GetSkillProfile)(nil),         // 14: ret.GetSkillProfile
+	(*LearnSkill_Request)(nil),      // 15: ret.LearnSkill.Request
+	(*LearnSkill_Reply)(nil),        // 16: ret.LearnSkill.Reply
+	(*SelectTarget_Request)(nil),    // 17: ret.SelectTarget.Request
+	(*SelectTarget_Reply)(nil),      // 18: ret.SelectTarget.Reply
+	(*CastSkill_Request)(nil),       // 19: ret.CastSkill.Request
+	(*CastSkill_Reply)(nil),         // 20: ret.CastSkill.Reply
+	(*CombatAction_Request)(nil),    // 21: ret.CombatAction.Request
+	(*CombatAction_Reply)(nil),      // 22: ret.CombatAction.Reply
+	(*Respawn_Request)(nil),         // 23: ret.Respawn.Request
+	(*Respawn_Reply)(nil),           // 24: ret.Respawn.Reply
+	(*SwitchInstance_Request)(nil),  // 25: ret.SwitchInstance.Request
+	(*SwitchInstance_Reply)(nil),    // 26: ret.SwitchInstance.Reply
+	(*SaveSkillChain_Request)(nil),  // 27: ret.SaveSkillChain.Request
+	(*SaveSkillChain_Reply)(nil),    // 28: ret.SaveSkillChain.Reply
+	(*SetTalents_Request)(nil),      // 29: ret.SetTalents.Request
+	(*SetTalents_Reply)(nil),        // 30: ret.SetTalents.Reply
+	(*GetSkillProfile_Request)(nil), // 31: ret.GetSkillProfile.Request
+	(*GetSkillProfile_Reply)(nil),   // 32: ret.GetSkillProfile.Reply
+	nil,                             // 33: ret.GetSkillProfile.Reply.LongCooldownsEntry
 }
 var file_ret_combat_proto_depIdxs = []int32{
-	5,  // 0: ret.SaveSkillChain.Reply.chain:type_name -> ret.SkillChainProto
-	6,  // 1: ret.GetSkillProfile.Reply.learned:type_name -> ret.SkillEntryProto
-	5,  // 2: ret.GetSkillProfile.Reply.chains:type_name -> ret.SkillChainProto
-	26, // 3: ret.GetSkillProfile.Reply.long_cooldowns:type_name -> ret.GetSkillProfile.Reply.LongCooldownsEntry
-	10, // 4: ret.CombatService.LearnSkill:input_type -> ret.LearnSkill.Request
-	12, // 5: ret.CombatService.SelectTarget:input_type -> ret.SelectTarget.Request
-	14, // 6: ret.CombatService.CastSkill:input_type -> ret.CastSkill.Request
-	16, // 7: ret.CombatService.Respawn:input_type -> ret.Respawn.Request
-	18, // 8: ret.CombatService.SwitchInstance:input_type -> ret.SwitchInstance.Request
-	20, // 9: ret.CombatService.SaveSkillChain:input_type -> ret.SaveSkillChain.Request
-	22, // 10: ret.CombatService.SetTalents:input_type -> ret.SetTalents.Request
-	24, // 11: ret.CombatService.GetSkillProfile:input_type -> ret.GetSkillProfile.Request
-	11, // 12: ret.CombatService.LearnSkill:output_type -> ret.LearnSkill.Reply
-	13, // 13: ret.CombatService.SelectTarget:output_type -> ret.SelectTarget.Reply
-	15, // 14: ret.CombatService.CastSkill:output_type -> ret.CastSkill.Reply
-	17, // 15: ret.CombatService.Respawn:output_type -> ret.Respawn.Reply
-	19, // 16: ret.CombatService.SwitchInstance:output_type -> ret.SwitchInstance.Reply
-	21, // 17: ret.CombatService.SaveSkillChain:output_type -> ret.SaveSkillChain.Reply
-	23, // 18: ret.CombatService.SetTalents:output_type -> ret.SetTalents.Reply
-	25, // 19: ret.CombatService.GetSkillProfile:output_type -> ret.GetSkillProfile.Reply
-	12, // [12:20] is the sub-list for method output_type
-	4,  // [4:12] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	4,  // 0: ret.CombatEventItem.buffs:type_name -> ret.CombatBuffBrief
+	5,  // 1: ret.CombatEventItem.motion:type_name -> ret.CombatMotionPush
+	6,  // 2: ret.CombatEventPush.events:type_name -> ret.CombatEventItem
+	10, // 3: ret.SaveSkillChain.Reply.chain:type_name -> ret.SkillChainProto
+	11, // 4: ret.GetSkillProfile.Reply.learned:type_name -> ret.SkillEntryProto
+	10, // 5: ret.GetSkillProfile.Reply.chains:type_name -> ret.SkillChainProto
+	33, // 6: ret.GetSkillProfile.Reply.long_cooldowns:type_name -> ret.GetSkillProfile.Reply.LongCooldownsEntry
+	15, // 7: ret.CombatService.LearnSkill:input_type -> ret.LearnSkill.Request
+	17, // 8: ret.CombatService.SelectTarget:input_type -> ret.SelectTarget.Request
+	19, // 9: ret.CombatService.CastSkill:input_type -> ret.CastSkill.Request
+	23, // 10: ret.CombatService.Respawn:input_type -> ret.Respawn.Request
+	25, // 11: ret.CombatService.SwitchInstance:input_type -> ret.SwitchInstance.Request
+	27, // 12: ret.CombatService.SaveSkillChain:input_type -> ret.SaveSkillChain.Request
+	29, // 13: ret.CombatService.SetTalents:input_type -> ret.SetTalents.Request
+	31, // 14: ret.CombatService.GetSkillProfile:input_type -> ret.GetSkillProfile.Request
+	21, // 15: ret.CombatService.CombatAction:input_type -> ret.CombatAction.Request
+	7,  // 16: ret.CombatService.CombatEventPush:input_type -> ret.CombatEventPush
+	16, // 17: ret.CombatService.LearnSkill:output_type -> ret.LearnSkill.Reply
+	18, // 18: ret.CombatService.SelectTarget:output_type -> ret.SelectTarget.Reply
+	20, // 19: ret.CombatService.CastSkill:output_type -> ret.CastSkill.Reply
+	24, // 20: ret.CombatService.Respawn:output_type -> ret.Respawn.Reply
+	26, // 21: ret.CombatService.SwitchInstance:output_type -> ret.SwitchInstance.Reply
+	28, // 22: ret.CombatService.SaveSkillChain:output_type -> ret.SaveSkillChain.Reply
+	30, // 23: ret.CombatService.SetTalents:output_type -> ret.SetTalents.Reply
+	32, // 24: ret.CombatService.GetSkillProfile:output_type -> ret.GetSkillProfile.Reply
+	22, // 25: ret.CombatService.CombatAction:output_type -> ret.CombatAction.Reply
+	7,  // 26: ret.CombatService.CombatEventPush:output_type -> ret.CombatEventPush
+	17, // [17:27] is the sub-list for method output_type
+	7,  // [7:17] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_ret_combat_proto_init() }
@@ -1470,7 +2360,7 @@ func file_ret_combat_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ret_combat_proto_rawDesc), len(file_ret_combat_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

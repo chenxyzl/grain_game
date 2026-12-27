@@ -34,6 +34,14 @@ type avatar struct {
 	hp           int32
 	maxHP        int32
 	mountID      uint32
+	z            int32
+	yaw          float32
+	actionMask   uint64
+	defenseMask  uint64
+	poise        int32
+	maxPoise     int32
+	stamina      int32
+	maxStamina   int32
 }
 type Scene struct {
 	capacity int
@@ -202,6 +210,18 @@ func (s *Scene) advance(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error
 			p.hp = 1000
 		}
 	}
+	p.z = r.Z
+	p.yaw = r.Yaw
+	p.actionMask = r.ActionMask
+	p.defenseMask = r.DefenseMask
+	if r.MaxPoise > 0 {
+		p.poise = r.Poise
+		p.maxPoise = r.MaxPoise
+	}
+	if r.MaxStamina > 0 {
+		p.stamina = r.Stamina
+		p.maxStamina = r.MaxStamina
+	}
 	bound := s.half
 	if bound == 0 {
 		bound = limit
@@ -284,6 +304,14 @@ func (s *Scene) nearby(p *avatar) []*ret.Move_Nearby {
 			Hp:          q.hp,
 			MaxHp:       q.maxHP,
 			MountId:     q.mountID,
+			Z:           q.z,
+			Yaw:         q.yaw,
+			ActionMask:  q.actionMask,
+			DefenseMask: q.defenseMask,
+			Poise:       q.poise,
+			MaxPoise:    q.maxPoise,
+			Stamina:     q.stamina,
+			MaxStamina:  q.maxStamina,
 		})
 	}
 	return result

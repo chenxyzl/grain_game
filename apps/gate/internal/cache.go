@@ -177,6 +177,8 @@ func (c *areaCache) nearbyWithOrigin(uid uint64, maxRadiusCm int32, maxVisible i
 		rows = append(rows, &ret.Move_Nearby{
 			Id: item.id.Number, Npc: item.id.NPC, X: q.X, Y: q.Y, Revision: q.Revision, SpeedCm: q.Speed,
 			WeaponModel: q.WeaponModel, Faction: q.Faction, Hp: q.Hp, MaxHp: q.MaxHp, MountId: q.MountId,
+			Z: q.Z, Yaw: q.Yaw, ActionMask: q.ActionMask, DefenseMask: q.DefenseMask,
+			Poise: q.Poise, MaxPoise: q.MaxPoise, Stamina: q.Stamina, MaxStamina: q.MaxStamina,
 		})
 	}
 	return at, rows, true

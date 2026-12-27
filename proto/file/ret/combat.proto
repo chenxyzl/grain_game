@@ -18,6 +18,12 @@ message CastSkill {
   message Request {
     uint32 skill_id = 1;
     string cast_id = 2;
+    sint32 aim_x = 3;
+    sint32 aim_y = 4;
+    float aim_yaw = 5;
+    int32 charge_ms = 6;
+    int64 client_ts_ms = 7;
+    uint32 chain_slot = 8;
   }
   message Reply {
     uint64 target_id = 1;
@@ -32,7 +38,86 @@ message CastSkill {
     int32 caster_max_hp = 10;
     int32 counter_damage = 11;
     bool caster_dead = 12;
+    int32 hitstop_ms = 13;
+    int32 poise_damaged = 14;
+    bool target_broken = 15;
+    bool empowered = 16;
+    uint64 action_mask = 17;
+    uint64 defense_mask = 18;
+    int32 stamina = 19;
+    int32 max_stamina = 20;
+    int32 poise = 21;
+    int32 max_poise = 22;
   }
+}
+
+message CombatAction {
+  message Request {
+    uint32 action_type = 1;
+    float aim_yaw = 2;
+    int64 client_ts_ms = 3;
+  }
+  message Reply {
+    bool ok = 1;
+    int32 stamina_restored = 2;
+    bool zone_purged = 3;
+    int64 parry_window_end_ms = 4;
+    uint64 action_mask = 5;
+    uint64 defense_mask = 6;
+    int32 stamina = 7;
+    int32 max_stamina = 8;
+    int32 poise = 9;
+    int32 max_poise = 10;
+  }
+}
+
+message CombatBuffBrief {
+  string effect_id = 1;
+  int32 stacks = 2;
+  int64 expires_at_ms = 3;
+  uint32 cue_id = 4;
+  bool hostile = 5;
+  uint32 sync_scope = 6;
+}
+
+message CombatMotionPush {
+  uint32 motion_type = 1;
+  sint32 dest_x = 2;
+  sint32 dest_y = 3;
+  sint32 dest_z = 4;
+  int32 speed_cm = 5;
+  int32 vel_z = 6;
+  int32 duration_ms = 7;
+}
+
+message CombatEventItem {
+  uint32 kind = 1;
+  uint64 source_id = 2;
+  bool source_npc = 3;
+  uint64 target_id = 4;
+  bool target_npc = 5;
+  uint32 skill_id = 6;
+  int32 damage = 7;
+  int32 healed = 8;
+  int32 poise_damaged = 9;
+  int32 hitstop_ms = 10;
+  uint32 cue_id = 11;
+  uint64 action_mask = 12;
+  uint64 defense_mask = 13;
+  int32 stamina = 14;
+  int32 max_stamina = 15;
+  int32 poise = 16;
+  int32 max_poise = 17;
+  int32 hp = 18;
+  int32 max_hp = 19;
+  repeated CombatBuffBrief buffs = 20;
+  CombatMotionPush motion = 21;
+  uint32 cue_anim = 22;
+}
+
+message CombatEventPush {
+  uint64 server_ts_ms = 1;
+  repeated CombatEventItem events = 2;
 }
 
 message Respawn {
@@ -91,17 +176,19 @@ message GetSkillProfile {
 
 service CombatService {
   option (ret.service) = { id_min: 10700, id_max: 10799 };
+  // 低频技能养成与实例切换：ROUTE_PLAYER
   rpc LearnSkill(LearnSkill.Request) returns (LearnSkill.Reply) {
     option (ret.rpc) = { id: 10700, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
   }
+  // 高频动作战斗：ROUTE_AVATAR（Gate 直达同 World AvatarActor -> CombatActor，零跨 Game 绕路）
   rpc SelectTarget(SelectTarget.Request) returns (SelectTarget.Reply) {
-    option (ret.rpc) = { id: 10701, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+    option (ret.rpc) = { id: 10701, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
   }
   rpc CastSkill(CastSkill.Request) returns (CastSkill.Reply) {
-    option (ret.rpc) = { id: 10702, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+    option (ret.rpc) = { id: 10702, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
   }
   rpc Respawn(Respawn.Request) returns (Respawn.Reply) {
-    option (ret.rpc) = { id: 10703, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+    option (ret.rpc) = { id: 10703, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
   }
   rpc SwitchInstance(SwitchInstance.Request) returns (SwitchInstance.Reply) {
     option (ret.rpc) = { id: 10704, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
@@ -114,5 +201,11 @@ service CombatService {
   }
   rpc GetSkillProfile(GetSkillProfile.Request) returns (GetSkillProfile.Reply) {
     option (ret.rpc) = { id: 10707, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc CombatAction(CombatAction.Request) returns (CombatAction.Reply) {
+    option (ret.rpc) = { id: 10708, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
+  }
+  rpc CombatEventPush(.ret.CombatEventPush) returns (.ret.CombatEventPush) {
+    option (ret.rpc) = { id: 10709, target: ROUTE_GATE, auth: AUTH_CHARACTER, is_push: true };
   }
 }

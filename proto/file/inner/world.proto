@@ -4,6 +4,7 @@ option go_package = "grain_game/proto/gen/inner;pbi";
 
 import "ret/combat.proto";
 import "ret/move.proto";
+import "ret/wire.proto";
 
 // World service internal actor messages: AvatarActor, RegionActor, NPCActor, and CombatActor.
 
@@ -24,6 +25,14 @@ message SceneMove {
   uint32 mount_id = 14;
   bool teleport = 15;
   bool no_unit_collision = 16;
+  sint32 z = 17;
+  float yaw = 18;
+  uint64 action_mask = 19;
+  uint64 defense_mask = 20;
+  int32 poise = 21;
+  int32 max_poise = 22;
+  int32 stamina = 23;
+  int32 max_stamina = 24;
 }
 
 message SceneLeave {
@@ -51,6 +60,14 @@ message SpatialBody {
   int32 hp = 12;
   int32 max_hp = 13;
   uint32 mount_id = 14;
+  sint32 z = 15;
+  float yaw = 16;
+  uint64 action_mask = 17;
+  uint64 defense_mask = 18;
+  int32 poise = 19;
+  int32 max_poise = 20;
+  int32 stamina = 21;
+  int32 max_stamina = 22;
 }
 
 message SpatialZone {
@@ -175,10 +192,59 @@ message CombatOpReply {
   string msg = 2;
 }
 
+// AvatarCombatRPC routes high-frequency ROUTE_AVATAR combat RPCs (SelectTarget / CastSkill /
+// CombatAction / Respawn) directly from Gate to World AvatarActor with strict conn_gen validation.
+message AvatarCombatRPC {
+  uint64 uid = 1;
+  int64 conn_gen = 2;
+  ret.ReqPack req = 3;
+  string trace_id = 4;
+  int32 client_rtt_ms = 5;
+}
+
 message CombatCastSkill {
   uint64 uid = 1;
   uint32 skill_id = 2;
   string cast_id = 3;
+  sint32 aim_x = 4;
+  sint32 aim_y = 5;
+  float aim_yaw = 6;
+  int32 charge_ms = 7;
+  int64 client_ts_ms = 8;
+  uint32 chain_slot = 9;
+  int32 client_rtt_ms = 10;
+  bool from_avatar = 11;
+}
+
+message CombatActionReq {
+  uint64 uid = 1;
+  uint32 action_type = 2;
+  float aim_yaw = 3;
+  int64 client_ts_ms = 4;
+  int32 client_rtt_ms = 5;
+}
+
+message CombatActionReply {
+  bool ok = 1;
+  string msg = 2;
+  ret.CombatAction.Reply result = 3;
+}
+
+// CombatPlayerEvent asynchronously delivers authoritative combat side-effects (monster kills,
+// long cooldown persistence, HP sync) from World CombatActor back to Game PlayerActor.
+message CombatPlayerEvent {
+  enum Kind {
+    UNKNOWN = 0;
+    KILL_MONSTER = 1;
+    LONG_COOLDOWN = 2;
+    HP_SYNC = 3;
+  }
+  Kind kind = 1;
+  uint64 char_id = 2;
+  uint64 target_id = 3;
+  uint32 skill_id = 4;
+  int64 ready_at_ms = 5;
+  string event_id = 6;
 }
 
 message CombatCastReply {

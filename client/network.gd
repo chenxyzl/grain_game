@@ -18,6 +18,8 @@ signal inventory_loaded(data: Dictionary)
 signal chat_received(line: String)
 signal gameplay_notice(message: String)
 signal skill_cast_result(res: Dictionary)
+signal combat_action_result(res: Dictionary)
+signal combat_event_pushed(push: Dictionary)
 signal respawned(res: Dictionary)
 signal quests_loaded(quests: Array)
 signal mount_changed(mount_id: int, speed_cm: int)
@@ -432,16 +434,20 @@ func send_player_mail(to_uid: int, title: String, content: String, gold: int):
 		var req_id := "pm-" + Crypto.new().generate_random_bytes(6).hex_encode()
 		send(RpcIDs.SEND_PLAYER_MAIL, Wire.send_player_mail_req(to_uid, title, content, gold, req_id))
 
-func select_and_cast(target_id: int, is_npc: bool, skill_id: int):
+func select_and_cast(target_id: int, is_npc: bool, skill_id: int, aim_yaw := 0.0):
 	if joined and formal_mode:
 		send(RpcIDs.SELECT_TARGET, Wire.select_target_req(target_id, is_npc))
 		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid))
+		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid, 0, 0, aim_yaw, 0, Time.get_ticks_msec(), 0))
 
-func cast_self_skill(skill_id: int):
+func cast_self_skill(skill_id: int, aim_yaw := 0.0):
 	if joined and formal_mode:
 		var cid := "cast-" + Crypto.new().generate_random_bytes(6).hex_encode()
-		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid))
+		send(RpcIDs.CAST_SKILL, Wire.cast_skill_req(skill_id, cid, 0, 0, aim_yaw, 0, Time.get_ticks_msec(), 0))
+
+func send_combat_action(action_type: int, aim_yaw := 0.0):
+	if joined and formal_mode:
+		send(RpcIDs.COMBAT_ACTION, Wire.combat_action_req(action_type, aim_yaw, Time.get_ticks_msec()))
 
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
@@ -589,6 +595,9 @@ func receive(buf: PackedByteArray):
 	if rpc == RpcIDs.RED_DOT_PUSH and id == 0:
 		red_dots_updated.emit(Wire.decode_reddot_entries(payload))
 		return
+	if rpc == RpcIDs.COMBAT_EVENT_PUSH and id == 0:
+		combat_event_pushed.emit(Wire.decode_combat_event_push(payload))
+		return
 	if not sent.has(id) or sent[id][0] != rpc:
 		disconnect_gate(not formal_mode)
 		return
@@ -724,6 +733,13 @@ func receive(buf: PackedByteArray):
 			if bool(c.get("target_dead", false)):
 				list_quests()
 				get_inventory()
+		RpcIDs.COMBAT_ACTION:
+			var act := Wire.decode_combat_action_reply(payload)
+			combat_action_result.emit(act)
+			if int(act.get("stamina_restored", 0)) > 0:
+				gameplay_notice.emit("残心回精 +%d%s" % [int(act.get("stamina_restored", 0)), " (净化常世!)" if bool(act.get("zone_purged", false)) else ""])
+			elif int(act.get("parry_window_end_ms", 0)) > 0:
+				gameplay_notice.emit("卸势弹反窗开启!")
 		RpcIDs.RESPAWN:
 			var resp := Wire.decode_respawn_reply(payload)
 			respawned.emit(resp)

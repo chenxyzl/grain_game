@@ -330,7 +330,15 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 	}
 	charID := g.p.CharID()
 	cr, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatCastReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatCastSkill{
-		Uid: uint64(charID), SkillId: req.SkillId, CastId: req.CastId,
+		Uid:        uint64(charID),
+		SkillId:    req.SkillId,
+		CastId:     req.CastId,
+		AimX:       req.AimX,
+		AimY:       req.AimY,
+		AimYaw:     req.AimYaw,
+		ChargeMs:   req.ChargeMs,
+		ClientTsMs: req.ClientTsMs,
+		ChainSlot:  req.ChainSlot,
 	})
 	if err != nil {
 		return nil, err
@@ -368,6 +376,25 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 		}
 	}
 	return castReply, nil
+}
+
+func (g playerGameplayRPC) CombatAction(ctx context.Context, _ *iface.ClientCall, req *ret.CombatAction_Request) (*ret.CombatAction_Reply, error) {
+	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
+		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	}
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatActionReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatActionReq{
+		Uid:        uint64(g.p.CharID()),
+		ActionType: req.ActionType,
+		AimYaw:     req.AimYaw,
+		ClientTsMs: req.ClientTsMs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !rep.Ok {
+		return nil, errors.New(rep.Msg)
+	}
+	return rep.Result, nil
 }
 
 func (g playerGameplayRPC) Respawn(ctx context.Context, call *iface.ClientCall, _ *ret.Respawn_Request) (*ret.Respawn_Reply, error) {

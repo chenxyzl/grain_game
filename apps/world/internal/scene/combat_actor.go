@@ -2,10 +2,12 @@ package scene
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/chenxyzl/grain"
+	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/world"
@@ -18,6 +20,17 @@ const (
 	combatNavHalfCm             = int32(6400)
 	combatNavTileCm             = int32(400)
 	defaultCombatPolicyCap      = 128
+	combatEventPushRadiusCm     = int32(1600)
+	combatLongCooldownMinMs     = int64(30_000)
+
+	// CombatEventItem.kind 强类型命名常量（与 client/wire.gd & main.gd 保持单一数据源）
+	CombatEventKindSkillHit   uint32 = 1
+	CombatEventKindParryClang uint32 = 2
+	CombatEventKindPoiseBreak uint32 = 3
+	CombatEventKindBuffSync   uint32 = 4
+	CombatEventKindMotionSync uint32 = 5
+	CombatEventKindCueTrigger uint32 = 6
+	CombatEventKindStateSync  uint32 = 7
 )
 
 var defaultPlayerSkillIDs = []uint32{
@@ -134,6 +147,19 @@ func (a *combatActor) pushCombatStateIfChanged(id world.ID) {
 	}
 	a.lastPushedMasks[id.Number] = cur
 	a.pushCombatState(id)
+	// 状态掩码变化（含 20Hz TickGAS 期间眩晕/定身/弹反窗自然到期）时，同步向客户端推送轻量 StateSync，
+	// 防止客户端技能栏在受控结束后停留在置灰状态。
+	if sys := a.System(); sys != nil {
+		if push := a.buildCombatEventPushForObserver(id, id, id, CombatEventKindStateSync, 0, 0, 0, 0, 0, 0, time.Now().UTC()); push != nil {
+			if raw, err := proto.Marshal(push); err == nil {
+				sys.PublishGlobal(&pbi.DirectPush{
+					RecipientCharId: int64(id.Number),
+					RpcId:           int32(ret.Rpc_CombatEventPush),
+					Data:            raw,
+				})
+			}
+		}
+	}
 }
 
 func (a *combatActor) pushCombatState(id world.ID) {
@@ -160,6 +186,210 @@ func (a *combatActor) pushCombatState(id world.ID) {
 	}
 }
 
+// buildCombatEventPushForObserver 按 SyncScope 裁剪目标单位 Buff 摘要并构建增量战斗事件推送包。
+func (a *combatActor) buildCombatEventPushForObserver(
+	observerID world.ID,
+	sourceID world.ID,
+	subjectID world.ID,
+	kind uint32,
+	skillID uint32,
+	damage, healed, poiseDmg, hitstopMs int32,
+	cueID uint32,
+	now time.Time,
+) *ret.CombatEventPush {
+	if a.eng == nil {
+		return nil
+	}
+	snap, ok := a.eng.UnitVisualState(subjectID)
+	if !ok {
+		return nil
+	}
+	visibleEffects := a.eng.VisibleEffectsForObserver(subjectID, observerID)
+	buffs := make([]*ret.CombatBuffBrief, 0, len(visibleEffects))
+	for _, ef := range visibleEffects {
+		var expMs int64
+		if !ef.ExpiresAt.IsZero() {
+			expMs = ef.ExpiresAt.UnixMilli()
+		}
+		buffs = append(buffs, &ret.CombatBuffBrief{
+			EffectId:    ef.Def.EffectID,
+			Stacks:      ef.Stacks,
+			ExpiresAtMs: expMs,
+			CueId:       ef.Def.CueID,
+			Hostile:     ef.Def.Hostile,
+			SyncScope:   uint32(ef.Def.SyncScope),
+		})
+	}
+	item := &ret.CombatEventItem{
+		Kind:         kind,
+		SourceId:     sourceID.Number,
+		SourceNpc:    sourceID.NPC,
+		TargetId:     subjectID.Number,
+		TargetNpc:    subjectID.NPC,
+		SkillId:      skillID,
+		Damage:       damage,
+		Healed:       healed,
+		PoiseDamaged: poiseDmg,
+		HitstopMs:    hitstopMs,
+		CueId:        cueID,
+		ActionMask:   uint64(snap.ActionMask),
+		DefenseMask:  uint64(snap.DefenseMask),
+		Stamina:      snap.Stamina,
+		MaxStamina:   snap.MaxStamina,
+		Poise:        snap.Poise,
+		MaxPoise:     snap.MaxPoise,
+		Hp:           snap.HP,
+		MaxHp:        snap.MaxHP,
+		Buffs:        buffs,
+		CueAnim:      uint32(snap.CueAnim),
+	}
+	if snap.ActiveMotion != nil {
+		m := snap.ActiveMotion
+		var durMs int32
+		if !m.ExpiresAt.IsZero() && m.ExpiresAt.After(now) {
+			durMs = int32(m.ExpiresAt.Sub(now).Milliseconds())
+		}
+		item.Motion = &ret.CombatMotionPush{
+			MotionType: uint32(m.Def.Type),
+			DestX:      snap.Pos.X,
+			DestY:      snap.Pos.Y,
+			DestZ:      snap.Z,
+			SpeedCm:    m.Def.SpeedCmPerSec,
+			VelZ:       int32(m.VelZ),
+			DurationMs: durMs,
+		}
+	}
+	return &ret.CombatEventPush{
+		ServerTsMs: uint64(now.UnixMilli()),
+		Events:     []*ret.CombatEventItem{item},
+	}
+}
+
+func (a *combatActor) publishCombatEventPush(
+	sourceID world.ID,
+	subjectID world.ID,
+	kind uint32,
+	skillID uint32,
+	damage, healed, poiseDmg, hitstopMs int32,
+	cueID uint32,
+	now time.Time,
+) {
+	sys := a.System()
+	if sys == nil || a.eng == nil {
+		return
+	}
+	snap, ok := a.eng.UnitVisualState(subjectID)
+	if !ok {
+		return
+	}
+	seen := make(map[uint64]bool)
+	observers := make([]world.ID, 0, 8)
+	addObs := func(id world.ID) {
+		if id.NPC || id.Number == 0 || seen[id.Number] {
+			return
+		}
+		seen[id.Number] = true
+		observers = append(observers, id)
+	}
+	addObs(subjectID)
+	addObs(sourceID)
+	for _, nid := range a.eng.NearbyPlayerIDs(snap.Pos, combatEventPushRadiusCm) {
+		addObs(nid)
+	}
+	for _, obsID := range observers {
+		push := a.buildCombatEventPushForObserver(obsID, sourceID, subjectID, kind, skillID, damage, healed, poiseDmg, hitstopMs, cueID, now)
+		if push == nil {
+			continue
+		}
+		raw, err := proto.Marshal(push)
+		if err != nil {
+			continue
+		}
+		sys.PublishGlobal(&pbi.DirectPush{
+			RecipientCharId: int64(obsID.Number),
+			RpcId:           int32(ret.Rpc_CombatEventPush),
+			Data:            raw,
+		})
+	}
+}
+
+func (a *combatActor) emitPlayerEvent(ev *pbi.CombatPlayerEvent) {
+	sys := a.System()
+	if sys == nil || ev == nil || ev.CharId == 0 {
+		return
+	}
+	actorName := "c:" + strconv.FormatUint(ev.CharId, 10)
+	if ref, err := sys.ClusterRef(common.PlayerKind, actorName); err == nil {
+		ref.Tell(ev)
+	}
+}
+
+func (a *combatActor) handleCastImpact(res *combat.CastResult, emitPlayerEv bool, now time.Time) {
+	if res == nil {
+		return
+	}
+	if res.TargetID.NPC && res.Damage > 0 {
+		if res.TargetDead {
+			a.notifyNPC(res.TargetID.Number, 0, res.TargetMaxHP, true)
+			if prev, ok := a.npcCancels[res.TargetID.Number]; ok {
+				prev()
+			}
+			if cancel, sErr := a.ScheduleOnce(a.respawnDelay, &pbi.CombatNPCRespawnTick{NpcId: res.TargetID.Number}); sErr == nil {
+				a.npcCancels[res.TargetID.Number] = cancel
+				a.npcRespawnDeadlines[res.TargetID.Number] = now.Add(a.respawnDelay)
+			}
+		} else {
+			a.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
+		}
+	}
+	a.pushCombatStateIfChanged(res.CasterID)
+	if !res.TargetID.NPC {
+		a.pushCombatStateIfChanged(res.TargetID)
+	}
+	evKind := CombatEventKindSkillHit
+	if res.TargetBroken {
+		evKind = CombatEventKindPoiseBreak
+	}
+	a.publishCombatEventPush(res.CasterID, res.TargetID, evKind, res.SkillID, res.Damage, res.Healed, res.PoiseDamaged, res.HitstopMs, 0, now)
+	if res.CasterID != res.TargetID && (res.BuffApplied || res.Healed > 0 || res.CounterDamage > 0) {
+		a.publishCombatEventPush(res.TargetID, res.CasterID, CombatEventKindStateSync, res.SkillID, res.CounterDamage, res.Healed, 0, 0, 0, now)
+	}
+	if !emitPlayerEv {
+		return
+	}
+	if res.TargetID.NPC && res.TargetDead {
+		a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+			Kind:     pbi.CombatPlayerEvent_KILL_MONSTER,
+			CharId:   res.CasterID.Number,
+			TargetId: res.TargetID.Number,
+			SkillId:  res.SkillID,
+			EventId:  fmt.Sprintf("kill:%d:%d:%d", res.CasterID.Number, res.TargetID.Number, now.UnixNano()),
+		})
+	}
+	if cat := combat.ActiveCatalog(); cat != nil {
+		if sk, ok := cat.Skills[res.SkillID]; ok && sk.Cooldown.Milliseconds() >= combatLongCooldownMinMs {
+			a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+				Kind:      pbi.CombatPlayerEvent_LONG_COOLDOWN,
+				CharId:    res.CasterID.Number,
+				SkillId:   res.SkillID,
+				ReadyAtMs: now.Add(sk.Cooldown).UnixMilli(),
+			})
+		}
+	}
+	if res.Healed > 0 || res.CounterDamage > 0 {
+		a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+			Kind:   pbi.CombatPlayerEvent_HP_SYNC,
+			CharId: res.CasterID.Number,
+		})
+	}
+	if !res.TargetID.NPC && res.Damage > 0 && res.TargetID != res.CasterID {
+		a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+			Kind:   pbi.CombatPlayerEvent_HP_SYNC,
+			CharId: res.TargetID.Number,
+		})
+	}
+}
+
 func (a *combatActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.CombatGASEngineTick:
@@ -169,7 +399,12 @@ func (a *combatActor) Receive(ctx grain.Context) {
 		a.eng.SyncCatalogIfUpdated()
 		now := time.Now().UTC()
 		a.eng.RecordHistoryFrame(now)
-		a.eng.TickGAS(now)
+		impacts := a.eng.TickGAS(now)
+		for _, res := range impacts {
+			if res != nil {
+				a.handleCastImpact(res, true, now)
+			}
+		}
 		for uid := range a.lastPushedMasks {
 			a.pushCombatStateIfChanged(world.ID{Number: uid})
 		}
@@ -355,29 +590,22 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		ctx.Reply(&pbi.CombatOpReply{Ok: true})
 
 	case *pbi.CombatCastSkill:
-		res, err := a.eng.CastSkill(world.ID{Number: msg.Uid}, msg.SkillId, msg.CastId, time.Now().UTC())
+		now := time.Now().UTC()
+		casterID := world.ID{Number: msg.Uid}
+		if msg.AimYaw != 0 {
+			a.eng.SetUnitYaw(casterID, float64(msg.AimYaw))
+		}
+		var clientRTT time.Duration
+		if msg.ClientRttMs > 0 {
+			clientRTT = time.Duration(msg.ClientRttMs) * time.Millisecond
+		}
+		res, err := a.eng.CastSkillWithLagComp(casterID, msg.SkillId, msg.CastId, clientRTT, now)
 		if err != nil {
 			ctx.Reply(&pbi.CombatCastReply{Ok: false, Msg: err.Error()})
 			return
 		}
-		if res.TargetID.NPC && res.Damage > 0 {
-			if res.TargetDead {
-				a.notifyNPC(res.TargetID.Number, 0, res.TargetMaxHP, true)
-				if prev, ok := a.npcCancels[res.TargetID.Number]; ok {
-					prev()
-				}
-				if cancel, sErr := a.ScheduleOnce(a.respawnDelay, &pbi.CombatNPCRespawnTick{NpcId: res.TargetID.Number}); sErr == nil {
-					a.npcCancels[res.TargetID.Number] = cancel
-					a.npcRespawnDeadlines[res.TargetID.Number] = time.Now().UTC().Add(a.respawnDelay)
-				}
-			} else {
-				a.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
-			}
-		}
-		a.pushCombatStateIfChanged(res.CasterID)
-		if !res.TargetID.NPC {
-			a.pushCombatStateIfChanged(res.TargetID)
-		}
+		a.handleCastImpact(res, msg.FromAvatar, now)
+		cAct, cDef, cStam, cMaxStam, cPoise, cMaxPoise, _ := a.eng.UnitCombatState(res.CasterID)
 		ctx.Reply(&pbi.CombatCastReply{
 			Ok: true,
 			Result: &ret.CastSkill_Reply{
@@ -386,6 +614,54 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 				TargetMaxHp: res.TargetMaxHP, TargetDead: res.TargetDead, BuffApplied: res.BuffApplied,
 				CasterHp: res.CasterHP, CasterMaxHp: res.CasterMaxHP,
 				CounterDamage: res.CounterDamage, CasterDead: res.CasterDead,
+				HitstopMs: res.HitstopMs, PoiseDamaged: res.PoiseDamaged,
+				TargetBroken: res.TargetBroken, Empowered: res.Empowered,
+				ActionMask: uint64(cAct), DefenseMask: uint64(cDef),
+				Stamina: cStam, MaxStamina: cMaxStam,
+				Poise: cPoise, MaxPoise: cMaxPoise,
+			},
+		})
+
+	case *pbi.CombatActionReq:
+		now := time.Now().UTC()
+		uid := world.ID{Number: msg.Uid}
+		if msg.AimYaw != 0 {
+			a.eng.SetUnitYaw(uid, float64(msg.AimYaw))
+		}
+		in := combat.ActionInput{
+			Type:      combat.ActionInputType(msg.ActionType),
+			AimYaw:    float64(msg.AimYaw),
+			ClientRTT: time.Duration(msg.ClientRttMs) * time.Millisecond,
+		}
+		out, err := a.eng.PerformAction(uid, in, now)
+		if err != nil {
+			ctx.Reply(&pbi.CombatActionReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		a.pushCombatStateIfChanged(uid)
+		evKind := CombatEventKindStateSync
+		if in.Type == combat.ActionInputParry || in.Type == combat.ActionInputCounterThrust || in.Type == combat.ActionInputCounterSweep || in.Type == combat.ActionInputCounterBurst {
+			evKind = CombatEventKindParryClang
+		}
+		a.publishCombatEventPush(uid, uid, evKind, 0, 0, 0, 0, 0, 0, now)
+		cAct, cDef, cStam, cMaxStam, cPoise, cMaxPoise, _ := a.eng.UnitCombatState(uid)
+		var parryEndMs int64
+		if !out.ParryWindowEnd.IsZero() {
+			parryEndMs = out.ParryWindowEnd.UnixMilli()
+		}
+		ctx.Reply(&pbi.CombatActionReply{
+			Ok: true,
+			Result: &ret.CombatAction_Reply{
+				Ok:               out.Success,
+				StaminaRestored:  out.StaminaRestored,
+				ZonePurged:       out.ZonePurged,
+				ParryWindowEndMs: parryEndMs,
+				ActionMask:       uint64(cAct),
+				DefenseMask:      uint64(cDef),
+				Stamina:          cStam,
+				MaxStamina:       cMaxStam,
+				Poise:            cPoise,
+				MaxPoise:         cMaxPoise,
 			},
 		})
 
@@ -408,6 +684,10 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		}
 		a.eng.UpdateUnitPosition(uid, pos, true)
 		a.pushCombatStateIfChanged(uid)
+		a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+			Kind:   pbi.CombatPlayerEvent_HP_SYNC,
+			CharId: msg.Uid,
+		})
 		hp, maxHP, _, _ := a.eng.UnitStatus(uid)
 		ctx.Reply(&pbi.CombatRespawnReply{Ok: true, Hp: hp, MaxHp: maxHP})
 

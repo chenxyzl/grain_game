@@ -261,6 +261,14 @@ type Move_Nearby struct {
 	Hp            int32                  `protobuf:"varint,9,opt,name=hp,proto3" json:"hp,omitempty"`
 	MaxHp         int32                  `protobuf:"varint,10,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
 	MountId       uint32                 `protobuf:"varint,11,opt,name=mount_id,json=mountId,proto3" json:"mount_id,omitempty"`
+	Z             int32                  `protobuf:"zigzag32,12,opt,name=z,proto3" json:"z,omitempty"`
+	Yaw           float32                `protobuf:"fixed32,13,opt,name=yaw,proto3" json:"yaw,omitempty"`
+	ActionMask    uint64                 `protobuf:"varint,14,opt,name=action_mask,json=actionMask,proto3" json:"action_mask,omitempty"`
+	DefenseMask   uint64                 `protobuf:"varint,15,opt,name=defense_mask,json=defenseMask,proto3" json:"defense_mask,omitempty"`
+	Poise         int32                  `protobuf:"varint,16,opt,name=poise,proto3" json:"poise,omitempty"`
+	MaxPoise      int32                  `protobuf:"varint,17,opt,name=max_poise,json=maxPoise,proto3" json:"max_poise,omitempty"`
+	Stamina       int32                  `protobuf:"varint,18,opt,name=stamina,proto3" json:"stamina,omitempty"`
+	MaxStamina    int32                  `protobuf:"varint,19,opt,name=max_stamina,json=maxStamina,proto3" json:"max_stamina,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -368,6 +376,62 @@ func (x *Move_Nearby) GetMaxHp() int32 {
 func (x *Move_Nearby) GetMountId() uint32 {
 	if x != nil {
 		return x.MountId
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetZ() int32 {
+	if x != nil {
+		return x.Z
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetYaw() float32 {
+	if x != nil {
+		return x.Yaw
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetActionMask() uint64 {
+	if x != nil {
+		return x.ActionMask
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetDefenseMask() uint64 {
+	if x != nil {
+		return x.DefenseMask
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetPoise() int32 {
+	if x != nil {
+		return x.Poise
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetMaxPoise() int32 {
+	if x != nil {
+		return x.MaxPoise
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetStamina() int32 {
+	if x != nil {
+		return x.Stamina
+	}
+	return 0
+}
+
+func (x *Move_Nearby) GetMaxStamina() int32 {
+	if x != nil {
+		return x.MaxStamina
 	}
 	return 0
 }
@@ -638,12 +702,12 @@ var File_ret_move_proto protoreflect.FileDescriptor
 
 const file_ret_move_proto_rawDesc = "" +
 	"\n" +
-	"\x0eret/move.proto\x12\x03ret\x1a\x11ret/options.proto\"\x8d\x06\n" +
+	"\x0eret/move.proto\x12\x03ret\x1a\x11ret/options.proto\"\xdf\a\n" +
 	"\x04Move\x1aF\n" +
 	"\aRequest\x12\x0e\n" +
 	"\x02dx\x18\x01 \x01(\x11R\x02dx\x12\x0e\n" +
 	"\x02dy\x18\x02 \x01(\x11R\x02dy\x12\x1b\n" +
-	"\tinput_seq\x18\x03 \x01(\x04R\binputSeq\x1a\xfc\x01\n" +
+	"\tinput_seq\x18\x03 \x01(\x04R\binputSeq\x1a\xce\x03\n" +
 	"\x06Nearby\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x10\n" +
 	"\x03npc\x18\x02 \x01(\bR\x03npc\x12\f\n" +
@@ -656,7 +720,17 @@ const file_ret_move_proto_rawDesc = "" +
 	"\x02hp\x18\t \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\n" +
 	" \x01(\x05R\x05maxHp\x12\x19\n" +
-	"\bmount_id\x18\v \x01(\rR\amountId\x1a\xbd\x03\n" +
+	"\bmount_id\x18\v \x01(\rR\amountId\x12\f\n" +
+	"\x01z\x18\f \x01(\x11R\x01z\x12\x10\n" +
+	"\x03yaw\x18\r \x01(\x02R\x03yaw\x12\x1f\n" +
+	"\vaction_mask\x18\x0e \x01(\x04R\n" +
+	"actionMask\x12!\n" +
+	"\fdefense_mask\x18\x0f \x01(\x04R\vdefenseMask\x12\x14\n" +
+	"\x05poise\x18\x10 \x01(\x05R\x05poise\x12\x1b\n" +
+	"\tmax_poise\x18\x11 \x01(\x05R\bmaxPoise\x12\x18\n" +
+	"\astamina\x18\x12 \x01(\x05R\astamina\x12\x1f\n" +
+	"\vmax_stamina\x18\x13 \x01(\x05R\n" +
+	"maxStamina\x1a\xbd\x03\n" +
 	"\x05Reply\x12\f\n" +
 	"\x01x\x18\x01 \x01(\x11R\x01x\x12\f\n" +
 	"\x01y\x18\x02 \x01(\x11R\x01y\x12\x18\n" +

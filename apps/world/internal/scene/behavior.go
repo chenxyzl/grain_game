@@ -1,8 +1,10 @@
 package scene
 
 import (
+	"context"
 	"errors"
 	"github.com/chenxyzl/grain"
+	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/anticheat"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
@@ -17,6 +19,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+)
+
+const (
+	avatarCombatAskTimeout = 5 * time.Second
+	codeBadRequest         = int32(400)
+	codeForbidden          = int32(403)
+	codeNotFound           = int32(404)
+	codeConflict           = int32(409)
+	codeInternalError      = int32(500)
+	codeUnavailable        = int32(503)
 )
 
 // behavior 是玩家 Avatar 与巡逻 NPC 共用的移动/同步行为 Actor（挂载在不同 Grain Kind 下）：
@@ -43,8 +55,14 @@ type behavior struct {
 	npcHP       int32
 	npcMaxHP    int32
 	npcDead     bool
+	z           int32
+	yaw         float32
 	actionMask  combat.ActionFlag
 	defenseMask combat.DefenseFlag
+	stamina     int32
+	maxStamina  int32
+	poise       int32
+	maxPoise    int32
 	detector    *anticheat.CharacterDetector
 }
 
@@ -195,6 +213,14 @@ func (b *behavior) Receive(ctx grain.Context) {
 	if cs, yes := ctx.Message().(*pbi.CombatStateSync); yes && err == nil && cs.Uid == id && cs.Npc == b.npc {
 		b.actionMask = combat.ActionFlag(cs.ActionMask)
 		b.defenseMask = combat.DefenseFlag(cs.DefenseMask)
+		b.stamina = cs.Stamina
+		b.maxStamina = cs.MaxStamina
+		b.poise = cs.Poise
+		b.maxPoise = cs.MaxPoise
+		return
+	}
+	if ac, yes := ctx.Message().(*pbi.AvatarCombatRPC); yes {
+		ctx.Reply(b.handleAvatarCombatRPC(id, err, ac))
 		return
 	}
 	if lv, yes := ctx.Message().(*pbi.SceneLeave); yes {
@@ -344,6 +370,14 @@ func (b *behavior) Receive(ctx grain.Context) {
 		MaxHp:           maxHP,
 		MountId:         mountID,
 		NoUnitCollision: noUnitCollision,
+		Z:               b.z,
+		Yaw:             b.yaw,
+		ActionMask:      uint64(b.actionMask),
+		DefenseMask:     uint64(b.defenseMask),
+		Poise:           b.poise,
+		MaxPoise:        b.maxPoise,
+		Stamina:         b.stamina,
+		MaxStamina:      b.maxStamina,
 	})
 	if err != nil {
 		ctx.ReplyError(err)
@@ -357,4 +391,196 @@ func (b *behavior) Receive(ctx grain.Context) {
 }
 func valid(r *pbi.SceneMove) bool {
 	return r != nil && r.Input != nil && r.SpeedCm > 0 && r.SpeedCm <= 2000 && r.Revision > 0
+}
+
+// handleAvatarCombatRPC executes high-frequency ROUTE_AVATAR combat RPCs directly inside
+// World AvatarActor -> same-World CombatActor with strict conn_gen generation validation.
+func (b *behavior) handleAvatarCombatRPC(id uint64, idErr error, msg *pbi.AvatarCombatRPC) *ret.ReplyPack {
+	req := msg.GetReq()
+	reply := &ret.ReplyPack{}
+	if req != nil {
+		reply.Sn = req.Sn
+		reply.RpcId = req.RpcId
+	}
+	if idErr != nil || msg == nil || req == nil || b.npc || msg.Uid != id {
+		reply.Code = codeBadRequest
+		reply.Msg = "invalid avatar combat request"
+		return reply
+	}
+	if msg.ConnGen > 0 {
+		if msg.ConnGen < b.connGen {
+			reply.Code = codeForbidden
+			reply.Msg = "stale connection generation"
+			return reply
+		}
+		b.connGen = msg.ConnGen
+	}
+	sys := b.System()
+	if sys == nil {
+		reply.Code = codeUnavailable
+		reply.Msg = "world combat actor unavailable"
+		return reply
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), avatarCombatAskTimeout)
+	defer cancel()
+
+	marshalOK := func(m proto.Message) *ret.ReplyPack {
+		raw, err := proto.Marshal(m)
+		if err != nil {
+			reply.Code = codeInternalError
+			reply.Msg = "marshal combat reply failed"
+			return reply
+		}
+		reply.Code = 0
+		reply.Data = raw
+		return reply
+	}
+
+	switch req.RpcId {
+	case int32(ret.Rpc_SelectTarget):
+		var in ret.SelectTarget_Request
+		if proto.Unmarshal(req.Data, &in) != nil || in.TargetId == 0 {
+			reply.Code = codeBadRequest
+			reply.Msg = "target_id required"
+			return reply
+		}
+		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, sys, b.worldID, &pbi.CombatSelectTarget{
+			Uid: id, TargetId: in.TargetId, Npc: in.Npc,
+		})
+		if err != nil {
+			reply.Code = codeUnavailable
+			reply.Msg = err.Error()
+			return reply
+		}
+		if !rep.Ok {
+			reply.Code = codeBadRequest
+			reply.Msg = rep.Msg
+			return reply
+		}
+		return marshalOK(&ret.SelectTarget_Reply{TargetId: in.TargetId, Npc: in.Npc})
+
+	case int32(ret.Rpc_CastSkill):
+		var in ret.CastSkill_Request
+		if proto.Unmarshal(req.Data, &in) != nil || in.SkillId == 0 {
+			reply.Code = codeBadRequest
+			reply.Msg = "skill_id required"
+			return reply
+		}
+		if b.stats.MountID() != 0 && combat.IsOffensiveSkillID(in.SkillId) {
+			reply.Code = codeConflict
+			reply.Msg = "cannot attack while mounted"
+			return reply
+		}
+		if in.AimYaw != 0 {
+			b.yaw = in.AimYaw
+		}
+		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatCastReply](ctx, sys, b.worldID, &pbi.CombatCastSkill{
+			Uid:         id,
+			SkillId:     in.SkillId,
+			CastId:      in.CastId,
+			AimX:        in.AimX,
+			AimY:        in.AimY,
+			AimYaw:      in.AimYaw,
+			ChargeMs:    in.ChargeMs,
+			ClientTsMs:  in.ClientTsMs,
+			ChainSlot:   in.ChainSlot,
+			ClientRttMs: msg.ClientRttMs,
+			FromAvatar:  true,
+		})
+		if err != nil {
+			reply.Code = codeUnavailable
+			reply.Msg = err.Error()
+			return reply
+		}
+		if !rep.Ok || rep.Result == nil {
+			reply.Code = codeBadRequest
+			reply.Msg = rep.Msg
+			return reply
+		}
+		return marshalOK(rep.Result)
+
+	case int32(ret.Rpc_CombatAction):
+		var in ret.CombatAction_Request
+		if proto.Unmarshal(req.Data, &in) != nil {
+			reply.Code = codeBadRequest
+			reply.Msg = "invalid combat action payload"
+			return reply
+		}
+		if in.AimYaw != 0 {
+			b.yaw = in.AimYaw
+		}
+		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatActionReply](ctx, sys, b.worldID, &pbi.CombatActionReq{
+			Uid:         id,
+			ActionType:  in.ActionType,
+			AimYaw:      in.AimYaw,
+			ClientTsMs:  in.ClientTsMs,
+			ClientRttMs: msg.ClientRttMs,
+		})
+		if err != nil {
+			reply.Code = codeUnavailable
+			reply.Msg = err.Error()
+			return reply
+		}
+		if !rep.Ok || rep.Result == nil {
+			reply.Code = codeBadRequest
+			reply.Msg = rep.Msg
+			return reply
+		}
+		return marshalOK(rep.Result)
+
+	case int32(ret.Rpc_Respawn):
+		spawnPos := point{X: 0, Y: 0}
+		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatRespawnReply](ctx, sys, b.worldID, &pbi.CombatRespawn{
+			Uid: id, X: spawnPos.X, Y: spawnPos.Y,
+		})
+		if err != nil {
+			reply.Code = codeUnavailable
+			reply.Msg = err.Error()
+			return reply
+		}
+		if !rep.Ok {
+			reply.Code = codeBadRequest
+			reply.Msg = rep.Msg
+			return reply
+		}
+		rx, ry := spawnPos.X, spawnPos.Y
+		if !b.busy {
+			b.busy = true
+			if !b.last.IsZero() {
+				_ = b.leave(id)
+			}
+			if out, rErr := b.route(&pbi.SceneMove{
+				Uid:         id,
+				Npc:         false,
+				Revision:    max(uint64(1), b.revision),
+				SpeedCm:     max(uint32(600), b.speed),
+				Input:       &ret.Move_Request{},
+				ConnGen:     b.connGen,
+				HasSpawn:    true,
+				SpawnX:      spawnPos.X,
+				SpawnY:      spawnPos.Y,
+				Teleport:    true,
+				WeaponModel: b.stats.WeaponModel(),
+				Faction:     b.stats.Faction(),
+				Hp:          rep.Hp,
+				MaxHp:       rep.MaxHp,
+				MountId:     b.stats.MountID(),
+			}); rErr == nil && out != nil {
+				rx, ry = out.X, out.Y
+				b.syncCombatPosition(id, false, out)
+				if strings.HasPrefix(b.Self().Name(), "c:") {
+					if pRef, pErr := sys.ClusterRef(common.PlayerKind, b.Self().Name()); pErr == nil {
+						pRef.Tell(&pbi.MoveSync{CharacterId: int64(id), Move: out})
+					}
+				}
+			}
+			b.busy = false
+		}
+		return marshalOK(&ret.Respawn_Reply{Hp: rep.Hp, MaxHp: rep.MaxHp, X: rx, Y: ry})
+
+	default:
+		reply.Code = codeNotFound
+		reply.Msg = "unsupported avatar combat rpc"
+		return reply
+	}
 }

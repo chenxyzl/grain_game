@@ -576,6 +576,74 @@ func (c *Engine) UnitCombatState(id world.ID) (actionMask ActionFlag, defenseMas
 	return u.State.ActionMask, u.State.DefenseMask, u.Resources.Stamina, u.Resources.MaxStamina, u.Resources.Poise, u.Resources.MaxPoise, true
 }
 
+// UnitVisualSnapshot 返回用于 CombatEventPush 增量推送的单单位只读状态快照（含强制运动与动画覆写）。
+type UnitVisualSnapshot struct {
+	Pos          world.Point
+	Z            int32
+	Yaw          float64
+	HP           int32
+	MaxHP        int32
+	ActionMask   ActionFlag
+	DefenseMask  DefenseFlag
+	Stamina      int32
+	MaxStamina   int32
+	Poise        int32
+	MaxPoise     int32
+	CueAnim      CueAnimOverride
+	ActiveMotion *ActiveMotion
+}
+
+// UnitVisualState 返回单位的完整视觉与同步快照，供 CombatActor 生成按 SyncScope 裁剪的 CombatEventPush。
+func (c *Engine) UnitVisualState(id world.ID) (UnitVisualSnapshot, bool) {
+	u, exists := c.units[id]
+	if !exists {
+		return UnitVisualSnapshot{}, false
+	}
+	snap := UnitVisualSnapshot{
+		Pos:         u.Pos,
+		Z:           u.Z,
+		Yaw:         u.Yaw,
+		HP:          u.Stats.CurrentHP,
+		MaxHP:       u.Stats.MaxHP,
+		ActionMask:  u.State.ActionMask,
+		DefenseMask: u.State.DefenseMask,
+		Stamina:     u.Resources.Stamina,
+		MaxStamina:  u.Resources.MaxStamina,
+		Poise:       u.Resources.Poise,
+		MaxPoise:    u.Resources.MaxPoise,
+		CueAnim:     u.State.CueAnim,
+	}
+	if active := u.Motion.Active(); len(active) > 0 {
+		// 选择最高优先级的活跃强制运动同步给客户端做快进插值
+		best := active[0]
+		for _, m := range active[1:] {
+			if m.Priority > best.Priority {
+				best = m
+			}
+		}
+		cp := best
+		snap.ActiveMotion = &cp
+	}
+	return snap, true
+}
+
+// NearbyPlayerIDs 返回以 center 为圆心、radiusCm 范围内的全部玩家单位 ID（不含 NPC），用于 CombatEventPush 扇出。
+func (c *Engine) NearbyPlayerIDs(center world.Point, radiusCm int32) []world.ID {
+	r2 := int64(radiusCm) * int64(radiusCm)
+	var out []world.ID
+	for _, u := range c.units {
+		if u == nil || u.ID.NPC {
+			continue
+		}
+		dx := int64(u.Pos.X - center.X)
+		dy := int64(u.Pos.Y - center.Y)
+		if dx*dx+dy*dy <= r2 {
+			out = append(out, u.ID)
+		}
+	}
+	return out
+}
+
 func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
 	u, exists := c.units[id]
 	if !exists {

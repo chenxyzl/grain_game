@@ -59,6 +59,20 @@ static func str_field(buf: PackedByteArray, tag: int, text: String):
 		return
 	bytes_field(buf, tag, text.to_utf8_buffer())
 
+static func float_field(buf: PackedByteArray, tag: int, val: float):
+	if val == 0.0:
+		return
+	put(buf, (tag << 3) | 5)
+	var fb := PackedByteArray()
+	fb.resize(4)
+	fb.encode_float(0, val)
+	buf.append_array(fb)
+
+static func decode_float32(raw) -> float:
+	if raw is PackedByteArray and raw.size() == 4:
+		return raw.decode_float(0)
+	return 0.0
+
 static func request(sn: int, rpc: int, payload: PackedByteArray) -> PackedByteArray:
 	var buf := PackedByteArray()
 	field(buf, 1, sn)
@@ -119,10 +133,32 @@ static func select_target_req(target_id: int, is_npc: bool) -> PackedByteArray:
 		field(buf, 2, 1)
 	return buf
 
-static func cast_skill_req(skill_id: int, cast_id: String) -> PackedByteArray:
+static func cast_skill_req(skill_id: int, cast_id: String, aim_x := 0, aim_y := 0, aim_yaw := 0.0, charge_ms := 0, client_ts_ms := 0, chain_slot := 0) -> PackedByteArray:
 	var buf := PackedByteArray()
 	field(buf, 1, skill_id)
 	str_field(buf, 2, cast_id)
+	if aim_x != 0:
+		field(buf, 3, encode_zigzag64(aim_x))
+	if aim_y != 0:
+		field(buf, 4, encode_zigzag64(aim_y))
+	if aim_yaw != 0.0:
+		float_field(buf, 5, aim_yaw)
+	if charge_ms > 0:
+		field(buf, 6, charge_ms)
+	if client_ts_ms > 0:
+		field(buf, 7, client_ts_ms)
+	if chain_slot > 0:
+		field(buf, 8, chain_slot)
+	return buf
+
+static func combat_action_req(action_type: int, aim_yaw := 0.0, client_ts_ms := 0) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if action_type > 0:
+		field(buf, 1, action_type)
+	if aim_yaw != 0.0:
+		float_field(buf, 2, aim_yaw)
+	if client_ts_ms > 0:
+		field(buf, 3, client_ts_ms)
 	return buf
 
 static func quest_id_req(quest_id: String) -> PackedByteArray:
@@ -339,6 +375,100 @@ static func decode_cast_skill_reply(payload: PackedByteArray) -> Dictionary:
 		"caster_max_hp": int(f.get(10, 0)),
 		"counter_damage": int(f.get(11, 0)),
 		"caster_dead": int(f.get(12, 0)) == 1,
+		"hitstop_ms": int(f.get(13, 0)),
+		"poise_damaged": int(f.get(14, 0)),
+		"target_broken": int(f.get(15, 0)) == 1,
+		"empowered": int(f.get(16, 0)) == 1,
+		"action_mask": int(f.get(17, 0)),
+		"defense_mask": int(f.get(18, 0)),
+		"stamina": int(f.get(19, 0)),
+		"max_stamina": int(f.get(20, 0)),
+		"poise": int(f.get(21, 0)),
+		"max_poise": int(f.get(22, 0)),
+	}
+
+static func decode_combat_action_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"ok": int(f.get(1, 0)) == 1,
+		"stamina_restored": int(f.get(2, 0)),
+		"zone_purged": int(f.get(3, 0)) == 1,
+		"parry_window_end_ms": int(f.get(4, 0)),
+		"action_mask": int(f.get(5, 0)),
+		"defense_mask": int(f.get(6, 0)),
+		"stamina": int(f.get(7, 0)),
+		"max_stamina": int(f.get(8, 0)),
+		"poise": int(f.get(9, 0)),
+		"max_poise": int(f.get(10, 0)),
+	}
+
+static func decode_combat_buff_brief(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"effect_id": decode_string(f.get(1, PackedByteArray())),
+		"stacks": int(f.get(2, 1)),
+		"expires_at_ms": int(f.get(3, 0)),
+		"cue_id": int(f.get(4, 0)),
+		"hostile": int(f.get(5, 0)) == 1,
+		"sync_scope": int(f.get(6, 0)),
+	}
+
+static func decode_combat_motion_push(raw: PackedByteArray) -> Dictionary:
+	if raw.is_empty():
+		return {}
+	var f := new().decode(raw)
+	return {
+		"motion_type": int(f.get(1, 0)),
+		"dest_x": signed(int(f.get(2, 0))),
+		"dest_y": signed(int(f.get(3, 0))),
+		"dest_z": signed(int(f.get(4, 0))),
+		"speed_cm": int(f.get(5, 0)),
+		"vel_z": int(f.get(6, 0)),
+		"duration_ms": int(f.get(7, 0)),
+	}
+
+static func decode_combat_event_item(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw, true)
+	var buffs := []
+	for braw in f.get(20, []):
+		buffs.append(decode_combat_buff_brief(braw))
+	var motion_arr = f.get(21, [])
+	var motion := {}
+	if motion_arr is Array and not motion_arr.is_empty():
+		motion = decode_combat_motion_push(motion_arr[motion_arr.size() - 1])
+	return {
+		"kind": int(f.get(1, 0)),
+		"source_id": int(f.get(2, 0)),
+		"source_npc": int(f.get(3, 0)) == 1,
+		"target_id": int(f.get(4, 0)),
+		"target_npc": int(f.get(5, 0)) == 1,
+		"skill_id": int(f.get(6, 0)),
+		"damage": int(f.get(7, 0)),
+		"healed": int(f.get(8, 0)),
+		"poise_damaged": int(f.get(9, 0)),
+		"hitstop_ms": int(f.get(10, 0)),
+		"cue_id": int(f.get(11, 0)),
+		"action_mask": int(f.get(12, 0)),
+		"defense_mask": int(f.get(13, 0)),
+		"stamina": int(f.get(14, 0)),
+		"max_stamina": int(f.get(15, 0)),
+		"poise": int(f.get(16, 0)),
+		"max_poise": int(f.get(17, 0)),
+		"hp": int(f.get(18, 0)),
+		"max_hp": int(f.get(19, 0)),
+		"buffs": buffs,
+		"motion": motion,
+		"cue_anim": int(f.get(22, 0)),
+	}
+
+static func decode_combat_event_push(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var events := []
+	for eraw in f.get(2, []):
+		events.append(decode_combat_event_item(eraw))
+	return {
+		"server_ts_ms": int(f.get(1, 0)),
+		"events": events,
 	}
 
 static func decode_respawn_reply(payload: PackedByteArray) -> Dictionary:
@@ -499,6 +629,14 @@ static func _decode_nearby_proto(raw: PackedByteArray) -> Dictionary:
 		"hp": signed(int(f.get(9, 0))),
 		"max_hp": signed(int(f.get(10, 0))),
 		"mount_id": int(f.get(11, 0)),
+		"z": signed(int(f.get(12, 0))),
+		"yaw": decode_float32(f.get(13, PackedByteArray())),
+		"action_mask": int(f.get(14, 0)),
+		"defense_mask": int(f.get(15, 0)),
+		"poise": int(f.get(16, 0)),
+		"max_poise": int(f.get(17, 0)),
+		"stamina": int(f.get(18, 0)),
+		"max_stamina": int(f.get(19, 0)),
 		"has_appearance": has_app,
 		"has_hp": has_hp,
 		"tier2_lite": false,
@@ -749,6 +887,7 @@ func decode(buf: PackedByteArray, repeated := false) -> Dictionary:
 			5:
 				if offset + 4 > data.size():
 					return {}
+				fields[tag] = data.slice(offset, offset + 4)
 				offset += 4
 			_:
 				return {}
