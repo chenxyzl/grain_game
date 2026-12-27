@@ -164,11 +164,6 @@ message CombatUpsertUnit {
   bool update_stats_only = 11;
 }
 
-message CombatLearnSkill {
-  uint64 uid = 1;
-  uint32 skill_id = 2;
-}
-
 message CombatSelectTarget {
   uint64 uid = 1;
   uint64 target_id = 2;
@@ -217,22 +212,28 @@ message CombatUnitStatusReply {
   bool dead = 4;
 }
 
-// Applies consumable item effects (healing / attack buff) directly on World CombatActor.
-message CombatApplyItemEffect {
+// Applies a catalog CombatEffect by ID (consumable potions/elixirs, quest triggers, etc.) on World CombatActor.
+message CombatApplyEffectByID {
   uint64 uid = 1;
-  int32 heal_amount = 2;
-  int32 buff_attack_bonus = 3;
-  int32 buff_duration_sec = 4;
-  uint32 effect_source_id = 5;
+  string effect_id = 2;
 }
 
-message CombatApplyItemEffectReply {
+message CombatApplyEffectReply {
   bool ok = 1;
   string msg = 2;
   int32 healed = 3;
   int32 hp = 4;
   int32 max_hp = 5;
   bool buff_applied = 6;
+}
+
+// Syncs authoritative skill progression (learned skills, active talent effect IDs, long cooldowns)
+// from PlayerActor (ISkill) to World CombatActor on login/register and progression updates.
+message CombatSyncSkillProfile {
+  uint64 uid = 1;
+  repeated uint32 learned_skill_ids = 2;
+  repeated string talent_effect_ids = 3;
+  map<uint32, int64> long_cooldown_ready_at_ms = 4;
 }
 
 // Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.

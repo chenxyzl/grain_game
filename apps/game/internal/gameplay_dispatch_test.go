@@ -116,12 +116,6 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 				a.eng.SetUnitFaction(id, msg.Faction)
 			}
 		}
-	case *pbi.CombatLearnSkill:
-		if err := a.eng.LearnSkill(world.ID{Number: msg.Uid}, msg.SkillId); err != nil {
-			ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
-			return
-		}
-		ctx.Reply(&pbi.CombatOpReply{Ok: true})
 	case *pbi.CombatSelectTarget:
 		if err := a.eng.SelectTarget(world.ID{Number: msg.Uid}, world.ID{Number: msg.TargetId, NPC: msg.Npc}); err != nil {
 			ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
@@ -177,20 +171,34 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 	case *pbi.CombatUnitStatusReq:
 		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
 		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
-	case *pbi.CombatApplyItemEffect:
-		res, err := a.eng.ApplyItemEffect(
+	case *pbi.CombatSyncSkillProfile:
+		uid := world.ID{Number: msg.Uid}
+		longCDs := make(map[uint32]time.Time, len(msg.LongCooldownReadyAtMs))
+		for sid, tsMs := range msg.LongCooldownReadyAtMs {
+			if tsMs > 0 {
+				longCDs[sid] = time.UnixMilli(tsMs).UTC()
+			}
+		}
+		if err := a.eng.SyncUnitSkillProfile(uid, msg.LearnedSkillIds, msg.TalentEffectIds, longCDs, time.Now().UTC()); err != nil {
+			if ctx.Sender() != nil {
+				ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
+			}
+			return
+		}
+		if ctx.Sender() != nil {
+			ctx.Reply(&pbi.CombatOpReply{Ok: true})
+		}
+	case *pbi.CombatApplyEffectByID:
+		res, err := a.eng.ApplyConsumableEffectByID(
 			world.ID{Number: msg.Uid},
-			msg.EffectSourceId,
-			msg.HealAmount,
-			msg.BuffAttackBonus,
-			time.Duration(msg.BuffDurationSec)*time.Second,
+			msg.EffectId,
 			time.Now().UTC(),
 		)
 		if err != nil {
-			ctx.Reply(&pbi.CombatApplyItemEffectReply{Ok: false, Msg: err.Error()})
+			ctx.Reply(&pbi.CombatApplyEffectReply{Ok: false, Msg: err.Error()})
 			return
 		}
-		ctx.Reply(&pbi.CombatApplyItemEffectReply{
+		ctx.Reply(&pbi.CombatApplyEffectReply{
 			Ok:          true,
 			Healed:      res.Healed,
 			Hp:          res.CurrentHP,

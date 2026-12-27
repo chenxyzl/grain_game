@@ -199,7 +199,10 @@ func TestBagUseRegistryCategorySubTypeHandlersWithRollbackAndCooldown(t *testing
 	}
 	healCall := &iface.ClientCall{
 		ApplyCombatEffect: func(_ context.Context, req iface.CombatItemEffectRequest) (*iface.CombatItemEffectReply, error) {
-			return &iface.CombatItemEffectReply{Healed: req.HealAmount, CurrentHP: 850, MaxHP: 1000}, nil
+			if req.EffectID != "eff_potion_heal" {
+				return nil, errors.New("unexpected combat effect id: " + req.EffectID)
+			}
+			return &iface.CombatItemEffectReply{Healed: 250, CurrentHP: 850, MaxHP: 1000}, nil
 		},
 	}
 	resHeal, err := bagMod.Use(ctx, healCall, iface.ItemUseRequest{ItemUID: potUID, Count: 1})

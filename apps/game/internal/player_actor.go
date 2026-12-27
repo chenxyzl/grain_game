@@ -18,6 +18,7 @@ import (
 	"grain_game/apps/game/internal/impl/mount"
 	"grain_game/apps/game/internal/impl/quest"
 	"grain_game/apps/game/internal/impl/reddot"
+	"grain_game/apps/game/internal/impl/skill"
 	"grain_game/apps/game/internal/impl/wallet"
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/config"
@@ -95,6 +96,7 @@ func NewPlayer() *Player {
 	p.RegisterModule[iface.IQuest](&quest.Quest{})
 	p.RegisterModule[iface.IMount](&mount.Mount{})
 	p.RegisterModule[iface.IAchievement](&achievement.Achievement{})
+	p.RegisterModule[iface.ISkill](&skill.Skill{})
 	p.RegisterModule[iface.IAttr](&attr.Attr{})
 	p.RegisterModule[iface.IMails](&mail.Mails{})
 	p.RegisterModule[iface.IRedDot](&reddot.RedDot{})

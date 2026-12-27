@@ -461,15 +461,29 @@ type EffectDef struct {
 	Hostile            bool // 标记负面/敌对效果（用于进战判定与无敌过滤）
 }
 
-// ExpandPreset 将 Preset 展开合并进 EffectDef 副本，确保后续运行期零查表。
+// ExpandPreset 将内置默认 Preset 展开合并进 EffectDef 副本。
 func (d EffectDef) ExpandPreset() EffectDef {
+	return expandEffectPresetFromMap(d, defaultStatePresets)
+}
+
+func (c *Engine) expandEffectPreset(d EffectDef) EffectDef {
+	if len(c.presets) > 0 {
+		return expandEffectPresetFromMap(d, c.presets)
+	}
+	return expandEffectPresetFromMap(d, defaultStatePresets)
+}
+
+func expandEffectPresetFromMap(d EffectDef, presets map[StatePresetID]StatePresetDef) EffectDef {
 	out := d
 	if out.Preset == PresetNone {
 		return out
 	}
-	p, ok := ResolvePreset(out.Preset)
+	p, ok := presets[out.Preset]
 	if !ok {
-		return out
+		p, ok = defaultStatePresets[out.Preset]
+		if !ok {
+			return out
+		}
 	}
 	out.ActionFlags |= p.ActionFlags
 	out.DefenseFlags |= p.DefenseFlags

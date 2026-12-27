@@ -87,7 +87,7 @@ func (c *Engine) ApplyEffectDef(sourceID, targetID world.ID, rawDef EffectDef, n
 	}
 	c.pruneExpiredEffects(target, now)
 
-	def := rawDef.ExpandPreset()
+	def := c.expandEffectPreset(rawDef)
 
 	// 1. 无敌 / 全免控 / 单标签精细免疫 / 霸体完全免疫 / 定力免疫轻硬直判定。
 	if reason := c.checkEffectImmunity(target, def); reason != "" {

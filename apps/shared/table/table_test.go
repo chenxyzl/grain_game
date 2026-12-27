@@ -19,8 +19,20 @@ func TestReloadRealExcelTablesSplitSheetsAliasesIDSegmentsAndCrossChecks(t *test
 	}
 	tbl := table.Get()
 	if tbl == nil || tbl.ItemTable == nil || tbl.EffectTable == nil || tbl.DropTable == nil ||
-		tbl.ConditionTable == nil || tbl.ConstTable == nil || tbl.MailTable == nil {
-		t.Fatalf("expected all 6 tables loaded, got %+v", tbl)
+		tbl.ConditionTable == nil || tbl.ConstTable == nil || tbl.MailTable == nil ||
+		tbl.StatePresetTable == nil || tbl.CombatEffectTable == nil || tbl.AuraTable == nil ||
+		tbl.ReactionTable == nil || tbl.SkillTable == nil {
+		t.Fatalf("expected all tables loaded, got %+v", tbl)
+	}
+	if tbl.StatePresetTable.Len() < 8 || tbl.CombatEffectTable.Len() < 15 || tbl.AuraTable.Len() < 1 || tbl.ReactionTable.Len() < 2 || tbl.SkillTable.Len() < 9 {
+		t.Fatalf("unexpected combat table counts: presets=%d effects=%d auras=%d reactions=%d skills=%d",
+			tbl.StatePresetTable.Len(), tbl.CombatEffectTable.Len(), tbl.AuraTable.Len(), tbl.ReactionTable.Len(), tbl.SkillTable.Len())
+	}
+	if healEff := tbl.EffectTable.GetById(2); healEff == nil || healEff.GetCombatEffectId() != "eff_potion_heal" {
+		t.Fatalf("expected effect 2 linked to eff_potion_heal, got %+v", healEff)
+	}
+	if furyEff := tbl.EffectTable.GetById(3); furyEff == nil || furyEff.GetCombatEffectId() != "eff_fury_elixir" {
+		t.Fatalf("expected effect 3 linked to eff_fury_elixir, got %+v", furyEff)
 	}
 	if tbl.ConditionTable.Len() < 8 || tbl.ConstTable.GetInt64(table.ConstStarterGold, 0) != 200 || tbl.MailTable.GetById(1) == nil {
 		t.Fatalf("unexpected condition/const/mail table contents: cond=%d gold=%d mail1=%+v",
@@ -82,12 +94,19 @@ func TestReloadRejectsBrokenForeignKeyAndMalformedTemplateID(t *testing.T) {
 	copyTables := func(t *testing.T) string {
 		t.Helper()
 		tmp := t.TempDir()
-		for _, name := range []string{"别名.xlsx", "物品.xlsx", "效果.xlsx", "掉落包.xlsx", "条件.xlsx", "常量.xlsx", "邮件.xlsx"} {
-			raw, err := os.ReadFile(filepath.Join("../../../table", name))
+		entries, err := os.ReadDir("../../../table")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".xlsx") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join("../../../table", e.Name()))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(tmp, name), raw, 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(tmp, e.Name()), raw, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -217,5 +236,91 @@ func TestMonsterTableRejectsSafeZoneSpawnAndLoadsWildRoster(t *testing.T) {
 	_ = f.Close()
 	if err := table.Reload(tmp); err == nil {
 		t.Fatal("expected table.Reload to reject monster spawning inside capital safe zone")
+	}
+}
+
+func TestCombatTablesFailFastChecks(t *testing.T) {
+	t.Cleanup(table.ResetForTest)
+
+	copyAll := func(t *testing.T) string {
+		t.Helper()
+		tmp := t.TempDir()
+		entries, err := os.ReadDir("../../../table")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".xlsx") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join("../../../table", e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tmp, e.Name()), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tmp
+	}
+	mutateCell := func(t *testing.T, dir, file, sheet, cell string, val any) {
+		t.Helper()
+		p := filepath.Join(dir, file)
+		f, err := excelize.OpenFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetCellValue(sheet, cell, val); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Save(); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+	}
+
+	// 1. Missing CombatEffect FK in 技能.xlsx (col V = hitEffectIds, row 7 = skill 1)
+	tmp1 := copyAll(t)
+	mutateCell(t, tmp1, "技能.xlsx", "技能", "V7", "eff_missing_fk")
+	if err := table.Reload(tmp1); err == nil || !strings.Contains(err.Error(), "missing combat effect") {
+		t.Fatalf("expected missing combat effect FK error, got %v", err)
+	}
+
+	// 2. Missing StatePreset FK in 战斗效果.xlsx (col F = preset, row 7 = eff_slash_dmg)
+	tmp2 := copyAll(t)
+	mutateCell(t, tmp2, "战斗效果.xlsx", "战斗效果", "F7", "preset_missing_fk")
+	if err := table.Reload(tmp2); err == nil || !strings.Contains(err.Error(), "missing state preset") {
+		t.Fatalf("expected missing state preset FK error, got %v", err)
+	}
+
+	// 3. 0-ICD trigger cycle in 战斗效果.xlsx (col S = triggerSpec, row 7 eff_slash_dmg <-> row 10 eff_pyroblast_dmg)
+	tmp3 := copyAll(t)
+	mutateCell(t, tmp3, "战斗效果.xlsx", "战斗效果", "S7", "on_hit_dealt:self:0:eff_pyroblast_dmg")
+	mutateCell(t, tmp3, "战斗效果.xlsx", "战斗效果", "S10", "on_hit_dealt:self:0:eff_slash_dmg")
+	if err := table.Reload(tmp3); err == nil || !strings.Contains(err.Error(), "0-ICD trigger cycle") {
+		t.Fatalf("expected 0-ICD trigger cycle error, got %v", err)
+	}
+
+	// 4. Aura child effect must be infinite (光环.xlsx col L = childEffectId, row 7 = aura 60001)
+	tmp4 := copyAll(t)
+	mutateCell(t, tmp4, "光环.xlsx", "光环", "L7", "eff_battle_cry")
+	if err := table.Reload(tmp4); err == nil || !strings.Contains(err.Error(), `durationType="infinite"`) {
+		t.Fatalf("expected aura child infinite duration error, got %v", err)
+	}
+
+	// 5. No-healer static guard: non-selfOnly player skill with heal effect MUST be rejected (col V = hitEffectIds, row 7 = skill 1)
+	tmp5 := copyAll(t)
+	mutateCell(t, tmp5, "技能.xlsx", "技能", "V7", "eff_mend_self")
+	if err := table.Reload(tmp5); err == nil || !strings.Contains(err.Error(), "no-healer guard") {
+		t.Fatalf("expected no-healer guard error on skill, got %v", err)
+	}
+
+	// 6. No-healer static guard: friendly aura with periodic heal effect MUST be rejected when isSceneMechanism == false
+	// Row 29 of 战斗效果.xlsx is eff_holy_aura_child; col N = periodicOpKind, col O = periodicValue.
+	tmp6 := copyAll(t)
+	mutateCell(t, tmp6, "战斗效果.xlsx", "战斗效果", "N29", "heal")
+	mutateCell(t, tmp6, "战斗效果.xlsx", "战斗效果", "O29", 50)
+	if err := table.Reload(tmp6); err == nil || !strings.Contains(err.Error(), "no-healer guard") {
+		t.Fatalf("expected no-healer guard error on friendly aura, got %v", err)
 	}
 }

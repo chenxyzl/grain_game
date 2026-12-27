@@ -166,6 +166,7 @@ func (a *combatActor) Receive(ctx grain.Context) {
 		if a.handingOver || a.handoverCommitted || a.eng == nil {
 			return
 		}
+		a.eng.SyncCatalogIfUpdated()
 		now := time.Now().UTC()
 		a.eng.RecordHistoryFrame(now)
 		a.eng.TickGAS(now)
@@ -325,13 +326,25 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 			}
 		}
 
-	case *pbi.CombatLearnSkill:
-		err := a.eng.LearnSkill(world.ID{Number: msg.Uid}, msg.SkillId)
-		if err != nil {
-			ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
+	case *pbi.CombatSyncSkillProfile:
+		uid := world.ID{Number: msg.Uid}
+		now := time.Now().UTC()
+		longCDs := make(map[uint32]time.Time, len(msg.LongCooldownReadyAtMs))
+		for sid, tsMs := range msg.LongCooldownReadyAtMs {
+			if tsMs > 0 {
+				longCDs[sid] = time.UnixMilli(tsMs).UTC()
+			}
+		}
+		if err := a.eng.SyncUnitSkillProfile(uid, msg.LearnedSkillIds, msg.TalentEffectIds, longCDs, now); err != nil {
+			if ctx.Sender() != nil {
+				ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
+			}
 			return
 		}
-		ctx.Reply(&pbi.CombatOpReply{Ok: true})
+		a.pushCombatStateIfChanged(uid)
+		if ctx.Sender() != nil {
+			ctx.Reply(&pbi.CombatOpReply{Ok: true})
+		}
 
 	case *pbi.CombatSelectTarget:
 		err := a.eng.SelectTarget(world.ID{Number: msg.Uid}, world.ID{Number: msg.TargetId, NPC: msg.Npc})
@@ -344,11 +357,7 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 	case *pbi.CombatCastSkill:
 		res, err := a.eng.CastSkill(world.ID{Number: msg.Uid}, msg.SkillId, msg.CastId, time.Now().UTC())
 		if err != nil {
-			a.pushCombatStateIfChanged(res.CasterID)
-		if !res.TargetID.NPC {
-			a.pushCombatStateIfChanged(res.TargetID)
-		}
-		ctx.Reply(&pbi.CombatCastReply{Ok: false, Msg: err.Error()})
+			ctx.Reply(&pbi.CombatCastReply{Ok: false, Msg: err.Error()})
 			return
 		}
 		if res.TargetID.NPC && res.Damage > 0 {
@@ -406,20 +415,15 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
 		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
 
-	case *pbi.CombatApplyItemEffect:
-		res, err := a.eng.ApplyItemEffect(
-			world.ID{Number: msg.Uid},
-			msg.EffectSourceId,
-			msg.HealAmount,
-			msg.BuffAttackBonus,
-			time.Duration(msg.BuffDurationSec)*time.Second,
-			time.Now().UTC(),
-		)
+	case *pbi.CombatApplyEffectByID:
+		uid := world.ID{Number: msg.Uid}
+		res, err := a.eng.ApplyConsumableEffectByID(uid, msg.EffectId, time.Now().UTC())
 		if err != nil {
-			ctx.Reply(&pbi.CombatApplyItemEffectReply{Ok: false, Msg: err.Error()})
+			ctx.Reply(&pbi.CombatApplyEffectReply{Ok: false, Msg: err.Error()})
 			return
 		}
-		ctx.Reply(&pbi.CombatApplyItemEffectReply{
+		a.pushCombatStateIfChanged(uid)
+		ctx.Reply(&pbi.CombatApplyEffectReply{
 			Ok:          true,
 			Healed:      res.Healed,
 			Hp:          res.CurrentHP,

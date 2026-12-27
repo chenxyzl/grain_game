@@ -177,44 +177,46 @@ const (
 // ActionFlag 第 1 层原子能力禁止位（uint64 位掩码 + 引用计数，逻辑 OR 生效）。
 type ActionFlag uint64
 
+const ActionNone ActionFlag = 0
+
 const (
-	ActionNone           ActionFlag = 0
-	ActionNoMove         ActionFlag = 1 << iota // 禁止自主移动
-	ActionNoTurn                                // 禁止自主转向
-	ActionNoJump                                // 封轻功 / 禁跳
-	ActionNoMount                               // 禁骑乘
-	ActionNoBasicAttack                         // 禁普攻（缴械）
-	ActionNoCastActive                          // 禁主动技能（沉默）
-	ActionNoCastMovement                        // 禁位移技能（定身/缚足）
-	ActionNoCastCleanse                         // 禁解控技能（压制/金身）
-	ActionNoUseItem                             // 禁使用道具（禁物）
-	ActionNoPassive                             // 禁被动效果（破坏 Break）
-	ActionBreakChannel                          // 施加瞬间打断读条/引导
+	ActionNoMove ActionFlag = 1 << iota // 禁止自主移动
+	ActionNoTurn                        // 禁止自主转向
+	ActionNoJump                        // 封轻功 / 禁跳
+	ActionNoMount                       // 禁骑乘
+	ActionNoBasicAttack                 // 禁普攻（缴械）
+	ActionNoCastActive                  // 禁主动技能（沉默）
+	ActionNoCastMovement                // 禁位移技能（定身/缚足）
+	ActionNoCastCleanse                 // 禁解控技能（压制/金身）
+	ActionNoUseItem                     // 禁使用道具（禁物）
+	ActionNoPassive                     // 禁被动效果（破坏 Break）
+	ActionBreakChannel                  // 施加瞬间打断读条/引导
 )
 
 // DefenseFlag 第 4 层原子交互与防御特权位（uint64 位掩码 + 引用计数，逻辑 OR 生效）。
 type DefenseFlag uint64
 
+const DefenseNone DefenseFlag = 0
+
 const (
-	DefenseNone            DefenseFlag = 0
-	DefenseUntargetable    DefenseFlag = 1 << iota // 不可选中
-	DefenseInvulnerable                            // 完全无敌（免伤免控）
-	DefenseEvade                                   // 闪避无敌帧（触发 OnEvadeHit）
-	DefensePerfectParry                            // 精准弹反打铁窗（触发 OnParrySuccess）
-	DefenseBlocking                                // 普通举盾格挡
-	DefenseUnstoppable                             // 霸体（完全免疫硬控与强制位移）
-	DefenseImmuneCC                                // 全控制免疫（硬控+软控全拒）
-	DefenseImmunePhysical                          // 物理免伤
-	DefenseImmuneMagic                             // 法术免伤
-	DefenseImmuneTrue                              // 真伤免伤
-	DefenseStealth                                 // 隐身/潜行
-	DefenseTrueSight                               // 真视
-	DefenseUndying                                 // 锁血不死（HP >= 1）
-	DefenseNoUnitCollision                         // 穿人破堵门
-	DefenseIgnoreTerrain                           // 穿墙位移态
-	DefenseHealBlock                               // 禁疗
-	DefenseBlind                                   // 致盲（普攻必 Miss）
-	DefenseGroundProtect                           // 倒地扫地保护
+	DefenseUntargetable DefenseFlag = 1 << iota // 不可选中
+	DefenseInvulnerable                         // 完全无敌（免伤免控）
+	DefenseEvade                                // 闪避无敌帧（触发 OnEvadeHit）
+	DefensePerfectParry                         // 精准弹反打铁窗（触发 OnParrySuccess）
+	DefenseBlocking                             // 普通举盾格挡
+	DefenseUnstoppable                          // 霸体（完全免疫硬控与强制位移）
+	DefenseImmuneCC                             // 全控制免疫（硬控+软控全拒）
+	DefenseImmunePhysical                       // 物理免伤
+	DefenseImmuneMagic                          // 法术免伤
+	DefenseImmuneTrue                           // 真伤免伤
+	DefenseStealth                              // 隐身/潜行
+	DefenseTrueSight                            // 真视
+	DefenseUndying                              // 锁血不死（HP >= 1）
+	DefenseNoUnitCollision                      // 穿人破堵门
+	DefenseIgnoreTerrain                        // 穿墙位移态
+	DefenseHealBlock                            // 禁疗
+	DefenseBlind                                // 致盲（普攻必 Miss）
+	DefenseGroundProtect                        // 倒地扫地保护
 )
 
 // BehaviorType 第 2 层行为接管枚举（单槽互斥 + 优先级仲裁）。
@@ -403,8 +405,9 @@ const (
 // BypassFlag 攻击穿透标记位。
 type BypassFlag uint32
 
+const BypassNone BypassFlag = 0
+
 const (
-	BypassNone        BypassFlag = 0
 	BypassBlock       BypassFlag = 1 << iota // 无视普通格挡
 	BypassParry                              // 无视精准弹反（红光不可卸势）
 	BypassUnstoppable                        // 无视普通霸体（抓投/压制）

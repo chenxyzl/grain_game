@@ -50,6 +50,45 @@ message SwitchInstance {
   message Reply { string world_id = 1; string map_id = 2; string scene_id = 3; }
 }
 
+message SkillChainProto {
+  uint32 slot = 1;
+  repeated uint32 skill_ids = 2;
+}
+
+message SkillEntryProto {
+  uint32 skill_id = 1;
+  uint32 level = 2;
+}
+
+message SaveSkillChain {
+  message Request {
+    uint32 slot = 1;
+    repeated uint32 skill_ids = 2;
+  }
+  message Reply {
+    SkillChainProto chain = 1;
+  }
+}
+
+message SetTalents {
+  message Request {
+    repeated string talent_effect_ids = 1;
+  }
+  message Reply {
+    repeated string talent_effect_ids = 1;
+  }
+}
+
+message GetSkillProfile {
+  message Request {}
+  message Reply {
+    repeated SkillEntryProto learned = 1;
+    repeated string talent_effect_ids = 2;
+    repeated SkillChainProto chains = 3;
+    map<uint32, int64> long_cooldowns = 4;
+  }
+}
+
 service CombatService {
   option (ret.service) = { id_min: 10700, id_max: 10799 };
   rpc LearnSkill(LearnSkill.Request) returns (LearnSkill.Reply) {
@@ -66,5 +105,14 @@ service CombatService {
   }
   rpc SwitchInstance(SwitchInstance.Request) returns (SwitchInstance.Reply) {
     option (ret.rpc) = { id: 10704, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SaveSkillChain(SaveSkillChain.Request) returns (SaveSkillChain.Reply) {
+    option (ret.rpc) = { id: 10705, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SetTalents(SetTalents.Request) returns (SetTalents.Reply) {
+    option (ret.rpc) = { id: 10706, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc GetSkillProfile(GetSkillProfile.Request) returns (GetSkillProfile.Reply) {
+    option (ret.rpc) = { id: 10707, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
   }
 }

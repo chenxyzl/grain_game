@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"grain_game/apps/game/internal/iface"
@@ -57,7 +58,7 @@ type HealItemHandler struct{}
 func (HealItemHandler) SelfConsumes() bool { return false }
 
 func (HealItemHandler) Validate(u *iface.ItemUseContext) error {
-	if u.Template.UseEffect.HealAmount <= 0 {
+	if strings.TrimSpace(u.Template.UseEffect.CombatEffectID) == "" {
 		return iface.ErrItemNotUsable
 	}
 	if u.Call == nil || u.Call.ApplyCombatEffect == nil {
@@ -67,10 +68,8 @@ func (HealItemHandler) Validate(u *iface.ItemUseContext) error {
 }
 
 func (HealItemHandler) Execute(u *iface.ItemUseContext) (*iface.ItemUseResult, error) {
-	totalHeal := u.Template.UseEffect.HealAmount * u.Count
 	rep, err := u.Call.ApplyCombatEffect(u.Ctx, iface.CombatItemEffectRequest{
-		HealAmount:     totalHeal,
-		EffectSourceID: uint32(u.Template.TemplateID),
+		EffectID: strings.TrimSpace(u.Template.UseEffect.CombatEffectID),
 	})
 	if err != nil {
 		return nil, err
@@ -90,7 +89,7 @@ type BuffItemHandler struct{}
 func (BuffItemHandler) SelfConsumes() bool { return false }
 
 func (BuffItemHandler) Validate(u *iface.ItemUseContext) error {
-	if u.Template.UseEffect.BuffDurationSec <= 0 || u.Template.UseEffect.BuffAttackBonus <= 0 {
+	if strings.TrimSpace(u.Template.UseEffect.CombatEffectID) == "" {
 		return iface.ErrItemNotUsable
 	}
 	if u.Call == nil || u.Call.ApplyCombatEffect == nil {
@@ -101,9 +100,7 @@ func (BuffItemHandler) Validate(u *iface.ItemUseContext) error {
 
 func (BuffItemHandler) Execute(u *iface.ItemUseContext) (*iface.ItemUseResult, error) {
 	rep, err := u.Call.ApplyCombatEffect(u.Ctx, iface.CombatItemEffectRequest{
-		BuffAttackBonus: u.Template.UseEffect.BuffAttackBonus,
-		BuffDurationSec: u.Template.UseEffect.BuffDurationSec,
-		EffectSourceID:  uint32(u.Template.TemplateID),
+		EffectID: strings.TrimSpace(u.Template.UseEffect.CombatEffectID),
 	})
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package iface
 import (
 	"errors"
 
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/table"
 )
@@ -198,18 +199,16 @@ type ItemGrant struct {
 
 // ItemUseEffect holds structured parameters consumed by the registered ItemUseHandler.
 type ItemUseEffect struct {
-	Type            ItemUseEffectType
-	HealAmount      int32
-	BuffAttackBonus int32
-	BuffDurationSec int32
-	Currency        CurrencyType
-	CurrencyAmount  int64
-	MountID         uint32
-	ExpandBagType   BagType
-	ExpandSlots     int32
-	LootItems       []ItemGrant
-	LootGold        int64
-	LootGems        int64
+	Type           ItemUseEffectType
+	CombatEffectID string // 统一关联 战斗效果.xlsx 的效果 ID（药水/药剂合流至 CombatEffect 管线）
+	Currency       CurrencyType
+	CurrencyAmount int64
+	MountID        uint32
+	ExpandBagType  BagType
+	ExpandSlots    int32
+	LootItems      []ItemGrant
+	LootGold       int64
+	LootGems       int64
 }
 
 // ItemTemplate is the immutable static definition of an item.
@@ -458,8 +457,8 @@ func DefaultItemTemplates() map[uint64]ItemTemplate {
 			CooldownGroup: "potion_hp",
 			CooldownMs:    3000,
 			UseEffect: ItemUseEffect{
-				Type:       EffectHeal,
-				HealAmount: 250,
+				Type:           EffectHeal,
+				CombatEffectID: combat.EffectIDPotionHeal,
 			},
 		},
 		TplFuryElixir: {
@@ -475,9 +474,8 @@ func DefaultItemTemplates() map[uint64]ItemTemplate {
 			CooldownGroup: "elixir_atk",
 			CooldownMs:    10000,
 			UseEffect: ItemUseEffect{
-				Type:            EffectBuff,
-				BuffAttackBonus: 35,
-				BuffDurationSec: 30,
+				Type:           EffectBuff,
+				CombatEffectID: combat.EffectIDFuryElixir,
 			},
 		},
 		TplGoldPouch: {

@@ -81,6 +81,23 @@ type CharAchievements struct {
 	unlocked           *gsmodel.DMap[string, int64] `bson:"unlocked,omitempty"`
 }
 
+// CharSkillChain holds a player-customized skill chain combo sequence for a single slot.
+type CharSkillChain struct {
+	gsmodel.DirtyModel `bson:"-"`
+	slot               uint32                 `bson:"slot"`
+	skillIds           *gsmodel.DList[uint32] `bson:"skillIds,omitempty"`
+}
+
+// CharSkills holds learned skills, active talent effect IDs, custom skill chains,
+// and persistent long cooldown timestamps owned by the Skill module.
+type CharSkills struct {
+	gsmodel.DirtyModel `bson:"-"`
+	learned            *gsmodel.DMap[uint32, uint32]          `bson:"learned,omitempty"`
+	talents            *gsmodel.DMap[string, bool]            `bson:"talents,omitempty"`
+	chains             *gsmodel.DMap[uint32, *CharSkillChain] `bson:"chains,omitempty"`
+	longCooldowns      *gsmodel.DMap[uint32, int64]           `bson:"longCooldowns,omitempty"`
+}
+
 // Character is the single-document MongoDB root aggregate for a formal character.
 // Top-level fields keep indexed metadata and optimistic locking; module business state
 // lives in dedicated nested sub-models bound automatically to each BasePlayerModule[M].
@@ -108,4 +125,5 @@ type Character struct {
 	quests             *CharQuests       `bson:"quests,omitempty"`
 	mounts             *CharMounts       `bson:"mounts,omitempty"`
 	achievements       *CharAchievements `bson:"achievements,omitempty"`
+	skills             *CharSkills       `bson:"skills,omitempty"`
 }

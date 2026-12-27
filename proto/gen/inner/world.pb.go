@@ -1539,58 +1539,6 @@ func (x *CombatUpsertUnit) GetUpdateStatsOnly() bool {
 	return false
 }
 
-type CombatLearnSkill struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
-	SkillId       uint32                 `protobuf:"varint,2,opt,name=skill_id,json=skillId,proto3" json:"skill_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CombatLearnSkill) Reset() {
-	*x = CombatLearnSkill{}
-	mi := &file_inner_world_proto_msgTypes[18]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CombatLearnSkill) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CombatLearnSkill) ProtoMessage() {}
-
-func (x *CombatLearnSkill) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[18]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CombatLearnSkill.ProtoReflect.Descriptor instead.
-func (*CombatLearnSkill) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{18}
-}
-
-func (x *CombatLearnSkill) GetUid() uint64 {
-	if x != nil {
-		return x.Uid
-	}
-	return 0
-}
-
-func (x *CombatLearnSkill) GetSkillId() uint32 {
-	if x != nil {
-		return x.SkillId
-	}
-	return 0
-}
-
 type CombatSelectTarget struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
@@ -1602,7 +1550,7 @@ type CombatSelectTarget struct {
 
 func (x *CombatSelectTarget) Reset() {
 	*x = CombatSelectTarget{}
-	mi := &file_inner_world_proto_msgTypes[19]
+	mi := &file_inner_world_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1562,7 @@ func (x *CombatSelectTarget) String() string {
 func (*CombatSelectTarget) ProtoMessage() {}
 
 func (x *CombatSelectTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[19]
+	mi := &file_inner_world_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1575,7 @@ func (x *CombatSelectTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatSelectTarget.ProtoReflect.Descriptor instead.
 func (*CombatSelectTarget) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{19}
+	return file_inner_world_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CombatSelectTarget) GetUid() uint64 {
@@ -1661,7 +1609,7 @@ type CombatOpReply struct {
 
 func (x *CombatOpReply) Reset() {
 	*x = CombatOpReply{}
-	mi := &file_inner_world_proto_msgTypes[20]
+	mi := &file_inner_world_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1673,7 +1621,7 @@ func (x *CombatOpReply) String() string {
 func (*CombatOpReply) ProtoMessage() {}
 
 func (x *CombatOpReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[20]
+	mi := &file_inner_world_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1686,7 +1634,7 @@ func (x *CombatOpReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatOpReply.ProtoReflect.Descriptor instead.
 func (*CombatOpReply) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{20}
+	return file_inner_world_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CombatOpReply) GetOk() bool {
@@ -1714,7 +1662,7 @@ type CombatCastSkill struct {
 
 func (x *CombatCastSkill) Reset() {
 	*x = CombatCastSkill{}
-	mi := &file_inner_world_proto_msgTypes[21]
+	mi := &file_inner_world_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1726,7 +1674,7 @@ func (x *CombatCastSkill) String() string {
 func (*CombatCastSkill) ProtoMessage() {}
 
 func (x *CombatCastSkill) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[21]
+	mi := &file_inner_world_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1739,7 +1687,7 @@ func (x *CombatCastSkill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatCastSkill.ProtoReflect.Descriptor instead.
 func (*CombatCastSkill) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{21}
+	return file_inner_world_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CombatCastSkill) GetUid() uint64 {
@@ -1774,7 +1722,7 @@ type CombatCastReply struct {
 
 func (x *CombatCastReply) Reset() {
 	*x = CombatCastReply{}
-	mi := &file_inner_world_proto_msgTypes[22]
+	mi := &file_inner_world_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +1734,7 @@ func (x *CombatCastReply) String() string {
 func (*CombatCastReply) ProtoMessage() {}
 
 func (x *CombatCastReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[22]
+	mi := &file_inner_world_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +1747,7 @@ func (x *CombatCastReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatCastReply.ProtoReflect.Descriptor instead.
 func (*CombatCastReply) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{22}
+	return file_inner_world_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CombatCastReply) GetOk() bool {
@@ -1834,7 +1782,7 @@ type CombatRespawn struct {
 
 func (x *CombatRespawn) Reset() {
 	*x = CombatRespawn{}
-	mi := &file_inner_world_proto_msgTypes[23]
+	mi := &file_inner_world_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1846,7 +1794,7 @@ func (x *CombatRespawn) String() string {
 func (*CombatRespawn) ProtoMessage() {}
 
 func (x *CombatRespawn) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[23]
+	mi := &file_inner_world_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1859,7 +1807,7 @@ func (x *CombatRespawn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatRespawn.ProtoReflect.Descriptor instead.
 func (*CombatRespawn) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{23}
+	return file_inner_world_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CombatRespawn) GetUid() uint64 {
@@ -1895,7 +1843,7 @@ type CombatRespawnReply struct {
 
 func (x *CombatRespawnReply) Reset() {
 	*x = CombatRespawnReply{}
-	mi := &file_inner_world_proto_msgTypes[24]
+	mi := &file_inner_world_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1907,7 +1855,7 @@ func (x *CombatRespawnReply) String() string {
 func (*CombatRespawnReply) ProtoMessage() {}
 
 func (x *CombatRespawnReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[24]
+	mi := &file_inner_world_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1920,7 +1868,7 @@ func (x *CombatRespawnReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatRespawnReply.ProtoReflect.Descriptor instead.
 func (*CombatRespawnReply) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{24}
+	return file_inner_world_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CombatRespawnReply) GetOk() bool {
@@ -1961,7 +1909,7 @@ type CombatUnitStatusReq struct {
 
 func (x *CombatUnitStatusReq) Reset() {
 	*x = CombatUnitStatusReq{}
-	mi := &file_inner_world_proto_msgTypes[25]
+	mi := &file_inner_world_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1973,7 +1921,7 @@ func (x *CombatUnitStatusReq) String() string {
 func (*CombatUnitStatusReq) ProtoMessage() {}
 
 func (x *CombatUnitStatusReq) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[25]
+	mi := &file_inner_world_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1986,7 +1934,7 @@ func (x *CombatUnitStatusReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatUnitStatusReq.ProtoReflect.Descriptor instead.
 func (*CombatUnitStatusReq) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{25}
+	return file_inner_world_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CombatUnitStatusReq) GetUid() uint64 {
@@ -2015,7 +1963,7 @@ type CombatUnitStatusReply struct {
 
 func (x *CombatUnitStatusReply) Reset() {
 	*x = CombatUnitStatusReply{}
-	mi := &file_inner_world_proto_msgTypes[26]
+	mi := &file_inner_world_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2027,7 +1975,7 @@ func (x *CombatUnitStatusReply) String() string {
 func (*CombatUnitStatusReply) ProtoMessage() {}
 
 func (x *CombatUnitStatusReply) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[26]
+	mi := &file_inner_world_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2040,7 +1988,7 @@ func (x *CombatUnitStatusReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CombatUnitStatusReply.ProtoReflect.Descriptor instead.
 func (*CombatUnitStatusReply) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{26}
+	return file_inner_world_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CombatUnitStatusReply) GetOk() bool {
@@ -2071,33 +2019,30 @@ func (x *CombatUnitStatusReply) GetDead() bool {
 	return false
 }
 
-// Applies consumable item effects (healing / attack buff) directly on World CombatActor.
-type CombatApplyItemEffect struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Uid             uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
-	HealAmount      int32                  `protobuf:"varint,2,opt,name=heal_amount,json=healAmount,proto3" json:"heal_amount,omitempty"`
-	BuffAttackBonus int32                  `protobuf:"varint,3,opt,name=buff_attack_bonus,json=buffAttackBonus,proto3" json:"buff_attack_bonus,omitempty"`
-	BuffDurationSec int32                  `protobuf:"varint,4,opt,name=buff_duration_sec,json=buffDurationSec,proto3" json:"buff_duration_sec,omitempty"`
-	EffectSourceId  uint32                 `protobuf:"varint,5,opt,name=effect_source_id,json=effectSourceId,proto3" json:"effect_source_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+// Applies a catalog CombatEffect by ID (consumable potions/elixirs, quest triggers, etc.) on World CombatActor.
+type CombatApplyEffectByID struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	EffectId      string                 `protobuf:"bytes,2,opt,name=effect_id,json=effectId,proto3" json:"effect_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CombatApplyItemEffect) Reset() {
-	*x = CombatApplyItemEffect{}
-	mi := &file_inner_world_proto_msgTypes[27]
+func (x *CombatApplyEffectByID) Reset() {
+	*x = CombatApplyEffectByID{}
+	mi := &file_inner_world_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CombatApplyItemEffect) String() string {
+func (x *CombatApplyEffectByID) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CombatApplyItemEffect) ProtoMessage() {}
+func (*CombatApplyEffectByID) ProtoMessage() {}
 
-func (x *CombatApplyItemEffect) ProtoReflect() protoreflect.Message {
-	mi := &file_inner_world_proto_msgTypes[27]
+func (x *CombatApplyEffectByID) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2108,47 +2053,26 @@ func (x *CombatApplyItemEffect) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CombatApplyItemEffect.ProtoReflect.Descriptor instead.
-func (*CombatApplyItemEffect) Descriptor() ([]byte, []int) {
-	return file_inner_world_proto_rawDescGZIP(), []int{27}
+// Deprecated: Use CombatApplyEffectByID.ProtoReflect.Descriptor instead.
+func (*CombatApplyEffectByID) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{26}
 }
 
-func (x *CombatApplyItemEffect) GetUid() uint64 {
+func (x *CombatApplyEffectByID) GetUid() uint64 {
 	if x != nil {
 		return x.Uid
 	}
 	return 0
 }
 
-func (x *CombatApplyItemEffect) GetHealAmount() int32 {
+func (x *CombatApplyEffectByID) GetEffectId() string {
 	if x != nil {
-		return x.HealAmount
+		return x.EffectId
 	}
-	return 0
+	return ""
 }
 
-func (x *CombatApplyItemEffect) GetBuffAttackBonus() int32 {
-	if x != nil {
-		return x.BuffAttackBonus
-	}
-	return 0
-}
-
-func (x *CombatApplyItemEffect) GetBuffDurationSec() int32 {
-	if x != nil {
-		return x.BuffDurationSec
-	}
-	return 0
-}
-
-func (x *CombatApplyItemEffect) GetEffectSourceId() uint32 {
-	if x != nil {
-		return x.EffectSourceId
-	}
-	return 0
-}
-
-type CombatApplyItemEffectReply struct {
+type CombatApplyEffectReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
 	Msg           string                 `protobuf:"bytes,2,opt,name=msg,proto3" json:"msg,omitempty"`
@@ -2160,20 +2084,104 @@ type CombatApplyItemEffectReply struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CombatApplyItemEffectReply) Reset() {
-	*x = CombatApplyItemEffectReply{}
+func (x *CombatApplyEffectReply) Reset() {
+	*x = CombatApplyEffectReply{}
+	mi := &file_inner_world_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CombatApplyEffectReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CombatApplyEffectReply) ProtoMessage() {}
+
+func (x *CombatApplyEffectReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CombatApplyEffectReply.ProtoReflect.Descriptor instead.
+func (*CombatApplyEffectReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *CombatApplyEffectReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *CombatApplyEffectReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *CombatApplyEffectReply) GetHealed() int32 {
+	if x != nil {
+		return x.Healed
+	}
+	return 0
+}
+
+func (x *CombatApplyEffectReply) GetHp() int32 {
+	if x != nil {
+		return x.Hp
+	}
+	return 0
+}
+
+func (x *CombatApplyEffectReply) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *CombatApplyEffectReply) GetBuffApplied() bool {
+	if x != nil {
+		return x.BuffApplied
+	}
+	return false
+}
+
+// Syncs authoritative skill progression (learned skills, active talent effect IDs, long cooldowns)
+// from PlayerActor (ISkill) to World CombatActor on login/register and progression updates.
+type CombatSyncSkillProfile struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Uid                   uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	LearnedSkillIds       []uint32               `protobuf:"varint,2,rep,packed,name=learned_skill_ids,json=learnedSkillIds,proto3" json:"learned_skill_ids,omitempty"`
+	TalentEffectIds       []string               `protobuf:"bytes,3,rep,name=talent_effect_ids,json=talentEffectIds,proto3" json:"talent_effect_ids,omitempty"`
+	LongCooldownReadyAtMs map[uint32]int64       `protobuf:"bytes,4,rep,name=long_cooldown_ready_at_ms,json=longCooldownReadyAtMs,proto3" json:"long_cooldown_ready_at_ms,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *CombatSyncSkillProfile) Reset() {
+	*x = CombatSyncSkillProfile{}
 	mi := &file_inner_world_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CombatApplyItemEffectReply) String() string {
+func (x *CombatSyncSkillProfile) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CombatApplyItemEffectReply) ProtoMessage() {}
+func (*CombatSyncSkillProfile) ProtoMessage() {}
 
-func (x *CombatApplyItemEffectReply) ProtoReflect() protoreflect.Message {
+func (x *CombatSyncSkillProfile) ProtoReflect() protoreflect.Message {
 	mi := &file_inner_world_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -2185,51 +2193,37 @@ func (x *CombatApplyItemEffectReply) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CombatApplyItemEffectReply.ProtoReflect.Descriptor instead.
-func (*CombatApplyItemEffectReply) Descriptor() ([]byte, []int) {
+// Deprecated: Use CombatSyncSkillProfile.ProtoReflect.Descriptor instead.
+func (*CombatSyncSkillProfile) Descriptor() ([]byte, []int) {
 	return file_inner_world_proto_rawDescGZIP(), []int{28}
 }
 
-func (x *CombatApplyItemEffectReply) GetOk() bool {
+func (x *CombatSyncSkillProfile) GetUid() uint64 {
 	if x != nil {
-		return x.Ok
-	}
-	return false
-}
-
-func (x *CombatApplyItemEffectReply) GetMsg() string {
-	if x != nil {
-		return x.Msg
-	}
-	return ""
-}
-
-func (x *CombatApplyItemEffectReply) GetHealed() int32 {
-	if x != nil {
-		return x.Healed
+		return x.Uid
 	}
 	return 0
 }
 
-func (x *CombatApplyItemEffectReply) GetHp() int32 {
+func (x *CombatSyncSkillProfile) GetLearnedSkillIds() []uint32 {
 	if x != nil {
-		return x.Hp
+		return x.LearnedSkillIds
 	}
-	return 0
+	return nil
 }
 
-func (x *CombatApplyItemEffectReply) GetMaxHp() int32 {
+func (x *CombatSyncSkillProfile) GetTalentEffectIds() []string {
 	if x != nil {
-		return x.MaxHp
+		return x.TalentEffectIds
 	}
-	return 0
+	return nil
 }
 
-func (x *CombatApplyItemEffectReply) GetBuffApplied() bool {
+func (x *CombatSyncSkillProfile) GetLongCooldownReadyAtMs() map[uint32]int64 {
 	if x != nil {
-		return x.BuffApplied
+		return x.LongCooldownReadyAtMs
 	}
-	return false
+	return nil
 }
 
 // Self-scheduled on CombatActor via ScheduleOnce to respawn a slain NPC cleanly without time.AfterFunc.
@@ -6328,10 +6322,7 @@ const file_inner_world_proto_rawDesc = "" +
 	"non_combat\x18\t \x01(\bR\tnonCombat\x12&\n" +
 	"\x0fupdate_pos_only\x18\n" +
 	" \x01(\bR\rupdatePosOnly\x12*\n" +
-	"\x11update_stats_only\x18\v \x01(\bR\x0fupdateStatsOnly\"?\n" +
-	"\x10CombatLearnSkill\x12\x10\n" +
-	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x19\n" +
-	"\bskill_id\x18\x02 \x01(\rR\askillId\"U\n" +
+	"\x11update_stats_only\x18\v \x01(\bR\x0fupdateStatsOnly\"U\n" +
 	"\x12CombatSelectTarget\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1b\n" +
 	"\ttarget_id\x18\x02 \x01(\x04R\btargetId\x12\x10\n" +
@@ -6363,21 +6354,25 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x0e\n" +
 	"\x02hp\x18\x02 \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\x03 \x01(\x05R\x05maxHp\x12\x12\n" +
-	"\x04dead\x18\x04 \x01(\bR\x04dead\"\xcc\x01\n" +
-	"\x15CombatApplyItemEffect\x12\x10\n" +
-	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1f\n" +
-	"\vheal_amount\x18\x02 \x01(\x05R\n" +
-	"healAmount\x12*\n" +
-	"\x11buff_attack_bonus\x18\x03 \x01(\x05R\x0fbuffAttackBonus\x12*\n" +
-	"\x11buff_duration_sec\x18\x04 \x01(\x05R\x0fbuffDurationSec\x12(\n" +
-	"\x10effect_source_id\x18\x05 \x01(\rR\x0eeffectSourceId\"\xa0\x01\n" +
-	"\x1aCombatApplyItemEffectReply\x12\x0e\n" +
+	"\x04dead\x18\x04 \x01(\bR\x04dead\"F\n" +
+	"\x15CombatApplyEffectByID\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1b\n" +
+	"\teffect_id\x18\x02 \x01(\tR\beffectId\"\x9c\x01\n" +
+	"\x16CombatApplyEffectReply\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12\x16\n" +
 	"\x06healed\x18\x03 \x01(\x05R\x06healed\x12\x0e\n" +
 	"\x02hp\x18\x04 \x01(\x05R\x02hp\x12\x15\n" +
 	"\x06max_hp\x18\x05 \x01(\x05R\x05maxHp\x12!\n" +
-	"\fbuff_applied\x18\x06 \x01(\bR\vbuffApplied\"-\n" +
+	"\fbuff_applied\x18\x06 \x01(\bR\vbuffApplied\"\xc0\x02\n" +
+	"\x16CombatSyncSkillProfile\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12*\n" +
+	"\x11learned_skill_ids\x18\x02 \x03(\rR\x0flearnedSkillIds\x12*\n" +
+	"\x11talent_effect_ids\x18\x03 \x03(\tR\x0ftalentEffectIds\x12r\n" +
+	"\x19long_cooldown_ready_at_ms\x18\x04 \x03(\v28.inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntryR\x15longCooldownReadyAtMs\x1aH\n" +
+	"\x1aLongCooldownReadyAtMsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"-\n" +
 	"\x14CombatNPCRespawnTick\x12\x15\n" +
 	"\x06npc_id\x18\x01 \x01(\x04R\x05npcId\"\x9b\x01\n" +
 	"\x11InstanceSwitchReq\x12\x10\n" +
@@ -6776,93 +6771,94 @@ func file_inner_world_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_world_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 78)
+var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 79)
 var file_inner_world_proto_goTypes = []any{
-	(RegionOp_Phase)(0),                // 0: inner.RegionOp.Phase
-	(*SceneMove)(nil),                  // 1: inner.SceneMove
-	(*SceneLeave)(nil),                 // 2: inner.SceneLeave
-	(*SceneLeaveReply)(nil),            // 3: inner.SceneLeaveReply
-	(*SpatialBody)(nil),                // 4: inner.SpatialBody
-	(*SpatialZone)(nil),                // 5: inner.SpatialZone
-	(*RegionOp)(nil),                   // 6: inner.RegionOp
-	(*RegionView)(nil),                 // 7: inner.RegionView
-	(*RegionCursor)(nil),               // 8: inner.RegionCursor
-	(*RegionDelta)(nil),                // 9: inner.RegionDelta
-	(*FrameTick)(nil),                  // 10: inner.FrameTick
-	(*AreaQuery)(nil),                  // 11: inner.AreaQuery
-	(*Patrol)(nil),                     // 12: inner.Patrol
-	(*NPCSync)(nil),                    // 13: inner.NPCSync
-	(*CombatStateSync)(nil),            // 14: inner.CombatStateSync
-	(*AreaFlush)(nil),                  // 15: inner.AreaFlush
-	(*RegionBatch)(nil),                // 16: inner.RegionBatch
-	(*LeaseWake)(nil),                  // 17: inner.LeaseWake
-	(*CombatUpsertUnit)(nil),           // 18: inner.CombatUpsertUnit
-	(*CombatLearnSkill)(nil),           // 19: inner.CombatLearnSkill
-	(*CombatSelectTarget)(nil),         // 20: inner.CombatSelectTarget
-	(*CombatOpReply)(nil),              // 21: inner.CombatOpReply
-	(*CombatCastSkill)(nil),            // 22: inner.CombatCastSkill
-	(*CombatCastReply)(nil),            // 23: inner.CombatCastReply
-	(*CombatRespawn)(nil),              // 24: inner.CombatRespawn
-	(*CombatRespawnReply)(nil),         // 25: inner.CombatRespawnReply
-	(*CombatUnitStatusReq)(nil),        // 26: inner.CombatUnitStatusReq
-	(*CombatUnitStatusReply)(nil),      // 27: inner.CombatUnitStatusReply
-	(*CombatApplyItemEffect)(nil),      // 28: inner.CombatApplyItemEffect
-	(*CombatApplyItemEffectReply)(nil), // 29: inner.CombatApplyItemEffectReply
-	(*CombatNPCRespawnTick)(nil),       // 30: inner.CombatNPCRespawnTick
-	(*InstanceSwitchReq)(nil),          // 31: inner.InstanceSwitchReq
-	(*InstanceSwitchReply)(nil),        // 32: inner.InstanceSwitchReply
-	(*MeshCellProto)(nil),              // 33: inner.MeshCellProto
-	(*MeshTopologySnapshot)(nil),       // 34: inner.MeshTopologySnapshot
-	(*RegionSnapshot)(nil),             // 35: inner.RegionSnapshot
-	(*RegionHandoverExportReq)(nil),    // 36: inner.RegionHandoverExportReq
-	(*RegionHandoverExportReply)(nil),  // 37: inner.RegionHandoverExportReply
-	(*RegionHandoverImportReq)(nil),    // 38: inner.RegionHandoverImportReq
-	(*RegionHandoverImportReply)(nil),  // 39: inner.RegionHandoverImportReply
-	(*RegionHandoverCommitReq)(nil),    // 40: inner.RegionHandoverCommitReq
-	(*RegionHandoverAbortReq)(nil),     // 41: inner.RegionHandoverAbortReq
-	(*RegionHandoverAck)(nil),          // 42: inner.RegionHandoverAck
-	(*CombatCooldownSnapshot)(nil),     // 43: inner.CombatCooldownSnapshot
-	(*CombatAttrModSnapshot)(nil),      // 44: inner.CombatAttrModSnapshot
-	(*CombatEffectSnapshot)(nil),       // 45: inner.CombatEffectSnapshot
-	(*CombatDRSnapshot)(nil),           // 46: inner.CombatDRSnapshot
-	(*CombatMotionSnapshot)(nil),       // 47: inner.CombatMotionSnapshot
-	(*CombatAuraMemberSnapshot)(nil),   // 48: inner.CombatAuraMemberSnapshot
-	(*CombatAuraSnapshot)(nil),         // 49: inner.CombatAuraSnapshot
-	(*CombatZoneSnapshot)(nil),         // 50: inner.CombatZoneSnapshot
-	(*CombatObstacleSnapshot)(nil),     // 51: inner.CombatObstacleSnapshot
-	(*CombatTetherSnapshot)(nil),       // 52: inner.CombatTetherSnapshot
-	(*CombatGASEngineTick)(nil),        // 53: inner.CombatGASEngineTick
-	(*CombatUnitSnapshot)(nil),         // 54: inner.CombatUnitSnapshot
-	(*CombatInstanceSnapshot)(nil),     // 55: inner.CombatInstanceSnapshot
-	(*CombatSnapshot)(nil),             // 56: inner.CombatSnapshot
-	(*CombatHandoverExportReq)(nil),    // 57: inner.CombatHandoverExportReq
-	(*CombatHandoverExportReply)(nil),  // 58: inner.CombatHandoverExportReply
-	(*CombatHandoverImportReq)(nil),    // 59: inner.CombatHandoverImportReq
-	(*CombatHandoverCommitReq)(nil),    // 60: inner.CombatHandoverCommitReq
-	(*CombatHandoverAbortReq)(nil),     // 61: inner.CombatHandoverAbortReq
-	(*MeshRegisterSlotReq)(nil),        // 62: inner.MeshRegisterSlotReq
-	(*MeshRegisterSlotReply)(nil),      // 63: inner.MeshRegisterSlotReply
-	(*MeshDrainSlotReq)(nil),           // 64: inner.MeshDrainSlotReq
-	(*MeshDrainSlotReply)(nil),         // 65: inner.MeshDrainSlotReply
-	(*MeshSplitCellReq)(nil),           // 66: inner.MeshSplitCellReq
-	(*MeshSplitCellReply)(nil),         // 67: inner.MeshSplitCellReply
-	(*MeshMergeCellsReq)(nil),          // 68: inner.MeshMergeCellsReq
-	(*MeshMergeCellsReply)(nil),        // 69: inner.MeshMergeCellsReply
-	(*MeshTopologyQuery)(nil),          // 70: inner.MeshTopologyQuery
-	(*CityLoadReport)(nil),             // 71: inner.CityLoadReport
-	(*CityOverflowEntry)(nil),          // 72: inner.CityOverflowEntry
-	(*CityOverflowUpdate)(nil),         // 73: inner.CityOverflowUpdate
-	(*CityStatusQuery)(nil),            // 74: inner.CityStatusQuery
-	(*GhostSync)(nil),                  // 75: inner.GhostSync
-	(*GhostHandoverReq)(nil),           // 76: inner.GhostHandoverReq
-	(*GhostHandoverReply)(nil),         // 77: inner.GhostHandoverReply
-	(*RegionInterestSync)(nil),         // 78: inner.RegionInterestSync
-	(*ret.Move_Request)(nil),           // 79: ret.Move.Request
-	(*ret.Move_Reply)(nil),             // 80: ret.Move.Reply
-	(*ret.CastSkill_Reply)(nil),        // 81: ret.CastSkill.Reply
+	(RegionOp_Phase)(0),               // 0: inner.RegionOp.Phase
+	(*SceneMove)(nil),                 // 1: inner.SceneMove
+	(*SceneLeave)(nil),                // 2: inner.SceneLeave
+	(*SceneLeaveReply)(nil),           // 3: inner.SceneLeaveReply
+	(*SpatialBody)(nil),               // 4: inner.SpatialBody
+	(*SpatialZone)(nil),               // 5: inner.SpatialZone
+	(*RegionOp)(nil),                  // 6: inner.RegionOp
+	(*RegionView)(nil),                // 7: inner.RegionView
+	(*RegionCursor)(nil),              // 8: inner.RegionCursor
+	(*RegionDelta)(nil),               // 9: inner.RegionDelta
+	(*FrameTick)(nil),                 // 10: inner.FrameTick
+	(*AreaQuery)(nil),                 // 11: inner.AreaQuery
+	(*Patrol)(nil),                    // 12: inner.Patrol
+	(*NPCSync)(nil),                   // 13: inner.NPCSync
+	(*CombatStateSync)(nil),           // 14: inner.CombatStateSync
+	(*AreaFlush)(nil),                 // 15: inner.AreaFlush
+	(*RegionBatch)(nil),               // 16: inner.RegionBatch
+	(*LeaseWake)(nil),                 // 17: inner.LeaseWake
+	(*CombatUpsertUnit)(nil),          // 18: inner.CombatUpsertUnit
+	(*CombatSelectTarget)(nil),        // 19: inner.CombatSelectTarget
+	(*CombatOpReply)(nil),             // 20: inner.CombatOpReply
+	(*CombatCastSkill)(nil),           // 21: inner.CombatCastSkill
+	(*CombatCastReply)(nil),           // 22: inner.CombatCastReply
+	(*CombatRespawn)(nil),             // 23: inner.CombatRespawn
+	(*CombatRespawnReply)(nil),        // 24: inner.CombatRespawnReply
+	(*CombatUnitStatusReq)(nil),       // 25: inner.CombatUnitStatusReq
+	(*CombatUnitStatusReply)(nil),     // 26: inner.CombatUnitStatusReply
+	(*CombatApplyEffectByID)(nil),     // 27: inner.CombatApplyEffectByID
+	(*CombatApplyEffectReply)(nil),    // 28: inner.CombatApplyEffectReply
+	(*CombatSyncSkillProfile)(nil),    // 29: inner.CombatSyncSkillProfile
+	(*CombatNPCRespawnTick)(nil),      // 30: inner.CombatNPCRespawnTick
+	(*InstanceSwitchReq)(nil),         // 31: inner.InstanceSwitchReq
+	(*InstanceSwitchReply)(nil),       // 32: inner.InstanceSwitchReply
+	(*MeshCellProto)(nil),             // 33: inner.MeshCellProto
+	(*MeshTopologySnapshot)(nil),      // 34: inner.MeshTopologySnapshot
+	(*RegionSnapshot)(nil),            // 35: inner.RegionSnapshot
+	(*RegionHandoverExportReq)(nil),   // 36: inner.RegionHandoverExportReq
+	(*RegionHandoverExportReply)(nil), // 37: inner.RegionHandoverExportReply
+	(*RegionHandoverImportReq)(nil),   // 38: inner.RegionHandoverImportReq
+	(*RegionHandoverImportReply)(nil), // 39: inner.RegionHandoverImportReply
+	(*RegionHandoverCommitReq)(nil),   // 40: inner.RegionHandoverCommitReq
+	(*RegionHandoverAbortReq)(nil),    // 41: inner.RegionHandoverAbortReq
+	(*RegionHandoverAck)(nil),         // 42: inner.RegionHandoverAck
+	(*CombatCooldownSnapshot)(nil),    // 43: inner.CombatCooldownSnapshot
+	(*CombatAttrModSnapshot)(nil),     // 44: inner.CombatAttrModSnapshot
+	(*CombatEffectSnapshot)(nil),      // 45: inner.CombatEffectSnapshot
+	(*CombatDRSnapshot)(nil),          // 46: inner.CombatDRSnapshot
+	(*CombatMotionSnapshot)(nil),      // 47: inner.CombatMotionSnapshot
+	(*CombatAuraMemberSnapshot)(nil),  // 48: inner.CombatAuraMemberSnapshot
+	(*CombatAuraSnapshot)(nil),        // 49: inner.CombatAuraSnapshot
+	(*CombatZoneSnapshot)(nil),        // 50: inner.CombatZoneSnapshot
+	(*CombatObstacleSnapshot)(nil),    // 51: inner.CombatObstacleSnapshot
+	(*CombatTetherSnapshot)(nil),      // 52: inner.CombatTetherSnapshot
+	(*CombatGASEngineTick)(nil),       // 53: inner.CombatGASEngineTick
+	(*CombatUnitSnapshot)(nil),        // 54: inner.CombatUnitSnapshot
+	(*CombatInstanceSnapshot)(nil),    // 55: inner.CombatInstanceSnapshot
+	(*CombatSnapshot)(nil),            // 56: inner.CombatSnapshot
+	(*CombatHandoverExportReq)(nil),   // 57: inner.CombatHandoverExportReq
+	(*CombatHandoverExportReply)(nil), // 58: inner.CombatHandoverExportReply
+	(*CombatHandoverImportReq)(nil),   // 59: inner.CombatHandoverImportReq
+	(*CombatHandoverCommitReq)(nil),   // 60: inner.CombatHandoverCommitReq
+	(*CombatHandoverAbortReq)(nil),    // 61: inner.CombatHandoverAbortReq
+	(*MeshRegisterSlotReq)(nil),       // 62: inner.MeshRegisterSlotReq
+	(*MeshRegisterSlotReply)(nil),     // 63: inner.MeshRegisterSlotReply
+	(*MeshDrainSlotReq)(nil),          // 64: inner.MeshDrainSlotReq
+	(*MeshDrainSlotReply)(nil),        // 65: inner.MeshDrainSlotReply
+	(*MeshSplitCellReq)(nil),          // 66: inner.MeshSplitCellReq
+	(*MeshSplitCellReply)(nil),        // 67: inner.MeshSplitCellReply
+	(*MeshMergeCellsReq)(nil),         // 68: inner.MeshMergeCellsReq
+	(*MeshMergeCellsReply)(nil),       // 69: inner.MeshMergeCellsReply
+	(*MeshTopologyQuery)(nil),         // 70: inner.MeshTopologyQuery
+	(*CityLoadReport)(nil),            // 71: inner.CityLoadReport
+	(*CityOverflowEntry)(nil),         // 72: inner.CityOverflowEntry
+	(*CityOverflowUpdate)(nil),        // 73: inner.CityOverflowUpdate
+	(*CityStatusQuery)(nil),           // 74: inner.CityStatusQuery
+	(*GhostSync)(nil),                 // 75: inner.GhostSync
+	(*GhostHandoverReq)(nil),          // 76: inner.GhostHandoverReq
+	(*GhostHandoverReply)(nil),        // 77: inner.GhostHandoverReply
+	(*RegionInterestSync)(nil),        // 78: inner.RegionInterestSync
+	nil,                               // 79: inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
+	(*ret.Move_Request)(nil),          // 80: ret.Move.Request
+	(*ret.Move_Reply)(nil),            // 81: ret.Move.Reply
+	(*ret.CastSkill_Reply)(nil),       // 82: ret.CastSkill.Reply
 }
 var file_inner_world_proto_depIdxs = []int32{
-	79, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	80, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
 	0,  // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
 	4,  // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
 	5,  // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
@@ -6870,46 +6866,47 @@ var file_inner_world_proto_depIdxs = []int32{
 	8,  // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
 	4,  // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
 	5,  // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
-	80, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
+	81, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
 	9,  // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
 	8,  // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
 	4,  // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
 	4,  // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
 	9,  // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	81, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
-	33, // 15: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
-	4,  // 16: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
-	5,  // 17: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
-	33, // 18: inner.RegionHandoverExportReq.split_targets:type_name -> inner.MeshCellProto
-	35, // 19: inner.RegionHandoverExportReply.snapshots:type_name -> inner.RegionSnapshot
-	35, // 20: inner.RegionHandoverImportReq.snapshot:type_name -> inner.RegionSnapshot
-	44, // 21: inner.CombatEffectSnapshot.attr_mods:type_name -> inner.CombatAttrModSnapshot
-	48, // 22: inner.CombatAuraSnapshot.members:type_name -> inner.CombatAuraMemberSnapshot
-	43, // 23: inner.CombatUnitSnapshot.cooldowns:type_name -> inner.CombatCooldownSnapshot
-	45, // 24: inner.CombatUnitSnapshot.effects:type_name -> inner.CombatEffectSnapshot
-	46, // 25: inner.CombatUnitSnapshot.dr_states:type_name -> inner.CombatDRSnapshot
-	47, // 26: inner.CombatUnitSnapshot.motions:type_name -> inner.CombatMotionSnapshot
-	54, // 27: inner.CombatSnapshot.units:type_name -> inner.CombatUnitSnapshot
-	55, // 28: inner.CombatSnapshot.instances:type_name -> inner.CombatInstanceSnapshot
-	49, // 29: inner.CombatSnapshot.auras:type_name -> inner.CombatAuraSnapshot
-	50, // 30: inner.CombatSnapshot.zones:type_name -> inner.CombatZoneSnapshot
-	51, // 31: inner.CombatSnapshot.obstacles:type_name -> inner.CombatObstacleSnapshot
-	52, // 32: inner.CombatSnapshot.tethers:type_name -> inner.CombatTetherSnapshot
-	56, // 33: inner.CombatHandoverExportReply.snapshot:type_name -> inner.CombatSnapshot
-	56, // 34: inner.CombatHandoverImportReq.snapshot:type_name -> inner.CombatSnapshot
-	34, // 35: inner.MeshRegisterSlotReply.topology:type_name -> inner.MeshTopologySnapshot
-	34, // 36: inner.MeshDrainSlotReply.topology:type_name -> inner.MeshTopologySnapshot
-	34, // 37: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
-	34, // 38: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
-	72, // 39: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
-	4,  // 40: inner.GhostSync.changed:type_name -> inner.SpatialBody
-	4,  // 41: inner.GhostSync.removed:type_name -> inner.SpatialBody
-	4,  // 42: inner.GhostHandoverReq.body:type_name -> inner.SpatialBody
-	43, // [43:43] is the sub-list for method output_type
-	43, // [43:43] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	82, // 14: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	79, // 15: inner.CombatSyncSkillProfile.long_cooldown_ready_at_ms:type_name -> inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
+	33, // 16: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
+	4,  // 17: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
+	5,  // 18: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
+	33, // 19: inner.RegionHandoverExportReq.split_targets:type_name -> inner.MeshCellProto
+	35, // 20: inner.RegionHandoverExportReply.snapshots:type_name -> inner.RegionSnapshot
+	35, // 21: inner.RegionHandoverImportReq.snapshot:type_name -> inner.RegionSnapshot
+	44, // 22: inner.CombatEffectSnapshot.attr_mods:type_name -> inner.CombatAttrModSnapshot
+	48, // 23: inner.CombatAuraSnapshot.members:type_name -> inner.CombatAuraMemberSnapshot
+	43, // 24: inner.CombatUnitSnapshot.cooldowns:type_name -> inner.CombatCooldownSnapshot
+	45, // 25: inner.CombatUnitSnapshot.effects:type_name -> inner.CombatEffectSnapshot
+	46, // 26: inner.CombatUnitSnapshot.dr_states:type_name -> inner.CombatDRSnapshot
+	47, // 27: inner.CombatUnitSnapshot.motions:type_name -> inner.CombatMotionSnapshot
+	54, // 28: inner.CombatSnapshot.units:type_name -> inner.CombatUnitSnapshot
+	55, // 29: inner.CombatSnapshot.instances:type_name -> inner.CombatInstanceSnapshot
+	49, // 30: inner.CombatSnapshot.auras:type_name -> inner.CombatAuraSnapshot
+	50, // 31: inner.CombatSnapshot.zones:type_name -> inner.CombatZoneSnapshot
+	51, // 32: inner.CombatSnapshot.obstacles:type_name -> inner.CombatObstacleSnapshot
+	52, // 33: inner.CombatSnapshot.tethers:type_name -> inner.CombatTetherSnapshot
+	56, // 34: inner.CombatHandoverExportReply.snapshot:type_name -> inner.CombatSnapshot
+	56, // 35: inner.CombatHandoverImportReq.snapshot:type_name -> inner.CombatSnapshot
+	34, // 36: inner.MeshRegisterSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	34, // 37: inner.MeshDrainSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	34, // 38: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
+	34, // 39: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
+	72, // 40: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
+	4,  // 41: inner.GhostSync.changed:type_name -> inner.SpatialBody
+	4,  // 42: inner.GhostSync.removed:type_name -> inner.SpatialBody
+	4,  // 43: inner.GhostHandoverReq.body:type_name -> inner.SpatialBody
+	44, // [44:44] is the sub-list for method output_type
+	44, // [44:44] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_inner_world_proto_init() }
@@ -6923,7 +6920,7 @@ func file_inner_world_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_world_proto_rawDesc), len(file_inner_world_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   78,
+			NumMessages:   79,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

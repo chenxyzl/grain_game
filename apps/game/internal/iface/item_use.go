@@ -7,12 +7,9 @@ import (
 	"grain_game/apps/shared/identity"
 )
 
-// CombatItemEffectRequest carries consumable healing or buff parameters to World CombatActor.
+// CombatItemEffectRequest carries a catalog CombatEffectID from consumable use to World CombatActor.
 type CombatItemEffectRequest struct {
-	HealAmount      int32
-	BuffAttackBonus int32
-	BuffDurationSec int32
-	EffectSourceID  uint32
+	EffectID string
 }
 
 // CombatItemEffectReply reports the authoritative combat effect outcome from World CombatActor.

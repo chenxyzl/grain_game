@@ -1,6 +1,7 @@
 package iface
 
 import (
+	"strings"
 	"sync/atomic"
 
 	"grain_game/apps/shared/table"
@@ -64,14 +65,12 @@ func BuildItemTemplatesFromTable(tbl *table.Table) map[uint64]ItemTemplate {
 
 func buildUseEffect(eff *table.EffectElem, drops interface{ GetById(int32) *table.DropElem }) ItemUseEffect {
 	ue := ItemUseEffect{
-		Type: ItemUseEffectType(eff.GetEffectType()),
+		Type:           ItemUseEffectType(eff.GetEffectType()),
+		CombatEffectID: strings.TrimSpace(eff.GetCombatEffectId()),
 	}
 	switch ue.Type {
-	case EffectHeal:
-		ue.HealAmount = int32(eff.GetParam1())
-	case EffectBuff:
-		ue.BuffAttackBonus = int32(eff.GetParam1())
-		ue.BuffDurationSec = int32(eff.GetParam2())
+	case EffectHeal, EffectBuff:
+		// 统一通过 CombatEffectID 交由 World CombatActor 执行战斗效果管线
 	case EffectGrantCurrency:
 		ue.Currency = CurrencyType(eff.GetStrParam())
 		ue.CurrencyAmount = eff.GetParam1()

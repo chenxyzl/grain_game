@@ -110,8 +110,12 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 	if giface.GetMust[iface.IEquip](bagMod.GetEntity()) != equipMod {
 		t.Fatal("expected cross-module lookup to return same equip instance")
 	}
-	if got := len(p.Modules()); got != 10 {
-		t.Fatalf("expected 10 modules, got %d", got)
+	skillMod, ok := p.GetModule[iface.ISkill]()
+	if !ok || skillMod == nil {
+		t.Fatal("expected ISkill registered")
+	}
+	if got := len(p.Modules()); got != 11 {
+		t.Fatalf("expected 11 modules, got %d", got)
 	}
 
 	// Verify IMails works directly after OnInit (without redundant ensureInit calls)
@@ -171,9 +175,9 @@ type emptyStructModelModule struct {
 }
 
 func TestBasePlayerModuleAutoBindingFailFastNoModelAndCleanPreservation(t *testing.T) {
-	// 1. Startup reflection scan must discover all 7 Character sub-models.
-	if got := iface.RegisteredSubModelCount(); got != 7 {
-		t.Fatalf("expected 7 auto-discovered Character sub-models, got %d", got)
+	// 1. Startup reflection scan must discover all 8 Character sub-models.
+	if got := iface.RegisteredSubModelCount(); got != 8 {
+		t.Fatalf("expected 8 auto-discovered Character sub-models, got %d", got)
 	}
 
 	// 2. Registering a module with an unknown sub-model type must panic immediately (Fail-Fast),

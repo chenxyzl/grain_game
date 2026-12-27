@@ -57,6 +57,27 @@ func (m *CharAchievements) EnsureContainers() {
 	}
 }
 
+func (m *CharSkillChain) EnsureContainers() {
+	if m.GetSkillIds() == nil {
+		m.SetSkillIds(gsmodel.NewDList[uint32]())
+	}
+}
+
+func (m *CharSkills) EnsureContainers() {
+	if m.GetLearned() == nil {
+		m.SetLearned(gsmodel.NewDMap[uint32, uint32]())
+	}
+	if m.GetTalents() == nil {
+		m.SetTalents(gsmodel.NewDMap[string, bool]())
+	}
+	if m.GetChains() == nil {
+		m.SetChains(gsmodel.NewDMap[uint32, *CharSkillChain]())
+	}
+	if m.GetLongCooldowns() == nil {
+		m.SetLongCooldowns(gsmodel.NewDMap[uint32, int64]())
+	}
+}
+
 // EnsureBase returns the character's CharBase sub-model, creating and attaching it if absent.
 func (s *Character) EnsureBase() *CharBase {
 	if s == nil {

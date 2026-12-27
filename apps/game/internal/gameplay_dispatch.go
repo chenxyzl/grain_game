@@ -87,6 +87,9 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 	charID := p.CharID()
 	baseMod := giface.GetMust[iface.IBase](p)
 	attrMod := giface.GetMust[iface.IAttr](p)
+	skillMod := giface.GetMust[iface.ISkill](p)
+	skillMod.EnsureStarterSkills()
+	skillMod.PruneExpiredCooldowns(p.now().UnixMilli())
 	snap := h.RefreshPlayerStats(p)
 
 	if ref, ok := h.combatRef(p.ServerID()); ok {
@@ -97,6 +100,7 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 			Defense: snap.Defense,
 			Faction: baseMod.GetFaction(),
 		})
+		h.tellSkillProfile(p)
 	}
 	if isNew && h.mail != nil {
 		_, _ = h.mail.SendSystemMail(context.Background(), &MailRecord{
@@ -206,21 +210,94 @@ func (h *GameplayHub) BindPlayerRPCs(p *Player) {
 	})
 }
 
+func (h *GameplayHub) buildSkillProfileSync(p *Player) *pbi.CombatSyncSkillProfile {
+	skillMod := giface.GetMust[iface.ISkill](p)
+	snap := skillMod.ProfileSnapshot(p.now().UnixMilli())
+	return &pbi.CombatSyncSkillProfile{
+		Uid:                   uint64(p.CharID()),
+		LearnedSkillIds:       snap.LearnedIDs,
+		TalentEffectIds:       snap.Talents,
+		LongCooldownReadyAtMs: snap.LongCooldowns,
+	}
+}
+
+func (h *GameplayHub) tellSkillProfile(p *Player) {
+	if ref, ok := h.combatRef(p.ServerID()); ok {
+		ref.Tell(h.buildSkillProfileSync(p))
+	}
+}
+
+func (h *GameplayHub) syncSkillProfile(ctx context.Context, p *Player) error {
+	if _, ok := h.combatRef(p.ServerID()); !ok {
+		return nil
+	}
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, h.sys, p.ServerID(), h.buildSkillProfileSync(p))
+	if err != nil {
+		return err
+	}
+	if !rep.Ok {
+		return errors.New(rep.Msg)
+	}
+	return nil
+}
+
 func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error) {
 	if req.SkillId == 0 {
 		return nil, rpcx.BadRequest("skill_id required")
 	}
-	if _, ok := g.h.combatRef(g.p.ServerID()); !ok {
-		return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+	skillMod := giface.GetMust[iface.ISkill](g.p)
+	if _, err := skillMod.LearnSkill(req.SkillId); err != nil {
+		return nil, rpcx.BadRequest(err.Error())
 	}
-	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, g.h.sys, g.p.ServerID(), &pbi.CombatLearnSkill{Uid: uint64(g.p.CharID()), SkillId: req.SkillId})
-	if err != nil {
+	if err := g.h.syncSkillProfile(ctx, g.p); err != nil {
 		return nil, err
 	}
-	if !rep.Ok {
-		return nil, errors.New(rep.Msg)
-	}
 	return &ret.LearnSkill_Reply{SkillId: req.SkillId}, nil
+}
+
+func (g playerGameplayRPC) SaveSkillChain(_ context.Context, _ *iface.ClientCall, req *ret.SaveSkillChain_Request) (*ret.SaveSkillChain_Reply, error) {
+	skillMod := giface.GetMust[iface.ISkill](g.p)
+	chain, err := skillMod.SaveSkillChain(req.Slot, req.SkillIds)
+	if err != nil {
+		return nil, rpcx.BadRequest(err.Error())
+	}
+	return &ret.SaveSkillChain_Reply{
+		Chain: &ret.SkillChainProto{
+			Slot:     chain.Slot,
+			SkillIds: chain.SkillIDs,
+		},
+	}, nil
+}
+
+func (g playerGameplayRPC) SetTalents(ctx context.Context, _ *iface.ClientCall, req *ret.SetTalents_Request) (*ret.SetTalents_Reply, error) {
+	skillMod := giface.GetMust[iface.ISkill](g.p)
+	talents, err := skillMod.SetTalents(req.TalentEffectIds)
+	if err != nil {
+		return nil, rpcx.BadRequest(err.Error())
+	}
+	if err := g.h.syncSkillProfile(ctx, g.p); err != nil {
+		return nil, err
+	}
+	return &ret.SetTalents_Reply{TalentEffectIds: talents}, nil
+}
+
+func (g playerGameplayRPC) GetSkillProfile(_ context.Context, _ *iface.ClientCall, _ *ret.GetSkillProfile_Request) (*ret.GetSkillProfile_Reply, error) {
+	skillMod := giface.GetMust[iface.ISkill](g.p)
+	snap := skillMod.ProfileSnapshot(g.p.now().UnixMilli())
+	learned := make([]*ret.SkillEntryProto, 0, len(snap.LearnedIDs))
+	for _, sid := range snap.LearnedIDs {
+		learned = append(learned, &ret.SkillEntryProto{SkillId: sid, Level: snap.Learned[sid]})
+	}
+	chains := make([]*ret.SkillChainProto, 0, len(snap.Chains))
+	for _, c := range snap.Chains {
+		chains = append(chains, &ret.SkillChainProto{Slot: c.Slot, SkillIds: c.SkillIDs})
+	}
+	return &ret.GetSkillProfile_Reply{
+		Learned:         learned,
+		TalentEffectIds: snap.Talents,
+		Chains:          chains,
+		LongCooldowns:   snap.LongCooldowns,
+	}, nil
 }
 
 func (g playerGameplayRPC) SelectTarget(ctx context.Context, _ *iface.ClientCall, req *ret.SelectTarget_Request) (*ret.SelectTarget_Reply, error) {
@@ -262,6 +339,12 @@ func (g playerGameplayRPC) CastSkill(ctx context.Context, call *iface.ClientCall
 		return nil, errors.New(cr.Msg)
 	}
 	castReply := cr.Result
+	if cat := combat.ActiveCatalog(); cat != nil {
+		if sk, ok := cat.Skills[req.SkillId]; ok && sk.Cooldown.Milliseconds() >= iface.LongCooldownMinMs {
+			readyAtMs := g.p.now().Add(sk.Cooldown).UnixMilli()
+			giface.GetMust[iface.ISkill](g.p).RecordLongCooldown(req.SkillId, readyAtMs)
+		}
+	}
 	if castReply != nil {
 		if castReply.TargetNpc && castReply.TargetDead {
 			now := time.Now().UTC()
@@ -536,12 +619,9 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 			if _, ok := h.combatRef(serverID); !ok {
 				return nil, iface.ErrCombatEffectUnavailable
 			}
-			rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatApplyItemEffectReply](ctx, h.sys, serverID, &pbi.CombatApplyItemEffect{
-				Uid:             uint64(charID),
-				HealAmount:      req.HealAmount,
-				BuffAttackBonus: req.BuffAttackBonus,
-				BuffDurationSec: req.BuffDurationSec,
-				EffectSourceId:  req.EffectSourceID,
+			rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatApplyEffectReply](ctx, h.sys, serverID, &pbi.CombatApplyEffectByID{
+				Uid:      uint64(charID),
+				EffectId: req.EffectID,
 			})
 			if err != nil {
 				return nil, err

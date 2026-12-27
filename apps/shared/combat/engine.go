@@ -1,7 +1,6 @@
 package combat
 
 import (
-	"fmt"
 	"time"
 
 	"grain_game/apps/shared/table"
@@ -79,6 +78,8 @@ type CastResult struct {
 
 // Engine 是归属单一 World CombatActor 的无锁权威战斗引擎。
 type Engine struct {
+	syncedCatalog              *CompiledCatalog
+	presets                    map[StatePresetID]StatePresetDef
 	skills                     map[uint32]SkillDef
 	effects                    map[string]EffectDef
 	auraDefs                   map[uint32]AuraDef
@@ -107,6 +108,7 @@ type Engine struct {
 
 func NewEngine() *Engine {
 	return &Engine{
+		presets:  DefaultStatePresets(),
 		skills:   make(map[uint32]SkillDef),
 		effects:  make(map[string]EffectDef),
 		auraDefs: make(map[uint32]AuraDef),
@@ -114,6 +116,49 @@ func NewEngine() *Engine {
 		rewind:   NewRewindBuffer(),
 		rngState: 0x9e3779b97f4a7c15,
 	}
+}
+
+// SyncCatalog 从只读 CompiledCatalog 原子刷新引擎的预设、效果、光环、状态反应与技能目录（单 Actor 无锁）。
+func (c *Engine) SyncCatalog(cat *CompiledCatalog) {
+	if cat == nil {
+		return
+	}
+	c.syncedCatalog = cat
+	c.presets = make(map[StatePresetID]StatePresetDef, len(cat.Presets))
+	for k, v := range cat.Presets {
+		c.presets[k] = v
+	}
+	c.effects = make(map[string]EffectDef, len(cat.Effects))
+	for k, v := range cat.Effects {
+		c.effects[k] = v
+	}
+	c.auraDefs = make(map[uint32]AuraDef, len(cat.Auras))
+	for k, v := range cat.Auras {
+		c.auraDefs[k] = v
+	}
+	c.reactions = append([]TagReactionDef(nil), cat.Reactions...)
+	c.skills = make(map[uint32]SkillDef, len(cat.Skills))
+	for k, v := range cat.Skills {
+		c.skills[k] = v
+	}
+}
+
+// ReloadFromTable 重新从当前 ActiveCatalog() 刷新技能/效果/光环/状态反应目录，支持运行期无停服热更。
+func (c *Engine) ReloadFromTable() {
+	c.SyncCatalog(ActiveCatalog())
+}
+
+// SyncCatalogIfUpdated 检测全局配表是否完成热更（O(1) 原子指针比对），有新快照时自动刷新引擎目录。
+func (c *Engine) SyncCatalogIfUpdated() bool {
+	if c.syncedCatalog == nil {
+		return false
+	}
+	cur := ActiveCatalog()
+	if cur == nil || cur == c.syncedCatalog {
+		return false
+	}
+	c.SyncCatalog(cur)
+	return true
 }
 
 func (c *Engine) nextRollBps() int32 {
@@ -190,89 +235,23 @@ func (c *Engine) RecordHistoryFrame(now time.Time) {
 	}
 }
 
-// NewDefaultEngine 从当前加载的 table/技能.xlsx 与 table/怪物.xlsx 构建统一无锁战斗引擎。
+// NewDefaultEngine 从当前加载的三层战斗配置表（ActiveCatalog）与 table/怪物.xlsx 构建统一无锁战斗引擎。
 func NewDefaultEngine() *Engine {
 	eng := NewEngine()
-	loadedSkills := false
+	eng.SyncCatalog(ActiveCatalog())
+
 	loadedMonsters := false
-	if tbl := table.Get(); tbl != nil {
-		if tbl.SkillTable != nil {
-			tbl.SkillTable.Range(func(_ uint32, elem *table.SkillElem) bool {
-				if elem == nil {
-					return true
-				}
-				loadedSkills = true
-				eng.RegisterSkill(buildSkillFromTableRow(elem))
+	if tbl := table.Get(); tbl != nil && tbl.MonsterTable != nil {
+		tbl.MonsterTable.Range(func(_ uint64, elem *table.MonsterElem) bool {
+			if elem == nil {
 				return true
-			})
-		}
-		if tbl.MonsterTable != nil {
-			tbl.MonsterTable.Range(func(_ uint64, elem *table.MonsterElem) bool {
-				if elem == nil {
-					return true
-				}
-				loadedMonsters = true
-				id := world.ID{Number: elem.GetId(), NPC: true}
-				eng.UpsertUnit(id, world.Point{X: elem.GetSpawnX(), Y: elem.GetSpawnY()}, elem.GetMaxHp(), elem.GetAttack(), elem.GetDefense())
-				eng.SetUnitFaction(id, elem.GetFaction())
-				eng.SetUnitKind(id, inferMonsterKind(elem.GetId(), elem.GetMaxHp()))
-				return true
-			})
-		}
-	}
-	if !loadedSkills {
-		eng.RegisterSkill(SkillDef{
-			SkillID:  SkillIDSlash,
-			Name:     "Slash",
-			RangeCm:  500,
-			Cooldown: 1500 * time.Millisecond,
-			HitEffects: []EffectDef{{
-				DurationType: DurationInstant,
-				Hostile:      true,
-				InstantOp:    &InstantOpDef{Kind: InstantOpDamage, School: SchoolPhysical, BaseValue: 120},
-			}},
-		})
-		eng.RegisterSkill(SkillDef{
-			SkillID:  SkillIDBattleCry,
-			Name:     "BattleCry",
-			SelfOnly: true,
-			Cooldown: 8 * time.Second,
-			SelfEffects: []EffectDef{{
-				EffectID:      SysEffectIDBattleCry,
-				DurationType:  DurationTimed,
-				Duration:      8 * time.Second,
-				GrantedTags:   []GameplayTag{TagBuffBattleCry},
-				AttrModifiers: []AttrModifierDef{{Attr: AttrAttack, Op: AttrOpFlatAdd, Value: 40}},
-				StackPolicy:   StackPolicyRefreshDuration,
-				SyncScope:     SyncScopeTargetAndParty,
-			}},
-		})
-		eng.RegisterSkill(SkillDef{
-			SkillID:  SkillIDMend,
-			Name:     "Mend",
-			SelfOnly: true,
-			Cooldown: 5 * time.Second,
-			SelfEffects: []EffectDef{{
-				DurationType: DurationInstant,
-				InstantOp:    &InstantOpDef{Kind: InstantOpHeal, BaseValue: 200},
-			}},
-		})
-		eng.RegisterSkill(SkillDef{
-			SkillID:             SkillIDPyroblast,
-			Name:                "Pyroblast",
-			School:              SchoolFire,
-			RangeCm:             1200,
-			Cooldown:            6 * time.Second,
-			WindupDuration:      400 * time.Millisecond,
-			RecoveryDuration:    200 * time.Millisecond,
-			InterruptibleByMove: true,
-			InterruptibleByCC:   true,
-			RequireLOS:          true,
-			HitEffects: []EffectDef{{
-				DurationType: DurationInstant,
-				Hostile:      true,
-				InstantOp:    &InstantOpDef{Kind: InstantOpDamage, School: SchoolFire, BaseValue: 220},
-			}},
+			}
+			loadedMonsters = true
+			id := world.ID{Number: elem.GetId(), NPC: true}
+			eng.UpsertUnit(id, world.Point{X: elem.GetSpawnX(), Y: elem.GetSpawnY()}, elem.GetMaxHp(), elem.GetAttack(), elem.GetDefense())
+			eng.SetUnitFaction(id, elem.GetFaction())
+			eng.SetUnitKind(id, inferMonsterKind(elem.GetId(), elem.GetMaxHp()))
+			return true
 		})
 	}
 	if !loadedMonsters {
@@ -284,56 +263,6 @@ func NewDefaultEngine() *Engine {
 		}
 	}
 	return eng
-}
-
-func buildSkillFromTableRow(elem *table.SkillElem) SkillDef {
-	def := SkillDef{
-		SkillID:             elem.GetId(),
-		Name:                elem.GetName(),
-		RangeCm:             elem.GetRangeCm(),
-		Cooldown:            time.Duration(elem.GetCooldownMs()) * time.Millisecond,
-		SelfOnly:            elem.GetSelfOnly(),
-		WindupDuration:      time.Duration(elem.GetWindupMs()) * time.Millisecond,
-		RecoveryDuration:    time.Duration(elem.GetRecoveryMs()) * time.Millisecond,
-		InterruptibleByMove: elem.GetInterruptibleByMove(),
-		InterruptibleByCC:   elem.GetInterruptibleByCC(),
-		RequireLOS:          elem.GetRequireLOS(),
-	}
-	if elem.GetBaseDamage() > 0 {
-		def.HitEffects = append(def.HitEffects, EffectDef{
-			DurationType: DurationInstant,
-			Hostile:      true,
-			InstantOp:    &InstantOpDef{Kind: InstantOpDamage, School: SchoolPhysical, BaseValue: elem.GetBaseDamage()},
-		})
-	}
-	if elem.GetHealAmount() > 0 {
-		ef := EffectDef{
-			DurationType: DurationInstant,
-			InstantOp:    &InstantOpDef{Kind: InstantOpHeal, BaseValue: elem.GetHealAmount()},
-		}
-		if def.SelfOnly {
-			def.SelfEffects = append(def.SelfEffects, ef)
-		} else {
-			def.HitEffects = append(def.HitEffects, ef)
-		}
-	}
-	if elem.GetBuffDurationMs() > 0 && elem.GetBuffAttackBonus() != 0 {
-		ef := EffectDef{
-			EffectID:      fmt.Sprintf("%s%d", SysEffectPrefixSkillBuff, elem.GetId()),
-			DurationType:  DurationTimed,
-			Duration:      time.Duration(elem.GetBuffDurationMs()) * time.Millisecond,
-			GrantedTags:   []GameplayTag{TagBuffBattleCry},
-			AttrModifiers: []AttrModifierDef{{Attr: AttrAttack, Op: AttrOpFlatAdd, Value: int64(elem.GetBuffAttackBonus())}},
-			StackPolicy:   StackPolicyRefreshDuration,
-			SyncScope:     SyncScopeTargetAndParty,
-		}
-		if def.SelfOnly {
-			def.SelfEffects = append(def.SelfEffects, ef)
-		} else {
-			def.HitEffects = append(def.HitEffects, ef)
-		}
-	}
-	return def
 }
 
 func (c *Engine) RegisterSkill(def SkillDef) {
@@ -545,8 +474,8 @@ type ItemEffectResult struct {
 	BuffApplied bool
 }
 
-// ApplyItemEffect 将消耗品药水/药剂统一转入 EffectDef 管线执行（受 ActionNoUseItem 与 DefenseHealBlock 约束）。
-func (c *Engine) ApplyItemEffect(id world.ID, sourceID uint32, healAmount, buffAttackBonus int32, buffDuration time.Duration, now time.Time) (*ItemEffectResult, error) {
+// ApplyConsumableEffectByID 通过统一战斗效果目录执行消耗品药水/药剂效果（受 ActionNoUseItem 与 DefenseHealBlock 约束）。
+func (c *Engine) ApplyConsumableEffectByID(id world.ID, effectID string, now time.Time) (*ItemEffectResult, error) {
 	u, ok := c.units[id]
 	if !ok {
 		return nil, ErrUnitNotFound
@@ -558,37 +487,84 @@ func (c *Engine) ApplyItemEffect(id world.ID, sourceID uint32, healAmount, buffA
 	if u.State.HasAction(ActionNoUseItem) {
 		return nil, ErrBlockedByState
 	}
-	if healAmount > 0 && buffDuration <= 0 && u.Stats.CurrentHP >= u.Stats.MaxHP {
+	def, ok := c.effects[effectID]
+	if !ok {
+		return nil, ErrEffectNotFound
+	}
+	if def.DurationType == DurationInstant && def.InstantOp != nil && def.InstantOp.Kind == InstantOpHeal && u.Stats.CurrentHP >= u.Stats.MaxHP {
 		return nil, ErrFullHP
 	}
-	res := &ItemEffectResult{MaxHP: u.Stats.MaxHP}
-	if healAmount > 0 {
-		out, err := c.ApplyEffectDef(id, id, EffectDef{
-			DurationType: DurationInstant,
-			InstantOp:    &InstantOpDef{Kind: InstantOpHeal, BaseValue: healAmount},
-		}, now)
-		if err != nil {
-			return nil, err
-		}
-		res.Healed = out.Healed
+	out, err := c.ApplyEffectDef(id, id, def, now)
+	if err != nil {
+		return nil, err
 	}
-	if buffDuration > 0 && buffAttackBonus > 0 {
-		out, err := c.ApplyEffectDef(id, id, EffectDef{
-			EffectID:      fmt.Sprintf("%s%d", SysEffectPrefixItemBuff, sourceID),
-			DurationType:  DurationTimed,
-			Duration:      buffDuration,
-			AttrModifiers: []AttrModifierDef{{Attr: AttrAttack, Op: AttrOpFlatAdd, Value: int64(buffAttackBonus)}},
-			StackPolicy:   StackPolicyRefreshDuration,
-			SyncScope:     SyncScopeTargetAndParty,
-		}, now)
-		if err != nil {
-			return nil, err
-		}
-		res.BuffApplied = out.Applied
+	return &ItemEffectResult{
+		Healed:      out.Healed,
+		CurrentHP:   u.Stats.CurrentHP,
+		MaxHP:       u.Stats.MaxHP,
+		BuffApplied: out.InstanceID > 0 && out.Applied,
+	}, nil
+}
+
+// SyncUnitSkillProfile 从 PlayerActor 同步权威技能档案（已学技能、天赋/被动常驻效果、长冷却）。
+func (c *Engine) SyncUnitSkillProfile(id world.ID, learnedSkillIDs []uint32, talentEffectIDs []string, longCooldownReadyAt map[uint32]time.Time, now time.Time) error {
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
 	}
-	res.CurrentHP = u.Stats.CurrentHP
-	res.MaxHP = u.Stats.MaxHP
-	return res, nil
+	clear(u.Learned)
+	wantedInfinite := make(map[string]bool, len(talentEffectIDs))
+	orderedInfinite := make([]string, 0, len(talentEffectIDs))
+	addInfinite := func(eid string) {
+		if eid == "" || wantedInfinite[eid] {
+			return
+		}
+		wantedInfinite[eid] = true
+		orderedInfinite = append(orderedInfinite, eid)
+	}
+	for _, eid := range talentEffectIDs {
+		addInfinite(eid)
+	}
+	for _, sid := range learnedSkillIDs {
+		if sk, exists := c.skills[sid]; exists {
+			u.Learned[sid] = true
+			if sk.CastMode == CastModePassive {
+				for _, eid := range sk.SelfEffectIDs {
+					addInfinite(eid)
+				}
+			}
+		}
+	}
+	// 回收旧的常驻天赋/被动效果（仅清理来自前一次同步的无限效果，不影响主动举盾等状态）
+	mounted := make(map[string]bool, len(wantedInfinite))
+	for i := len(u.Effects) - 1; i >= 0; i-- {
+		ef := &u.Effects[i]
+		if ef.Def.DurationType == DurationInfinite && ef.SourceID == id && ef.FromAuraID == 0 && ef.Def.EffectID != SysEffectIDBlocking {
+			if !wantedInfinite[ef.Def.EffectID] {
+				c.removeEffectAt(u, i, false, now)
+			} else {
+				mounted[ef.Def.EffectID] = true
+			}
+		}
+	}
+	// 挂载当前尚未激活的天赋/被动效果（含被动光环宿主效果，保持确定性顺序且避免重复触发 OnApply）
+	for _, eid := range orderedInfinite {
+		if mounted[eid] {
+			continue
+		}
+		if _, exists := c.effects[eid]; exists {
+			_, _ = c.ApplyEffectByID(id, id, eid, now)
+		}
+	}
+	// 同步长冷却（仅合并晚于当前记录的冷却到期时间）
+	for sid, readyAt := range longCooldownReadyAt {
+		if readyAt.After(now) {
+			if cur, exists := u.Cooldowns[sid]; !exists || readyAt.After(cur) {
+				u.Cooldowns[sid] = readyAt
+			}
+		}
+	}
+	return nil
 }
 
 // UnitCombatState 返回单位的原子状态位掩码与精力/定力快照，供 CombatActor 同步至 AvatarActor。
