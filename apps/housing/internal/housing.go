@@ -87,10 +87,10 @@ type Estate struct {
 	UpdatedAt   time.Time                            `json:"updatedAt"`
 }
 
-// HousingService 在所属 EstateActor 内串行管理地块与庄园状态（全程无锁）：
+// EstateState 在所属 EstateActor 内串行管理地块与庄园状态（全程无锁）：
 // 遵循 PlayerActor 单一内存模型模式，直接以 gsgen *model.EstateDoc 作为唯一权威内存源，
 // 变更自动标脏并经 MongoDB 增量落盘，对外仅返回不可变快照视图。
-type HousingService struct {
+type EstateState struct {
 	plots        map[string]Plot
 	plotToEstate map[string]string
 	docs         map[string]*model.EstateDoc
@@ -99,11 +99,11 @@ type HousingService struct {
 	now          func() time.Time
 }
 
-func NewHousingService(now func() time.Time) *HousingService {
+func NewEstateState(now func() time.Time) *EstateState {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &HousingService{
+	return &EstateState{
 		plots:        make(map[string]Plot),
 		plotToEstate: make(map[string]string),
 		docs:         make(map[string]*model.EstateDoc),
@@ -139,7 +139,7 @@ func DefaultPlotTemplate(worldID, plotID string) (Plot, bool) {
 	}
 }
 
-func (h *HousingService) hydrateDoc(doc *model.EstateDoc) {
+func (h *EstateState) hydrateDoc(doc *model.EstateDoc) {
 	if doc == nil {
 		return
 	}
@@ -169,7 +169,7 @@ func (h *HousingService) hydrateDoc(doc *model.EstateDoc) {
 }
 
 // AttachStoreForEstate binds an EstateStore and hydrates only the single EstateDoc owned by this sharded EstateActor.
-func (h *HousingService) AttachStoreForEstate(ctx context.Context, store EstateStore, estateID string) error {
+func (h *EstateState) AttachStoreForEstate(ctx context.Context, store EstateStore, estateID string) error {
 	h.store = store
 	if store == nil || strings.TrimSpace(estateID) == "" {
 		return nil
@@ -183,7 +183,7 @@ func (h *HousingService) AttachStoreForEstate(ctx context.Context, store EstateS
 }
 
 // AttachStore binds an EstateStore and hydrates all persisted *model.EstateDoc into memory.
-func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) error {
+func (h *EstateState) AttachStore(ctx context.Context, store EstateStore) error {
 	h.store = store
 	if store == nil {
 		return nil
@@ -199,7 +199,7 @@ func (h *HousingService) AttachStore(ctx context.Context, store EstateStore) err
 }
 
 // Flush persists any remaining dirty EstateDoc records (called on Actor PreStop).
-func (h *HousingService) Flush(ctx context.Context) error {
+func (h *EstateState) Flush(ctx context.Context) error {
 	if h.store == nil {
 		return nil
 	}
@@ -276,7 +276,7 @@ func estateSnapshot(doc *model.EstateDoc) *Estate {
 	return est
 }
 
-func (h *HousingService) persistEstate(doc *model.EstateDoc, isNew bool) {
+func (h *EstateState) persistEstate(doc *model.EstateDoc, isNew bool) {
 	if h.store == nil || doc == nil {
 		return
 	}
@@ -289,12 +289,12 @@ func (h *HousingService) persistEstate(doc *model.EstateDoc, isNew bool) {
 	_ = h.store.SaveDirty(ctx, doc)
 }
 
-func (h *HousingService) RegisterPlot(p Plot) {
+func (h *EstateState) RegisterPlot(p Plot) {
 	h.plots[p.PlotID] = p
 }
 
 // ClaimPlot awards an unclaimed plot to at most ONE claimant (serialized in EstateActor).
-func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID) (*Estate, error) {
+func (h *EstateState) ClaimPlot(plotID string, claimant identity.CharacterID) (*Estate, error) {
 	if claimant <= 0 {
 		return nil, ErrNoEditPermission
 	}
@@ -328,7 +328,7 @@ func (h *HousingService) ClaimPlot(plotID string, claimant identity.CharacterID)
 	return estateSnapshot(doc), nil
 }
 
-func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.CharacterID, level AccessLevel) error {
+func (h *EstateState) GrantAccess(estateID string, actor, grantee identity.CharacterID, level AccessLevel) error {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
@@ -350,7 +350,7 @@ func (h *HousingService) GrantAccess(estateID string, actor, grantee identity.Ch
 	return nil
 }
 
-func (h *HousingService) SetPublicVisit(estateID string, actor identity.CharacterID, public bool) error {
+func (h *EstateState) SetPublicVisit(estateID string, actor identity.CharacterID, public bool) error {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
@@ -371,7 +371,7 @@ func aclLevel(doc *model.EstateDoc, actor identity.CharacterID) AccessLevel {
 }
 
 // VisitEstate works independently of owner online status, enforcing visit permissions.
-func (h *HousingService) VisitEstate(estateID string, visitor identity.CharacterID) (*Estate, error) {
+func (h *EstateState) VisitEstate(estateID string, visitor identity.CharacterID) (*Estate, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return nil, ErrEstateNotFound
@@ -414,7 +414,7 @@ func rectsOverlap(ax0, ay0, ax1, ay1, bx0, by0, bx1, by1 int32) bool {
 }
 
 // PreviewPlacement checks bounds & overlap without mutating estate state.
-func (h *HousingService) PreviewPlacement(estateID string, actor identity.CharacterID, p Placement) error {
+func (h *EstateState) PreviewPlacement(estateID string, actor identity.CharacterID, p Placement) error {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return ErrEstateNotFound
@@ -426,7 +426,7 @@ func (h *HousingService) PreviewPlacement(estateID string, actor identity.Charac
 }
 
 // Place validates edit permission, plot bounds, and non-overlap, then commits the structure.
-func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
+func (h *EstateState) Place(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
@@ -455,7 +455,7 @@ func (h *HousingService) Place(estateID string, actor identity.CharacterID, p Pl
 }
 
 // Move relocates an existing structure after checking bounds and overlap.
-func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
+func (h *EstateState) Move(estateID string, actor identity.CharacterID, p Placement) (uint64, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
@@ -479,7 +479,7 @@ func (h *HousingService) Move(estateID string, actor identity.CharacterID, p Pla
 }
 
 // Demolish removes a structure and increments estate version.
-func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, placementID string) (uint64, error) {
+func (h *EstateState) Demolish(estateID string, actor identity.CharacterID, placementID string) (uint64, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound
@@ -500,7 +500,7 @@ func (h *HousingService) Demolish(estateID string, actor identity.CharacterID, p
 }
 
 // ExportBlueprint exports the current layout relative to plot origin.
-func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, error) {
+func (h *EstateState) ExportBlueprint(estateID, name string) (Blueprint, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return Blueprint{}, ErrEstateNotFound
@@ -529,7 +529,7 @@ func (h *HousingService) ExportBlueprint(estateID, name string) (Blueprint, erro
 
 // ReclaimForTransfer exports the estate's relative blueprint, computes full plot+structure refund gold,
 // and releases the open-world plot so it can be reclaimed on the source world. Idempotent when already reclaimed.
-func (h *HousingService) ReclaimForTransfer(ctx context.Context, estateID string, owner identity.CharacterID) (Blueprint, int64, bool, error) {
+func (h *EstateState) ReclaimForTransfer(ctx context.Context, estateID string, owner identity.CharacterID) (Blueprint, int64, bool, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return Blueprint{}, 0, false, nil
@@ -553,7 +553,7 @@ func (h *HousingService) ReclaimForTransfer(ctx context.Context, estateID string
 }
 
 // ApplyBlueprint validates all blueprint items atomically before applying them.
-func (h *HousingService) ApplyBlueprint(estateID string, actor identity.CharacterID, bp Blueprint) (uint64, error) {
+func (h *EstateState) ApplyBlueprint(estateID string, actor identity.CharacterID, bp Blueprint) (uint64, error) {
 	doc, ok := h.docs[estateID]
 	if !ok {
 		return 0, ErrEstateNotFound

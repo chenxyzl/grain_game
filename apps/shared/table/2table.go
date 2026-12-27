@@ -15,4 +15,7 @@ type Table struct {
 	SkillTable        *skillTable        `file:"技能.xlsx;技能"`
 	MonsterTable      *monsterTable      `file:"怪物.xlsx;怪物"`
 	CityTable         *cityTable         `file:"主城.xlsx;主城"`
+	SectTable         *sectTable         `file:"门派.xlsx;门派"`
+	MartialTable      *martialTable      `file:"心法.xlsx;心法"`
+	AcupointTable     *acupointTable     `file:"奇穴.xlsx;奇穴"`
 }

@@ -18,7 +18,7 @@ import (
 func TestI04CharacterNameWordFilterUniquenessAndPlayerMailMasking(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryCharacterStore()
-	svc := NewAccountService(store, nil)
+	svc := NewAccountState(store, nil)
 
 	// 1. Sensitive character name (with obfuscation & full-width) is blocked with CodeCharNameSensitive.
 	repBad := svc.HandleAccountRPC(ctx, &pbi.AccountRPC{

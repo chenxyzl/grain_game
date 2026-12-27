@@ -26,6 +26,8 @@ signal mount_changed(mount_id: int, speed_cm: int)
 signal cities_loaded(data: Dictionary)
 signal city_teleported(res: Dictionary)
 signal red_dots_updated(dots: Dictionary)
+signal sect_profile_loaded(profile: Dictionary)
+signal weapon_switched(res: Dictionary)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
@@ -449,6 +451,34 @@ func send_combat_action(action_type: int, aim_yaw := 0.0):
 	if joined and formal_mode:
 		send(RpcIDs.COMBAT_ACTION, Wire.combat_action_req(action_type, aim_yaw, Time.get_ticks_msec()))
 
+func get_sect_profile():
+	if joined and formal_mode:
+		send(RpcIDs.GET_SECT_PROFILE)
+
+func join_sect(sect_id: String):
+	if joined and formal_mode and not sect_id.is_empty():
+		send(RpcIDs.JOIN_SECT, Wire.join_sect_req(sect_id))
+
+func learn_martial(martial_id: String):
+	if joined and formal_mode and not martial_id.is_empty():
+		send(RpcIDs.LEARN_MARTIAL_FROM_MASTER, Wire.learn_martial_req(martial_id))
+
+func equip_martials(primary_id: String, secondary_id: String):
+	if joined and formal_mode:
+		send(RpcIDs.EQUIP_MARTIALS, Wire.equip_martials_req(primary_id, secondary_id))
+
+func set_acupoint(martial_id: String, tier: int, acupoint_id: String):
+	if joined and formal_mode:
+		send(RpcIDs.SET_ACUPOINT, Wire.set_acupoint_req(martial_id, tier, acupoint_id))
+
+func claim_sect_daily():
+	if joined and formal_mode:
+		send(RpcIDs.CLAIM_SECT_DAILY)
+
+func switch_weapon(target_slot := 2, aim_yaw := 0.0):
+	if joined and formal_mode:
+		send(RpcIDs.SWITCH_WEAPON, Wire.switch_weapon_req(target_slot, aim_yaw, Time.get_ticks_msec()))
+
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
 
@@ -670,6 +700,7 @@ func receive(buf: PackedByteArray):
 			list_quests()
 			get_red_dots()
 			list_cities()
+			get_sect_profile()
 		RpcIDs.LIST_MAIL_HEADERS:
 			var mdata := Wire.decode_mail_headers_reply(payload)
 			mail_badge_updated.emit(int(mdata.get("unread", 0)), int(mdata.get("unclaimed", 0)))
@@ -773,6 +804,18 @@ func receive(buf: PackedByteArray):
 			else:
 				gameplay_notice.emit("已传送至 %s (%d,%d)" % [str(tp.get("actual_target_name", "")), int(tp.get("x", 0)), int(tp.get("y", 0))])
 			list_cities()
+		RpcIDs.GET_SECT_PROFILE:
+			sect_profile_loaded.emit(Wire.decode_sect_profile_reply(payload))
+		RpcIDs.JOIN_SECT, RpcIDs.LEARN_MARTIAL_FROM_MASTER, RpcIDs.EQUIP_MARTIALS, RpcIDs.SET_ACUPOINT:
+			gameplay_notice.emit("门派/心法/奇穴配置已更新")
+			get_sect_profile()
+		RpcIDs.CLAIM_SECT_DAILY:
+			gameplay_notice.emit("已领取门派日常奖励!")
+			get_sect_profile()
+		RpcIDs.SWITCH_WEAPON:
+			var sw := Wire.decode_switch_weapon_reply(payload)
+			weapon_switched.emit(sw)
+			gameplay_notice.emit("易武切换: %s%s" % [str(sw.get("active_martial_id", "")), " (触发易武技!)" if bool(sw.get("switch_skill_triggered", false)) else ""])
 		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"

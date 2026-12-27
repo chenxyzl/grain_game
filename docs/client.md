@@ -59,6 +59,8 @@ bash tools/small-world.sh
 | 左键点击 / Tab | 选中 3D 视野内的巡逻 NPC 或远端玩家（`Tab` 优先按距离循环切换敌对目标），目标脚下出现金色旋转锁定光圈，屏幕顶部正中弹出目标阵营/距离/血条框 |
 | 1 / 2 / 3 / 4 / R（或点击底部技能栏） | 非建造模式下：`1`/空格施放 **斩击**（扇形剑气 3D 特效 + 目标飘红字伤害 + `HitstopMs` 命中顿帧 + 敌对 NPC 反击橙字；目标破防失衡时高亮提示可处决；**骑乘状态下禁止攻击**并提示下马）、`2` 施放 **战吼**（金色扩散光环 + 底部状态条显示 `[BUFF] 战吼 ATK+40` 倒计时）、`3` 施放 **自愈**（绿色光环 + 回血绿字）、`4` 施放 **火球术（Pyroblast）**（屏幕下方弹出 400ms **GAS 吟唱进度条**，吟唱期间移动触发「移动打断施法!」，读条期间按键进入 **200ms 客户端预输入缓冲** 自动衔接）、`R` 阵亡后**传送回安全区满血复活**；技能栏上方常驻 **精力 / 定力条**、**目标定力条** 与 **GAS Buff / 原子状态标签条**（实时响应服务端 `CombatEventPush`，受控时自动置灰禁按技能） |
 | E / Shift / C / V（动作打铁与博弈） | 通过高频 `ROUTE_AVATAR` 直连 `CombatAction`（`10708`）执行：`E` 触发 **卸势弹反**（开启精准弹反窗并高亮按钮，弹反命中叮声特效）、`Shift` 触发 **闪避无敌帧**（客户端主动冲锋/闪避位移预测 + 服务端权威校正，定身受控时置灰禁按）、`C` 触发 **仁王残心回精与净化常世阵**、`V` 触发 **倒地受身**；被击飞/击落/击退时由 `CombatEventPush.motion` 驱动 3D 抛物线快进插值；百人同屏下自动启用 **三级 `GameplayCue` 渲染预算**（主角/目标优先，人群每帧上限 12 路、总活跃上限 48） |
+| X（或点击技能栏 `[X] 易武`） | 通过高频 `ROUTE_AVATAR` 直连 `SectService.SwitchWeapon`（`11708`）在战中实时切换主/副武器心法（支持同武器不同门派心法如《无名剑法》⇄《九剑心经》），服务端原子热换奇穴效果、触发新心法易武连招技，并同步切换主角与周围玩家 3D 武器外观 |
+| K | 开关 **门派、双武器心法与剑三式奇穴面板**（带 `X` 关闭按钮）：查看主门派归属/声望/当前主副心法、一键拜师习得他派心法、装备双武器心法组合、脱战切换互斥奇穴（战斗中锁定）、查看门派日常进度并一键领取金币与声望奖励 |
 | I | 开关居中无遮挡的背包与角色装备格面板（带 `X` 关闭按钮），展示 **武器槽 / 护甲槽 / 战靴槽**（点击槽位直接卸下）与按分类标签（`[装备]/[消耗]/[材料]/[任务]` + `[锁]/[绑]`）展示的背包物品（**双击直接触发 `UseItem` 使用消耗品或穿戴装备**，并提供「使用/穿戴」「整理背包」「锁/解锁」「全部卸下」按钮）；穿戴 **铁剑** / **边境大剑** 时主角与远端玩家 3D 模型实时手持银剑或发光金大剑 |
 | G（或点击技能栏坐骑） | 上下 **边境战马（Frontier Steed）**，主角与远端玩家实时呈现 3D 战马模型并提升移速 |
 | Q / 右侧任务追踪栏 | 小地图下方常驻任务追踪面板，点击按钮或按 `Q` 接取 **Clear Frontier Patrol**，击杀 2 名巡逻 NPC 后自动更新计数并掉落狼皮，点击一键领奖获得 500 金币与 **边境大剑** |
@@ -67,7 +69,7 @@ bash tools/small-world.sh
 | Enter | 聚焦左下角实时聊天框发送世界聊天（`/w <角色ID> <消息>` 支持私聊，实时接收玩家与系统广播推送） |
 | B | 开关建造预览并认领默认地块（建造模式下 `1`/`2`/`3` 放置、撤销、保存蓝图） |
 | F / F3 | `F` 开关 10 米 AOI 圈；`F3` 开关调试层（地块、东/西区、节点、容量、限入原因、**AOI 编码模式 `BitPack v1` / `Protobuf`、最近包体字节、帧统计、Tier2Lite 远景实体数**与最近 6 条迁移） |
-| ESC | 分层关闭：先取消输入框焦点 → 关闭已打开的邮箱/背包/主城传送/F3 调试/建造模式 → 无打开面板时弹出系统菜单（继续游戏 / 返回选角） |
+| ESC | 分层关闭：先取消输入框焦点 → 关闭已打开的邮箱/背包/主城传送/门派奇穴/F3 调试/建造模式 → 无打开面板时弹出系统菜单（继续游戏 / 返回选角） |
 | 从出生点朝西移动 | 跨金色东/西区道路边界，Region X 变成 -1，Node 切换，Epoch 增长 |
 | 走到地图外沿 | 橙色边界外的移动被拒绝，HUD 显示 BLOCKED |
 
@@ -75,10 +77,10 @@ bash tools/small-world.sh
 
 ## 实现与协议
 
-- [main.gd](../client/main.gd) 构建 3D 场景、角色与 HUD，处理输入、远端增删和插值。[map.gd](../client/map.gd) 绘制小地图。服务端 (X,Y) 厘米映射为 Godot (X,0,Z) 米。角色位置以应答为准，不做本地碰撞裁决。
+- [main.gd](../client/main.gd) 作为顶层场景协调器驱动移动预测、远端插值、战斗动作输入与动态心法技能栏；3D 地形/安全区光幕/人物与武器坐骑模型抽离至 [world_view.gd](../client/world_view.gd)，各大 UI 面板模块化拆分至 [ui/auth_panel.gd](../client/ui/auth_panel.gd)、[ui/bag_panel.gd](../client/ui/bag_panel.gd)、[ui/mail_panel.gd](../client/ui/mail_panel.gd)、[ui/city_panel.gd](../client/ui/city_panel.gd)、[ui/sect_panel.gd](../client/ui/sect_panel.gd)（含心法→技能栏 1..4 动态元数据映射，易武切武后技能栏实时变招）与 [ui/overlay_panels.gd](../client/ui/overlay_panels.gd)；[map.gd](../client/map.gd) 绘制小地图。服务端 (X,Y) 厘米映射为 Godot (X,0,Z) 米。角色位置以应答为准，不做本地碰撞裁决。
 - [network.gd](../client/network.gd) 在帧循环调用 WebSocketPeer.poll。每次启动随机生成 32 字节游客密钥，断线后间隔 2 秒复用密钥重连，重启应用会更换身份。首次零位移加入后订阅 AOI。移动间隔至少 50 ms，每次最多一个在途，轴向单步 29 cm。每 3 秒心跳，静止 10 秒刷新一次角色。高 RTT 会降低移动速度。连续性依赖服务端实体尚未过期。
 - [rpc_ids.gen.gd](../client/rpc_ids.gen.gd) 由 `make proto`（[tools/rpcgen](../tools/rpcgen/main.go)）直接从服务端外网 `.proto` 的 `option (ret.rpc)` 自动生成 `RpcIDs` 常量类，[network.gd](../client/network.gd) 全面引用 `RpcIDs.*` 避免手写数字 ID 漂移。
-- [wire.gd](../client/wire.gd) 是手写 Protobuf 子集与 **E03 量化位压缩（BitPack v1）原生 GDScript 解包器**：支持 63 位整数 varint、64 位 ZigZag、IEEE 754 `float32`、未知 wire type 跳过，完整编解码 `CombatAction`（`10708`）、扩展 `CastSkill`（瞄准/朝向/顿帧/定力精力/原子掩码）、`CombatEventPush`（`10709` 含裁剪 Buff 与强制运动）及 `Move.Nearby` 状态掩码，以及 `WatchArea(accept_packed=true, accept_zstd=false)` 协商后的 `AreaDelta.packed_snapshot` 解包。[wire_test.gd](../client/wire_test.gd) 包含完整 BitPack 与 S04 战斗协议往返断言。
+- [wire.gd](../client/wire.gd) 是手写 Protobuf 子集与 **E03 量化位压缩（BitPack v1）原生 GDScript 解包器**：支持 63 位整数 varint、64 位 ZigZag、IEEE 754 `float32`、未知 wire type 跳过，完整编解码 `CombatAction`（`10708`）、扩展 `CastSkill`（瞄准/朝向/顿帧/定力精力/原子掩码）、`CombatEventPush`（`10709` 含裁剪 Buff 与强制运动）、`SectService`（`11700..11708` 门派/双武器心法/奇穴/易武切武）及 `Move.Nearby` 状态掩码，以及 `WatchArea(accept_packed=true, accept_zstd=false)` 协商后的 `AreaDelta.packed_snapshot` 解包。[wire_test.gd](../client/wire_test.gd) 包含完整 BitPack、S04 战斗协议与 M01 门派/易武协议往返断言。
 - 连接超过 5 秒未就绪、请求超过 12 秒、非零业务错误或推送序号断档时重新连接并重建视野。不会重放未确认的位移。客户端只使用心跳、移动和 AOI 协议，不请求签到或排行榜。
 
 ## 自动验证

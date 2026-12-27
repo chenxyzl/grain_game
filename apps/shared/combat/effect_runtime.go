@@ -35,6 +35,7 @@ type ActiveEffect struct {
 	SnapshotDmgBonus  int32
 	TriggerStates     map[int]*triggerRuntime
 	FromAuraID        uint64 // 非 0 表示由光环托管的子效果
+	FromLoadout       bool   // true 表示由当前激活武器心法/奇穴挂载的无限效果
 }
 
 // ApplyEffectOutcome 汇报单次效果施加的权威结果。

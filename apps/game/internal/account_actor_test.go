@@ -65,7 +65,7 @@ func mustMarshal(t *testing.T, msg proto.Message) []byte {
 func TestAccountCharacterLifecycleIdempotencyOwnershipAndCleanup(t *testing.T) {
 	store := NewMemoryCharacterStore()
 	spawner := newFakeSpawner()
-	svc := NewAccountService(store, spawner)
+	svc := NewAccountState(store, spawner)
 	ctx := context.Background()
 
 	// 1. Empty character list for account 100
@@ -232,7 +232,7 @@ func TestAccountCharacterLifecycleIdempotencyOwnershipAndCleanup(t *testing.T) {
 func TestAccountMultiCharacterFactionsPersistDistinctly(t *testing.T) {
 	store := NewMemoryCharacterStore()
 	spawner := newFakeSpawner()
-	svc := NewAccountService(store, spawner)
+	svc := NewAccountState(store, spawner)
 	ctx := context.Background()
 
 	// Create Dawn (1) and Ember (2) under the same account.

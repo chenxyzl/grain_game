@@ -92,7 +92,8 @@ func TestCharSkillsModulePersistenceDirtySetAndRPCs(t *testing.T) {
 	if rep := callRPC(ret.Rpc_GetSkillProfile, &ret.GetSkillProfile_Request{}, &profileRep); rep.Code != 0 {
 		t.Fatalf("GetSkillProfile failed: %+v", rep)
 	}
-	if len(profileRep.Learned) != 6 || len(profileRep.TalentEffectIds) != 1 || len(profileRep.Chains) != 1 || profileRep.LongCooldowns[1010101] != futureCD {
+	// 新角色默认拥有基础技能 1..4 + 无名剑宗默认主心法《无名剑法》技能 1010002，再加新学的 1010101 与 2010001 共 7 个
+	if len(profileRep.Learned) != 7 || len(profileRep.TalentEffectIds) != 1 || len(profileRep.Chains) != 1 || profileRep.LongCooldowns[1010101] != futureCD {
 		t.Fatalf("unexpected GetSkillProfile reply: %+v", &profileRep)
 	}
 

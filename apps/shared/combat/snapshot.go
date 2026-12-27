@@ -150,6 +150,7 @@ func (c *Engine) ExportSnapshot(worldID string, combatEpoch uint64, npcRespawnDe
 					AuraId:                ef.Def.AuraID,
 					FromAuraId:            ef.FromAuraID,
 					LayerExpiriesUnixNano: layerExps,
+					FromLoadout:           ef.FromLoadout,
 				})
 			}
 		}
@@ -187,6 +188,12 @@ func (c *Engine) ExportSnapshot(worldID string, combatEpoch uint64, npcRespawnDe
 					ExpiresAtUnixNano: expNano,
 				})
 			}
+		}
+		if u.Loadout != nil {
+			us.Loadout = WeaponLoadoutToProto(u.ID.Number, *u.Loadout)
+		}
+		if !u.SwitchCooldownUntil.IsZero() {
+			us.SwitchCooldownUntilUnixNano = u.SwitchCooldownUntil.UnixNano()
 		}
 		if u.ID.NPC && u.Dead && npcRespawnDeadlines != nil {
 			if dl, ok := npcRespawnDeadlines[u.ID.Number]; ok && !dl.IsZero() {
@@ -461,6 +468,7 @@ func (c *Engine) ImportSnapshot(snap *pbi.CombatSnapshot) map[uint64]time.Time {
 					NextTickAt:    nextTick,
 					Suppressed:    gs.Suppressed,
 					FromAuraID:    gs.FromAuraId,
+					FromLoadout:   gs.FromLoadout,
 					LayerExpiries: layerExps,
 				}
 				u.Effects = append(u.Effects, ef)
@@ -497,6 +505,13 @@ func (c *Engine) ImportSnapshot(snap *pbi.CombatSnapshot) map[uint64]time.Time {
 		}
 		u.Attrs.Recompute()
 		u.Stats.MaxHP = int32(u.Attrs.Get(AttrMaxHP))
+		if us.Loadout != nil {
+			ld := WeaponLoadoutFromProto(us.Loadout)
+			u.Loadout = &ld
+		}
+		if us.SwitchCooldownUntilUnixNano > 0 {
+			u.SwitchCooldownUntil = time.Unix(0, us.SwitchCooldownUntilUnixNano).UTC()
+		}
 		if id.NPC && u.Dead && us.NpcRespawnAtUnixNano > 0 {
 			deadlines[id.Number] = time.Unix(0, us.NpcRespawnAtUnixNano).UTC()
 		}
@@ -637,5 +652,53 @@ func (c *Engine) restoreEffectStateWithoutAura(target *Unit, ef *ActiveEffect) {
 	}
 	if len(def.AttrModifiers) > 0 {
 		target.Attrs.AddModifiers(ef.InstanceID, def.AttrModifiers, ef.Stacks)
+	}
+}
+
+// WeaponLoadoutToProto 将引擎双武器心法配置编码为内部协议消息（供 PlayerActor 下发与 E02 快照复用）。
+func WeaponLoadoutToProto(uid uint64, l WeaponLoadout) *pbi.CombatSyncLoadout {
+	toSlot := func(s LoadoutSlot) *pbi.CombatLoadoutSlot {
+		if s.MartialID == "" {
+			return nil
+		}
+		return &pbi.CombatLoadoutSlot{
+			MartialId:        s.MartialID,
+			WeaponModel:      s.WeaponModel,
+			SkillIds:         append([]uint32(nil), s.SkillIDs...),
+			EffectIds:        append([]string(nil), s.EffectIDs...),
+			SwitchSkillId:    s.SwitchSkillID,
+			SwitchCooldownMs: int32(s.SwitchCooldown.Milliseconds()),
+		}
+	}
+	return &pbi.CombatSyncLoadout{
+		Uid:        uid,
+		ActiveSlot: l.ActiveSlot,
+		Primary:    toSlot(l.Primary),
+		Secondary:  toSlot(l.Secondary),
+	}
+}
+
+// WeaponLoadoutFromProto 将内部协议双武器心法消息解码为引擎运行结构。
+func WeaponLoadoutFromProto(m *pbi.CombatSyncLoadout) WeaponLoadout {
+	if m == nil {
+		return WeaponLoadout{}
+	}
+	fromSlot := func(s *pbi.CombatLoadoutSlot) LoadoutSlot {
+		if s == nil {
+			return LoadoutSlot{}
+		}
+		return LoadoutSlot{
+			MartialID:      s.MartialId,
+			WeaponModel:    s.WeaponModel,
+			SkillIDs:       append([]uint32(nil), s.SkillIds...),
+			EffectIDs:      append([]string(nil), s.EffectIds...),
+			SwitchSkillID:  s.SwitchSkillId,
+			SwitchCooldown: time.Duration(s.SwitchCooldownMs) * time.Millisecond,
+		}
+	}
+	return WeaponLoadout{
+		ActiveSlot: m.ActiveSlot,
+		Primary:    fromSlot(m.Primary),
+		Secondary:  fromSlot(m.Secondary),
 	}
 }

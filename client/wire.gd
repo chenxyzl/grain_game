@@ -161,6 +161,92 @@ static func combat_action_req(action_type: int, aim_yaw := 0.0, client_ts_ms := 
 		field(buf, 3, client_ts_ms)
 	return buf
 
+static func join_sect_req(sect_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, sect_id)
+	return buf
+
+static func learn_martial_req(martial_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, martial_id)
+	return buf
+
+static func equip_martials_req(primary_id: String, secondary_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, primary_id)
+	str_field(buf, 2, secondary_id)
+	return buf
+
+static func set_acupoint_req(martial_id: String, tier: int, acupoint_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, martial_id)
+	if tier > 0:
+		field(buf, 2, tier)
+	str_field(buf, 3, acupoint_id)
+	return buf
+
+static func switch_weapon_req(target_slot := 2, aim_yaw := 0.0, client_ts_ms := 0) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if target_slot > 0:
+		field(buf, 1, target_slot)
+	if aim_yaw != 0.0:
+		float_field(buf, 2, aim_yaw)
+	if client_ts_ms > 0:
+		field(buf, 3, client_ts_ms)
+	return buf
+
+static func decode_switch_weapon_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"active_slot": int(f.get(1, 0)),
+		"active_martial_id": decode_string(f.get(2, PackedByteArray())),
+		"weapon_model": int(f.get(3, 0)),
+		"switch_skill_id": int(f.get(4, 0)),
+		"switch_skill_triggered": int(f.get(5, 0)) == 1,
+		"damage": int(f.get(6, 0)),
+		"cooldown_ms": int(f.get(7, 1500)),
+	}
+
+static func decode_sect_daily(raw: PackedByteArray) -> Dictionary:
+	if raw.is_empty():
+		return {}
+	var f := new().decode(raw)
+	return {
+		"quest_id": decode_string(f.get(1, PackedByteArray())),
+		"title": decode_string(f.get(2, PackedByteArray())),
+		"progress": int(f.get(3, 0)),
+		"target_count": int(f.get(4, 3)),
+		"completed": int(f.get(5, 0)) == 1,
+		"claimed": int(f.get(6, 0)) == 1,
+		"reward_gold": int(f.get(7, 0)),
+		"reward_rep": int(f.get(8, 0)),
+	}
+
+static func decode_sect_profile_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var first_str := func(tag: int) -> String:
+		var arr = f.get(tag, [])
+		if arr is Array and not arr.is_empty():
+			return decode_string(arr[arr.size() - 1])
+		return ""
+	var unlocked := []
+	for uraw in f.get(7, []):
+		unlocked.append(decode_string(uraw))
+	var daily_arr = f.get(10, [])
+	var daily := {}
+	if daily_arr is Array and not daily_arr.is_empty():
+		daily = decode_sect_daily(daily_arr[daily_arr.size() - 1])
+	return {
+		"sect_id": first_str.call(1),
+		"sect_name": first_str.call(2),
+		"reputation": int(f.get(3, 0)),
+		"primary_martial_id": first_str.call(4),
+		"secondary_martial_id": first_str.call(5),
+		"active_slot": int(f.get(6, 0)),
+		"unlocked_martials": unlocked,
+		"daily": daily,
+	}
+
 static func quest_id_req(quest_id: String) -> PackedByteArray:
 	var buf := PackedByteArray()
 	str_field(buf, 1, quest_id)

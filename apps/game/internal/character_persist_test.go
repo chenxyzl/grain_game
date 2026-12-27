@@ -69,9 +69,9 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 		t.Fatalf("stale save corrupted state: %+v %v", reloaded, err)
 	}
 
-	// 4. Simulate disconnect / process restart -> new AccountService + spawner restores (-1200, 450)!
+	// 4. Simulate disconnect / process restart -> new AccountState + spawner restores (-1200, 450)!
 	spawner := &recordingSpawner{worldHalf: 6400}
-	restartedSvc := NewAccountService(store, spawner)
+	restartedSvc := NewAccountState(store, spawner)
 	rep := restartedSvc.HandleAccountRPC(ctx, &pbi.AccountRPC{
 		AccountId: int64(acc), SessionId: "s_restart", ConnGen: 2, ServerId: "s1",
 		Req: &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_SelectCharacter), Data: mustMarshal(t, &ret.SelectCharacter_Request{CharacterId: int64(charID)})},
@@ -103,7 +103,7 @@ func TestCharacterLocationPersistenceRecoveryFallbackAndOptimisticLock(t *testin
 	if _, err := store.SaveCharacterDirty(ctx, reloaded, 2); err != nil {
 		t.Fatal(err)
 	}
-	restartedSvc2 := NewAccountService(store, spawner)
+	restartedSvc2 := NewAccountState(store, spawner)
 	rep2 := restartedSvc2.HandleAccountRPC(ctx, &pbi.AccountRPC{
 		AccountId: int64(acc), SessionId: "s_fallback", ConnGen: 3, ServerId: "s1",
 		Req: &ret.ReqPack{Sn: 1, RpcId: int32(ret.Rpc_SelectCharacter), Data: mustMarshal(t, &ret.SelectCharacter_Request{CharacterId: int64(charID)})},

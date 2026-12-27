@@ -14,7 +14,7 @@ func TestD03MatchCancelTimeoutDisconnectSettlementAndRecycle(t *testing.T) {
 	mgr.RegisterMap(world.MapTemplate{MapID: "arena_1", Name: "Arena", HalfCm: 6400, MaxPlayers: 4, IsInstance: true})
 	mgr.RegisterMap(world.MapTemplate{MapID: "crypt_1", Name: "Crypt", HalfCm: 6400, MaxPlayers: 4, IsInstance: true})
 
-	svc := NewMatchService(mgr, "w1", 10*time.Second, func() time.Time { return now })
+	svc := NewMatchPool(mgr, "w1", 10*time.Second, func() time.Time { return now })
 
 	// 1. Cancel before match formed
 	if m, err := svc.Enqueue(1, ModeArena, "arena_1"); err != nil || m != nil {

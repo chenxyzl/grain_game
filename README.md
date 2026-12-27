@@ -41,6 +41,7 @@
 | 理解进程、模块、GM/Ops 后台、多协议与调用链 | [架构与实现](docs/architecture.md) |
 | 理解背包分包、道具分类与可插拔使用注册表 | [背包与道具系统设计](docs/inventory.md) |
 | 理解技能、原子效果拆解、Buff 与光环系统设计 | [技能、原子效果、Buff 与光环系统设计](docs/skill-system.md) |
+| 理解 P6 核心玩法（门派双武器心法/奇穴、5/10/20 人团本、打造词条与帮会战） | [P6 核心玩法演进设计](docs/p6-gameplay-design.md) |
 | 规划登录授权、角色归属与服务拆分 | [Auth、Game、World 与 Housing 设计](docs/server-design.md) |
 | 通用基础设施标准、大区解耦与角色转服设计 | [基础设施与大区解耦演进设计](docs/infrastructure-design.md) |
 | 面向万级/十万级 CCU 的前沿演进蓝图 | [前沿无缝大世界演进规划](docs/future-architecture.md) |

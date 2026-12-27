@@ -52,9 +52,9 @@ type MatchRecord struct {
 	SettledAt *time.Time
 }
 
-// MatchService 在所属 MatchActor 内串行驱动匹配队列与副本生命周期（全程无锁），
+// MatchPool 在所属 MatchActor 内串行驱动匹配队列与副本生命周期（全程无锁），
 // 保证同一场对局仅结算一次并在结束后彻底回收隔离 SceneInstance。
-type MatchService struct {
+type MatchPool struct {
 	instances    *world.InstanceManager
 	worldID      string
 	modeSize     map[Mode]int
@@ -67,14 +67,14 @@ type MatchService struct {
 	now          func() time.Time
 }
 
-func NewMatchService(instances *world.InstanceManager, worldID string, queueTimeout time.Duration, now func() time.Time) *MatchService {
+func NewMatchPool(instances *world.InstanceManager, worldID string, queueTimeout time.Duration, now func() time.Time) *MatchPool {
 	if queueTimeout <= 0 {
 		queueTimeout = 30 * time.Second
 	}
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &MatchService{
+	return &MatchPool{
 		instances:    instances,
 		worldID:      worldID,
 		modeSize:     map[Mode]int{ModeDungeon: 2, ModeArena: 2},
@@ -87,7 +87,7 @@ func NewMatchService(instances *world.InstanceManager, worldID string, queueTime
 	}
 }
 
-func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID string) (*MatchRecord, error) {
+func (m *MatchPool) Enqueue(charID identity.CharacterID, mode Mode, mapID string) (*MatchRecord, error) {
 	if _, exists := m.charTicket[charID]; exists {
 		return nil, ErrAlreadyQueued
 	}
@@ -140,7 +140,7 @@ func (m *MatchService) Enqueue(charID identity.CharacterID, mode Mode, mapID str
 	return &cp, nil
 }
 
-func (m *MatchService) CancelQueue(charID identity.CharacterID) error {
+func (m *MatchPool) CancelQueue(charID identity.CharacterID) error {
 	t, ok := m.charTicket[charID]
 	if !ok {
 		return ErrNotQueued
@@ -157,7 +157,7 @@ func (m *MatchService) CancelQueue(charID identity.CharacterID) error {
 	return nil
 }
 
-func (m *MatchService) SweepTimeouts() []identity.CharacterID {
+func (m *MatchPool) SweepTimeouts() []identity.CharacterID {
 	now := m.now()
 	var expired []identity.CharacterID
 	for mode, q := range m.queues {
@@ -177,7 +177,7 @@ func (m *MatchService) SweepTimeouts() []identity.CharacterID {
 
 // OnDisconnect removes a disconnected character from any queue or leaves their active match instance;
 // if all players leave an active match, cancels and recycles the instance cleanly.
-func (m *MatchService) OnDisconnect(charID identity.CharacterID) {
+func (m *MatchPool) OnDisconnect(charID identity.CharacterID) {
 	if t, queued := m.charTicket[charID]; queued {
 		delete(m.charTicket, charID)
 		q := m.queues[t.Mode]
@@ -213,7 +213,7 @@ func (m *MatchService) OnDisconnect(charID identity.CharacterID) {
 }
 
 // SettleMatch marks a match settled (once only), cleans up player bindings, and recycles its SceneInstance.
-func (m *MatchService) SettleMatch(matchID string, winner identity.CharacterID) (*MatchRecord, error) {
+func (m *MatchPool) SettleMatch(matchID string, winner identity.CharacterID) (*MatchRecord, error) {
 	rec, ok := m.matches[matchID]
 	if !ok {
 		return nil, ErrMatchNotFound

@@ -60,6 +60,17 @@ const (
 	CodeQuestNotCompleted   int32 = 108003
 	CodeQuestAlreadyClaimed int32 = 108004
 
+	// Combat / Skill (107000..107099)
+	CodeSkillNotDefined       int32 = 107001
+	CodeSkillAlreadyMaxLevel  int32 = 107002
+	CodeTalentNotDefined      int32 = 107003
+	CodeTalentNotInfinite     int32 = 107004
+	CodeTalentNotAllowed      int32 = 107005
+	CodeTooManyTalents        int32 = 107006
+	CodeInvalidSkillChainSlot int32 = 107007
+	CodeSkillChainTooLong     int32 = 107008
+	CodeSkillChainUnlearned   int32 = 107009
+
 	// Wallet / Mount / Achievement (109000..109099)
 	CodeInsufficientFunds   int32 = 109001
 	CodeInvalidAmount       int32 = 109002
@@ -72,6 +83,22 @@ const (
 	CodeCityFull               int32 = 116002
 	CodeSatelliteInactive      int32 = 116003
 	CodeCityServiceUnavailable int32 = 116004
+
+	// Sect / Dual-Weapon Martial / Acupoint (117000..117099)
+	CodeSectNotFound                 int32 = 117001
+	CodeMartialNotFound              int32 = 117002
+	CodeMartialNotUnlocked           int32 = 117003
+	CodePrimaryMustMatchSect         int32 = 117004
+	CodeDuplicateDualMartial         int32 = 117005
+	CodeAcupointNotFound             int32 = 117006
+	CodeAcupointTierMismatch         int32 = 117007
+	CodeAcupointMartialMismatch      int32 = 117008
+	CodeAcupointPresetNotFound       int32 = 117009
+	CodeAcupointPresetLimit          int32 = 117010
+	CodeInvalidPresetName            int32 = 117011
+	CodeSectDailyNotCompleted        int32 = 117012
+	CodeSectDailyAlreadyClaimed      int32 = 117013
+	CodeCannotChangeAcupointInCombat int32 = 117014
 )
 
 // BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
@@ -196,4 +223,29 @@ var (
 	ErrCityFull               = New(CodeCityFull, "err.city.full", "target city is currently full")
 	ErrSatelliteInactive      = New(CodeSatelliteInactive, "err.city.satellite_inactive", "satellite town overflow service is not active")
 	ErrCityServiceUnavailable = New(CodeCityServiceUnavailable, "err.city.service_unavailable", "city service is unavailable at current location")
+
+	ErrSkillNotDefined       = New(CodeSkillNotDefined, "err.skill.not_defined", "skill not defined in combat catalog")
+	ErrSkillAlreadyMaxLevel  = New(CodeSkillAlreadyMaxLevel, "err.skill.max_level", "skill already at max level")
+	ErrTalentNotDefined      = New(CodeTalentNotDefined, "err.skill.talent_not_defined", "talent effect not defined in combat catalog")
+	ErrTalentNotInfinite     = New(CodeTalentNotInfinite, "err.skill.talent_not_infinite", "talent effect must have infinite duration")
+	ErrTalentNotAllowed      = New(CodeTalentNotAllowed, "err.skill.talent_not_allowed", "effect is not an equippable player talent")
+	ErrTooManyTalents        = New(CodeTooManyTalents, "err.skill.too_many_talents", "active talents exceed max limit")
+	ErrInvalidSkillChainSlot = New(CodeInvalidSkillChainSlot, "err.skill.invalid_chain_slot", "invalid skill chain slot")
+	ErrSkillChainTooLong     = New(CodeSkillChainTooLong, "err.skill.chain_too_long", "skill chain exceeds max length")
+	ErrSkillChainUnlearned   = New(CodeSkillChainUnlearned, "err.skill.chain_unlearned", "skill chain contains unlearned skill")
+
+	ErrSectNotFound                 = New(CodeSectNotFound, "err.sect.not_found", "sect not found")
+	ErrMartialNotFound              = New(CodeMartialNotFound, "err.sect.martial_not_found", "martial art not found")
+	ErrMartialNotUnlocked           = New(CodeMartialNotUnlocked, "err.sect.martial_not_unlocked", "martial art not unlocked")
+	ErrPrimaryMustMatchSect         = New(CodePrimaryMustMatchSect, "err.sect.primary_mismatch", "primary martial art must belong to current primary sect")
+	ErrDuplicateDualMartial         = New(CodeDuplicateDualMartial, "err.sect.duplicate_dual", "primary and secondary martial arts cannot be identical")
+	ErrAcupointNotFound             = New(CodeAcupointNotFound, "err.sect.acupoint_not_found", "acupoint not found")
+	ErrAcupointTierMismatch         = New(CodeAcupointTierMismatch, "err.sect.acupoint_tier_mismatch", "acupoint tier mismatch")
+	ErrAcupointMartialMismatch      = New(CodeAcupointMartialMismatch, "err.sect.acupoint_martial_mismatch", "acupoint does not belong to specified martial art")
+	ErrAcupointPresetNotFound       = New(CodeAcupointPresetNotFound, "err.sect.preset_not_found", "acupoint preset not found")
+	ErrAcupointPresetLimit          = New(CodeAcupointPresetLimit, "err.sect.preset_limit", "acupoint preset count exceeds max limit")
+	ErrInvalidPresetName            = New(CodeInvalidPresetName, "err.sect.invalid_preset_name", "invalid acupoint preset name")
+	ErrSectDailyNotCompleted        = New(CodeSectDailyNotCompleted, "err.sect.daily_not_completed", "sect daily quest not completed yet")
+	ErrSectDailyAlreadyClaimed      = New(CodeSectDailyAlreadyClaimed, "err.sect.daily_already_claimed", "sect daily quest already claimed today")
+	ErrCannotChangeAcupointInCombat = New(CodeCannotChangeAcupointInCombat, "err.sect.in_combat", "cannot change sect, martials, or acupoints while in combat")
 )

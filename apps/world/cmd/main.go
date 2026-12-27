@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/config"
 	"grain_game/apps/shared/eventlog"
@@ -9,9 +8,7 @@ import (
 	"grain_game/apps/shared/opsagent"
 	"grain_game/apps/shared/runner"
 	"grain_game/apps/shared/table"
-	"grain_game/apps/shared/world"
 	"grain_game/apps/world/internal/scene"
-	pbi "grain_game/proto/gen/inner"
 	"log/slog"
 	"os"
 	"strconv"
@@ -19,6 +16,13 @@ import (
 	"time"
 
 	"github.com/chenxyzl/grain"
+)
+
+const (
+	defaultWorldCellCap = 128
+	maxPatrolCount      = 1024
+	avatarIdleTimeout   = 2 * time.Minute
+	combatIdleTimeout   = 10 * time.Minute
 )
 
 func main() {
@@ -36,24 +40,24 @@ func main() {
 		}
 		meshSlot := strings.TrimSpace(config.World().MeshSlot)
 		opts := []grain.Option{
-			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
-			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(2*time.Minute)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(avatarIdleTimeout)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(avatarIdleTimeout)),
 		}
 		if meshSlot == "" {
-			opts = append(opts, grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(10*time.Minute)))
+			opts = append(opts, grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(combatIdleTimeout)))
 		}
-		var err error
-		cap := 128
+		cellCap := defaultWorldCellCap
 		if v := os.Getenv("GRAIN_CELL_CAP"); v != "" {
-			cap, err = strconv.Atoi(v)
+			var err error
+			cellCap, err = strconv.Atoi(v)
 			if err != nil {
 				panic(err)
 			}
 		}
 		if meshSlot != "" {
-			opts = append(opts, scene.OptionsForWorldMesh(worldID, meshSlot, cap)...)
+			opts = append(opts, scene.OptionsForWorldMesh(worldID, meshSlot, cellCap)...)
 		} else {
-			opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cap)...)
+			opts = append(opts, scene.OptionsForWorld(worldID, os.Getenv("GRAIN_REGION_SIDE"), cellCap)...)
 		}
 		system, err := runner.StartSystem(logger, opts...)
 		if err != nil {
@@ -68,68 +72,34 @@ func main() {
 		}, grain.WithKindName(common.NodeOpsAgentKind)); err != nil {
 			panic(err)
 		}
-		if meshSlot != "" {
-			go func() {
-				const maxAttempts = 20
-				const retryDelay = 500 * time.Millisecond
-				for attempt := range maxAttempts {
-					if ctrlRef, cErr := system.ClusterRef(common.MeshControllerKind, common.MeshControllerSingletonName); cErr == nil {
-						regCtx, regCancel := context.WithTimeout(context.Background(), 3*time.Second)
-						rep, askErr := grain.Ask[*pbi.MeshRegisterSlotReply](regCtx, ctrlRef, &pbi.MeshRegisterSlotReq{
-							WorldId: worldID,
-							SlotId:  meshSlot,
-							NodeId:  system.NodeID(),
-						})
-						regCancel()
-						if askErr == nil && rep != nil && rep.Ok && rep.Topology != nil {
-							world.PublishMeshTopology(world.MeshTopologyFromProto(rep.Topology))
-							logger.Warn("registered world mesh slot", "worldId", worldID, "meshSlot", meshSlot, "topologyEpoch", rep.Topology.TopologyEpoch)
-							return
-						}
-						if attempt+1 == maxAttempts {
-							logger.Error("world mesh slot registration exhausted retries", "worldId", worldID, "meshSlot", meshSlot, "err", askErr)
-							return
-						}
-					}
-					select {
-					case <-system.Done():
-						return
-					case <-time.After(retryDelay):
-					}
-				}
-			}()
-		}
-		defer metrics.Start(system)()
-		//
+		patrolCount := 0
 		if v := os.Getenv("GRAIN_PATROL_COUNT"); v != "" {
 			n, e := strconv.Atoi(v)
-			if e != nil || n < 0 || n > 1024 {
+			if e != nil || n < 0 || n > maxPatrolCount {
 				panic("invalid patrol count")
 			}
-			go func() {
-				ticker := time.NewTicker(2 * time.Second)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-system.Done():
-						return
-					case <-ticker.C:
-						if err := scene.StartPatrolsForWorld(system, worldID, n); err != nil {
-							logger.Warn("patrol refresh failed", "err", err)
-						}
-					}
-				}
-			}()
-			if e = scene.StartPatrolsForWorld(system, worldID, n); e != nil {
+			patrolCount = n
+			if e = scene.StartPatrolsForWorld(system, worldID, patrolCount); e != nil {
 				panic(e)
 			}
 		}
-		//wait ctrl+c
+		if meshSlot != "" || patrolCount > 0 {
+			if _, err := system.Spawn(func() grain.Actor {
+				return scene.NewWorldBootstrapActor(scene.WorldBootstrapOptions{
+					WorldID:     worldID,
+					MeshSlot:    meshSlot,
+					PatrolCount: patrolCount,
+					Logger:      logger,
+				})
+			}, grain.WithKindName(common.WorldBootstrapKind)); err != nil {
+				panic(err)
+			}
+		}
+		defer metrics.Start(system)()
 		if err = runner.WaitStop(system); err != nil {
 			system.Logger().Error("system stopped with error", "err", err)
 			panic(err)
 		}
-		//
 		system.Logger().Warn("system stopped successfully")
 	})
 }

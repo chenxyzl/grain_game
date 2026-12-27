@@ -1,6 +1,6 @@
 package iface
 
-import "errors"
+import "grain_game/apps/shared/errcode"
 
 // 技能养成与技能链配置常量（严禁魔法数字）。
 const (
@@ -13,15 +13,15 @@ const (
 )
 
 var (
-	ErrSkillNotDefined       = errors.New("skill not defined in combat catalog")
-	ErrSkillAlreadyMaxLevel  = errors.New("skill already at max level")
-	ErrTalentNotDefined      = errors.New("talent effect not defined in combat catalog")
-	ErrTalentNotInfinite     = errors.New("talent effect must have infinite duration")
-	ErrTalentNotAllowed      = errors.New("effect is not an equippable player talent")
-	ErrTooManyTalents        = errors.New("active talents exceed max limit")
-	ErrInvalidSkillChainSlot = errors.New("invalid skill chain slot")
-	ErrSkillChainTooLong     = errors.New("skill chain exceeds max length")
-	ErrSkillChainUnlearned   = errors.New("skill chain contains unlearned skill")
+	ErrSkillNotDefined       = errcode.ErrSkillNotDefined
+	ErrSkillAlreadyMaxLevel  = errcode.ErrSkillAlreadyMaxLevel
+	ErrTalentNotDefined      = errcode.ErrTalentNotDefined
+	ErrTalentNotInfinite     = errcode.ErrTalentNotInfinite
+	ErrTalentNotAllowed      = errcode.ErrTalentNotAllowed
+	ErrTooManyTalents        = errcode.ErrTooManyTalents
+	ErrInvalidSkillChainSlot = errcode.ErrInvalidSkillChainSlot
+	ErrSkillChainTooLong     = errcode.ErrSkillChainTooLong
+	ErrSkillChainUnlearned   = errcode.ErrSkillChainUnlearned
 )
 
 // SkillChainSnapshot 是单个自定义技能链槽位的不可变值快照（禁止泄漏可变模型指针）。

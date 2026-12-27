@@ -323,4 +323,18 @@ func TestCombatTablesFailFastChecks(t *testing.T) {
 	if err := table.Reload(tmp6); err == nil || !strings.Contains(err.Error(), "no-healer guard") {
 		t.Fatalf("expected no-healer guard error on friendly aura, got %v", err)
 	}
+
+	// 7. M01 No-healer static guard on 心法.xlsx (col F = role, row 7 = ma_wuming_sword -> "H" MUST be rejected)
+	tmp7 := copyAll(t)
+	mutateCell(t, tmp7, "心法.xlsx", "心法", "F7", "H")
+	if err := table.Reload(tmp7); err == nil || !strings.Contains(err.Error(), "no-healer guard") {
+		t.Fatalf("expected no-healer guard error on healer martial role, got %v", err)
+	}
+
+	// 8. M01 Acupoint prefix & FK guard on 奇穴.xlsx (col G = effectId, row 7 = ap_wm_1_1)
+	tmp8 := copyAll(t)
+	mutateCell(t, tmp8, "奇穴.xlsx", "奇穴", "G7", "eff_slash_dmg")
+	if err := table.Reload(tmp8); err == nil || !strings.Contains(err.Error(), "must start with") {
+		t.Fatalf("expected acupoint effectId prefix guard error, got %v", err)
+	}
 }

@@ -207,6 +207,30 @@ func BindSeasonRankService[C any](d *Dispatcher[C], srv SeasonRankServiceServer[
 	Handle(d, ret.Rpc_ClaimSeasonReward, srv.ClaimSeasonReward)
 }
 
+// SectServiceServer is the compile-time checked RPC contract for SectService (ret/sect.proto).
+type SectServiceServer[C any] interface {
+	GetSectProfile(ctx context.Context, call C, req *ret.GetSectProfile_Request) (*ret.GetSectProfile_Reply, error)
+	JoinSect(ctx context.Context, call C, req *ret.JoinSect_Request) (*ret.JoinSect_Reply, error)
+	LearnMartialFromMaster(ctx context.Context, call C, req *ret.LearnMartialFromMaster_Request) (*ret.LearnMartialFromMaster_Reply, error)
+	EquipMartials(ctx context.Context, call C, req *ret.EquipMartials_Request) (*ret.EquipMartials_Reply, error)
+	SetAcupoint(ctx context.Context, call C, req *ret.SetAcupoint_Request) (*ret.SetAcupoint_Reply, error)
+	SaveAcupointPreset(ctx context.Context, call C, req *ret.SaveAcupointPreset_Request) (*ret.SaveAcupointPreset_Reply, error)
+	ApplyAcupointPreset(ctx context.Context, call C, req *ret.ApplyAcupointPreset_Request) (*ret.ApplyAcupointPreset_Reply, error)
+	ClaimSectDaily(ctx context.Context, call C, req *ret.ClaimSectDaily_Request) (*ret.ClaimSectDaily_Reply, error)
+}
+
+// BindSectService binds every RPC method of SectService onto d with zero reflection.
+func BindSectService[C any](d *Dispatcher[C], srv SectServiceServer[C]) {
+	Handle(d, ret.Rpc_GetSectProfile, srv.GetSectProfile)
+	Handle(d, ret.Rpc_JoinSect, srv.JoinSect)
+	Handle(d, ret.Rpc_LearnMartialFromMaster, srv.LearnMartialFromMaster)
+	Handle(d, ret.Rpc_EquipMartials, srv.EquipMartials)
+	Handle(d, ret.Rpc_SetAcupoint, srv.SetAcupoint)
+	Handle(d, ret.Rpc_SaveAcupointPreset, srv.SaveAcupointPreset)
+	Handle(d, ret.Rpc_ApplyAcupointPreset, srv.ApplyAcupointPreset)
+	Handle(d, ret.Rpc_ClaimSectDaily, srv.ClaimSectDaily)
+}
+
 // SocialServiceServer is the compile-time checked RPC contract for SocialService (ret/social.proto).
 type SocialServiceServer[C any] interface {
 	AddFriend(ctx context.Context, call C, req *ret.FriendOp_Request) (*ret.FriendOp_Reply, error)
@@ -306,6 +330,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(SeasonRankServiceServer[C]); ok {
 		BindSeasonRankService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(SectServiceServer[C]); ok {
+		BindSectService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(SocialServiceServer[C]); ok {

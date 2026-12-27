@@ -156,7 +156,7 @@ func TestTransferSagaSelfServiceGuardsCrashResumeAndWatermarks(t *testing.T) {
 	if rec1.State != TransferStateSettling || !rec1.HousingSettled {
 		t.Fatalf("expected paused in Settling with HousingSettled=true, got %+v", rec1)
 	}
-	accSvc := NewAccountService(charStore, nil)
+	accSvc := NewAccountState(charStore, nil)
 	lockedDoc, _ := charStore.FindByID(ctx, charID)
 	if !lockedDoc.GetTransferring() {
 		t.Fatal("expected character transferring lock set while paused")

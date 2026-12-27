@@ -26,7 +26,7 @@ const (
 type MatchPoolActor struct {
 	grain.BaseActor
 	mode string
-	svc  *MatchService
+	svc  *MatchPool
 	rpc  *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
@@ -39,7 +39,7 @@ func (a *MatchPoolActor) Started() error {
 	mgr := world.NewInstanceManager(nil)
 	mgr.RegisterMap(world.MapTemplate{MapID: arenaMapID, Name: arenaMapName, HalfCm: instanceMapHalfCm, MaxPlayers: arenaMaxPlayers, IsInstance: true})
 	mgr.RegisterMap(world.MapTemplate{MapID: cryptMapID, Name: cryptMapName, HalfCm: instanceMapHalfCm, MaxPlayers: cryptMaxPlayers, IsInstance: true})
-	a.svc = NewMatchService(mgr, common.DefaultWorldID, defaultMatchTimeout, nil)
+	a.svc = NewMatchPool(mgr, common.DefaultWorldID, defaultMatchTimeout, nil)
 	a.rpc = NewRPCDispatcher(a.svc)
 	return nil
 }

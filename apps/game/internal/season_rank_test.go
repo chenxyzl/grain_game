@@ -30,7 +30,7 @@ func TestD05SeasonRankArankReportDedupAndTopOrdering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newBoard failed: %v", err)
 	}
-	svc := NewSeasonRankService(board)
+	svc := NewSeasonRankState(board)
 
 	// 1. Duplicate reportID is deduplicated idempotently.
 	score1, app1, err := svc.ReportScore(ctx, "rep-1", 1001, 50)

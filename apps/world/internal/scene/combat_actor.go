@@ -581,6 +581,56 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 			ctx.Reply(&pbi.CombatOpReply{Ok: true})
 		}
 
+	case *pbi.CombatSyncLoadout:
+		uid := world.ID{Number: msg.Uid}
+		now := time.Now().UTC()
+		if err := a.eng.SyncUnitLoadout(uid, combat.WeaponLoadoutFromProto(msg), now); err != nil {
+			if ctx.Sender() != nil {
+				ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
+			}
+			return
+		}
+		a.pushCombatStateIfChanged(uid)
+		if ctx.Sender() != nil {
+			ctx.Reply(&pbi.CombatOpReply{Ok: true})
+		}
+
+	case *pbi.CombatSwitchWeaponReq:
+		uid := world.ID{Number: msg.Uid}
+		now := time.Now().UTC()
+		out, err := a.eng.SwitchWeapon(uid, msg.TargetSlot, float64(msg.AimYaw), now)
+		if err != nil {
+			ctx.Reply(&pbi.CombatSwitchWeaponReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		a.pushCombatStateIfChanged(uid)
+		var dmg int32
+		if out.CastResult != nil {
+			dmg = out.CastResult.Damage
+			a.handleCastImpact(out.CastResult, msg.FromAvatar, now)
+		} else {
+			a.publishCombatEventPush(uid, uid, CombatEventKindStateSync, out.SwitchSkillID, 0, 0, 0, 0, 0, now)
+		}
+		if msg.FromAvatar {
+			a.emitPlayerEvent(&pbi.CombatPlayerEvent{
+				Kind:       pbi.CombatPlayerEvent_WEAPON_SWITCHED,
+				CharId:     msg.Uid,
+				ActiveSlot: out.ActiveSlot,
+			})
+		}
+		ctx.Reply(&pbi.CombatSwitchWeaponReply{
+			Ok: true,
+			Result: &ret.SwitchWeapon_Reply{
+				ActiveSlot:           out.ActiveSlot,
+				ActiveMartialId:      out.ActiveMartialID,
+				WeaponModel:          out.WeaponModel,
+				SwitchSkillId:        out.SwitchSkillID,
+				SwitchSkillTriggered: out.SwitchSkillTriggered,
+				Damage:               dmg,
+				CooldownMs:           out.CooldownMs,
+			},
+		})
+
 	case *pbi.CombatSelectTarget:
 		err := a.eng.SelectTarget(world.ID{Number: msg.Uid}, world.ID{Number: msg.TargetId, NPC: msg.Npc})
 		if err != nil {
@@ -692,8 +742,9 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 		ctx.Reply(&pbi.CombatRespawnReply{Ok: true, Hp: hp, MaxHp: maxHP})
 
 	case *pbi.CombatUnitStatusReq:
-		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
-		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
+		uid := world.ID{Number: msg.Uid, NPC: msg.Npc}
+		hp, maxHP, dead, ok := a.eng.UnitStatus(uid)
+		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead, InCombat: a.eng.IsInCombat(uid)})
 
 	case *pbi.CombatApplyEffectByID:
 		uid := world.ID{Number: msg.Uid}

@@ -336,7 +336,7 @@ func TestSeasonRewardTiersAndIdempotentSettlement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newBoard failed: %v", err)
 	}
-	svc := NewSeasonRankService(board)
+	svc := NewSeasonRankState(board)
 	_, _, _ = svc.ReportScore(ctx, "r1", 2001, 500)
 	_, _, _ = svc.ReportScore(ctx, "r2", 2002, 300)
 

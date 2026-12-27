@@ -330,6 +330,8 @@ func (s *Services) NewPlayer() grain.Actor {
 			if s.gameplay != nil {
 				s.gameplay.RefreshPlayerStats(p)
 			}
+		case pbi.CombatPlayerEvent_WEAPON_SWITCHED:
+			giface.GetMust[iface.ISect](p).SyncActiveSlot(ev.ActiveSlot)
 		}
 	})
 

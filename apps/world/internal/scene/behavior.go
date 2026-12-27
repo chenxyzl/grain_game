@@ -23,6 +23,7 @@ import (
 
 const (
 	avatarCombatAskTimeout = 5 * time.Second
+	defaultAvatarSpeedCm   = uint32(600)
 	codeBadRequest         = int32(400)
 	codeForbidden          = int32(403)
 	codeNotFound           = int32(404)
@@ -59,11 +60,12 @@ type behavior struct {
 	yaw         float32
 	actionMask  combat.ActionFlag
 	defenseMask combat.DefenseFlag
-	stamina     int32
-	maxStamina  int32
-	poise       int32
-	maxPoise    int32
-	detector    *anticheat.CharacterDetector
+	stamina           int32
+	maxStamina        int32
+	poise             int32
+	maxPoise          int32
+	activeWeaponModel uint32
+	detector          *anticheat.CharacterDetector
 }
 
 func (b *behavior) inspectPlayerMove(uid uint64, pos point, maxSpeed uint32, isTeleport bool, now time.Time) {
@@ -353,6 +355,9 @@ func (b *behavior) Receive(ctx grain.Context) {
 		maxHP = b.stats.MaxHP()
 		mountID = b.stats.MountID()
 	}
+	if b.activeWeaponModel > 0 {
+		weaponModel = b.activeWeaponModel
+	}
 	noUnitCollision := r.NoUnitCollision || (b.defenseMask&combat.DefenseNoUnitCollision != 0)
 	out, err := b.route(&pbi.SceneMove{
 		Uid:             id,
@@ -528,6 +533,57 @@ func (b *behavior) handleAvatarCombatRPC(id uint64, idErr error, msg *pbi.Avatar
 		}
 		return marshalOK(rep.Result)
 
+	case int32(ret.Rpc_SwitchWeapon):
+		var in ret.SwitchWeapon_Request
+		if proto.Unmarshal(req.Data, &in) != nil {
+			reply.Code = codeBadRequest
+			reply.Msg = "invalid switch weapon payload"
+			return reply
+		}
+		if in.AimYaw != 0 {
+			b.yaw = in.AimYaw
+		}
+		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatSwitchWeaponReply](ctx, sys, b.worldID, &pbi.CombatSwitchWeaponReq{
+			Uid:        id,
+			TargetSlot: in.TargetSlot,
+			AimYaw:     in.AimYaw,
+			ClientTsMs: in.ClientTsMs,
+			FromAvatar: true,
+		})
+		if err != nil {
+			reply.Code = codeUnavailable
+			reply.Msg = err.Error()
+			return reply
+		}
+		if !rep.Ok || rep.Result == nil {
+			reply.Code = codeBadRequest
+			reply.Msg = rep.Msg
+			return reply
+		}
+		if rep.Result.WeaponModel > 0 {
+			b.activeWeaponModel = rep.Result.WeaponModel
+			if !b.last.IsZero() && !b.busy {
+				b.busy = true
+				if _, rErr := b.route(&pbi.SceneMove{
+					Uid:         id,
+					Npc:         false,
+					Revision:    max(uint64(1), b.revision),
+					SpeedCm:     max(defaultAvatarSpeedCm, b.speed),
+					Input:       &ret.Move_Request{},
+					ConnGen:     b.connGen,
+					WeaponModel: b.activeWeaponModel,
+					Faction:     b.stats.Faction(),
+					Hp:          b.stats.CurrentHP(),
+					MaxHp:       b.stats.MaxHP(),
+					MountId:     b.stats.MountID(),
+				}); rErr != nil && b.Logger() != nil {
+					b.Logger().Warn("switch weapon appearance route failed", "uid", id, "weaponModel", b.activeWeaponModel, "err", rErr)
+				}
+				b.busy = false
+			}
+		}
+		return marshalOK(rep.Result)
+
 	case int32(ret.Rpc_Respawn):
 		spawnPos := point{X: 0, Y: 0}
 		rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatRespawnReply](ctx, sys, b.worldID, &pbi.CombatRespawn{
@@ -549,18 +605,22 @@ func (b *behavior) handleAvatarCombatRPC(id uint64, idErr error, msg *pbi.Avatar
 			if !b.last.IsZero() {
 				_ = b.leave(id)
 			}
+			wm := b.stats.WeaponModel()
+			if b.activeWeaponModel > 0 {
+				wm = b.activeWeaponModel
+			}
 			if out, rErr := b.route(&pbi.SceneMove{
 				Uid:         id,
 				Npc:         false,
 				Revision:    max(uint64(1), b.revision),
-				SpeedCm:     max(uint32(600), b.speed),
+				SpeedCm:     max(defaultAvatarSpeedCm, b.speed),
 				Input:       &ret.Move_Request{},
 				ConnGen:     b.connGen,
 				HasSpawn:    true,
 				SpawnX:      spawnPos.X,
 				SpawnY:      spawnPos.Y,
 				Teleport:    true,
-				WeaponModel: b.stats.WeaponModel(),
+				WeaponModel: wm,
 				Faction:     b.stats.Faction(),
 				Hp:          rep.Hp,
 				MaxHp:       rep.MaxHp,

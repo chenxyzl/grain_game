@@ -18,6 +18,7 @@ const (
 
 	// CombatOverworldActorName is the canonical actor name for the overworld CombatActor inside a World scope.
 	CombatOverworldActorName = "overworld"
+	combatRegionActorPrefix  = "region:"
 
 	charActorPrefix      = "c:"
 	partyActorPrefix     = "party:"
@@ -66,6 +67,19 @@ func MeshSlotRegionKind(worldID, slotID string) string {
 // MeshSlotCombatKind returns the slot-pinned CombatActor Kind hosted by a specific World mesh slot.
 func MeshSlotCombatKind(worldID, slotID string) string {
 	return MeshSlotKind(worldID, slotID, MeshCombatBaseKind)
+}
+
+// CombatRegionActorName builds the region-sharded CombatActor name ("region:<regionID>")
+// reserved for horizontal overworld combat scaling beyond a single overworld CombatActor.
+func CombatRegionActorName(regionID string) string {
+	id := strings.TrimSpace(regionID)
+	if id == "" {
+		return CombatOverworldActorName
+	}
+	if strings.HasPrefix(id, combatRegionActorPrefix) {
+		return id
+	}
+	return combatRegionActorPrefix + id
 }
 
 // FormalCharActorName returns the canonical actor name ("c:<charID>") for character-owned actors.

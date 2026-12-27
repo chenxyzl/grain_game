@@ -30,6 +30,15 @@ const (
 
 	CombatSkillModExtraHitPrefix  = "extra_hit:"
 	CombatSkillModExtraSelfPrefix = "extra_self:"
+
+	// P6 M01 门派/心法/奇穴配表常量（严禁去奶妈红线外定位与魔法字面量）
+	MartialRoleTank      = "T"
+	MartialRoleDPS       = "D"
+	EffectPrefixAcupoint = "eff_acupoint_"
+	AcupointMinTier      = int32(1)
+	AcupointMaxTier      = int32(6)
+	AcupointMinSlot      = int32(1)
+	AcupointMaxSlot      = int32(3)
 )
 
 type StatePresetElem struct {

@@ -48,9 +48,9 @@ type accountRPCCall struct {
 	leftWorld        bool
 }
 
-// AccountService 处理账号级选角前与退出世界 RPC（查角色列表、幂等创角、选角进图、显式退图），
+// AccountState 处理账号级选角前与退出世界 RPC（查角色列表、幂等创角、选角进图、显式退图），
 // 每个账号由独立的 AccountActor 私有持有，保证同一账号创角/选角/顶号串行无锁执行。
-type AccountService struct {
+type AccountState struct {
 	store   CharacterStore
 	spawner WorldSpawner
 	online  *OnlineSessionManager
@@ -59,17 +59,17 @@ type AccountService struct {
 	postSpawn func(charID identity.CharacterID) error
 }
 
-func NewAccountService(store CharacterStore, spawner WorldSpawner) *AccountService {
-	return NewAccountServiceWithOnline(store, spawner, nil)
+func NewAccountState(store CharacterStore, spawner WorldSpawner) *AccountState {
+	return NewAccountStateWithOnline(store, spawner, nil)
 }
 
-var _ rpcx.AccountServiceServer[*accountRPCCall] = (*AccountService)(nil)
+var _ rpcx.AccountServiceServer[*accountRPCCall] = (*AccountState)(nil)
 
-func NewAccountServiceWithOnline(store CharacterStore, spawner WorldSpawner, online *OnlineSessionManager) *AccountService {
+func NewAccountStateWithOnline(store CharacterStore, spawner WorldSpawner, online *OnlineSessionManager) *AccountState {
 	if online == nil {
 		online = NewOnlineSessionManager(OnlineOptions{})
 	}
-	a := &AccountService{
+	a := &AccountState{
 		store:   store,
 		spawner: spawner,
 		online:  online,
@@ -79,7 +79,7 @@ func NewAccountServiceWithOnline(store CharacterStore, spawner WorldSpawner, onl
 	return a
 }
 
-func (a *AccountService) ListCharacters(ctx context.Context, call *accountRPCCall, _ *ret.ListCharacters_Request) (*ret.ListCharacters_Reply, error) {
+func (a *AccountState) ListCharacters(ctx context.Context, call *accountRPCCall, _ *ret.ListCharacters_Request) (*ret.ListCharacters_Reply, error) {
 	if call.rpc.BoundCharacterId != 0 {
 		return nil, rpcx.BadRequest("leave world before listing characters")
 	}
@@ -94,7 +94,7 @@ func (a *AccountService) ListCharacters(ctx context.Context, call *accountRPCCal
 	return pbOut, nil
 }
 
-func (a *AccountService) CreateCharacter(ctx context.Context, call *accountRPCCall, body *ret.CreateCharacter_Request) (*ret.CreateCharacter_Reply, error) {
+func (a *AccountState) CreateCharacter(ctx context.Context, call *accountRPCCall, body *ret.CreateCharacter_Request) (*ret.CreateCharacter_Reply, error) {
 	if call.rpc.BoundCharacterId != 0 {
 		return nil, rpcx.BadRequest("leave world before creating character")
 	}
@@ -118,7 +118,7 @@ func (a *AccountService) CreateCharacter(ctx context.Context, call *accountRPCCa
 	return &ret.CreateCharacter_Reply{Character: toSummary(c)}, nil
 }
 
-func (a *AccountService) SelectCharacter(ctx context.Context, call *accountRPCCall, body *ret.SelectCharacter_Request) (*ret.SelectCharacter_Reply, error) {
+func (a *AccountState) SelectCharacter(ctx context.Context, call *accountRPCCall, body *ret.SelectCharacter_Request) (*ret.SelectCharacter_Reply, error) {
 	if call.rpc.BoundCharacterId != 0 {
 		return nil, rpcx.BadRequest("character already bound")
 	}
@@ -200,7 +200,7 @@ func (a *AccountService) SelectCharacter(ctx context.Context, call *accountRPCCa
 	}, nil
 }
 
-func (a *AccountService) LeaveWorld(ctx context.Context, call *accountRPCCall, _ *ret.LeaveWorld_Request) (*ret.LeaveWorld_Reply, error) {
+func (a *AccountState) LeaveWorld(ctx context.Context, call *accountRPCCall, _ *ret.LeaveWorld_Request) (*ret.LeaveWorld_Reply, error) {
 	if call.rpc.BoundCharacterId <= 0 {
 		return nil, rpcx.BadRequest("no character in world")
 	}
@@ -241,7 +241,7 @@ func toSummary(c *model.Character) *ret.CharacterSummary {
 }
 
 // HandleAccountRPC dispatches pre-selection and world-exit RPCs using server-verified identity.
-func (a *AccountService) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountRPC) *pbi.AccountRPCReply {
+func (a *AccountState) HandleAccountRPC(ctx context.Context, rpc *pbi.AccountRPC) *pbi.AccountRPCReply {
 	if rpc == nil || rpc.Req == nil {
 		return &pbi.AccountRPCReply{Reply: &ret.ReplyPack{Code: 400, Msg: "invalid request"}}
 	}
@@ -370,7 +370,7 @@ func (a *accountActor) Receive(ctx grain.Context) {
 		reqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		spawner := &grainWorldSpawner{actor: a, worldID: msg.ServerId}
-		svc := NewAccountServiceWithOnline(a.services.charStore, spawner, a.online)
+		svc := NewAccountStateWithOnline(a.services.charStore, spawner, a.online)
 		rep := svc.HandleAccountRPC(reqCtx, msg)
 		if rep != nil && rep.Reply != nil && rep.Reply.Code == 0 {
 			accID := identity.AccountID(msg.AccountId)

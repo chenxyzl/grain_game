@@ -15,7 +15,7 @@ func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	store := mock.NewMemoryEstateStore()
 
-	svc1 := NewHousingService(func() time.Time { return now })
+	svc1 := NewEstateState(func() time.Time { return now })
 	svc1.RegisterPlot(Plot{PlotID: "p1", WorldID: "w1", SceneID: "overworld", MinX: 0, MinY: 0, MaxX: 1000, MaxY: 1000})
 	svc1.RegisterPlot(Plot{PlotID: "p2", WorldID: "w1", SceneID: "overworld", MinX: 1200, MinY: 0, MaxX: 2200, MaxY: 1000})
 	if err := svc1.AttachStore(ctx, store); err != nil {
@@ -47,8 +47,8 @@ func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Restart into a brand-new HousingService hydrated from store.
-	svc2 := NewHousingService(func() time.Time { return now.Add(time.Minute) })
+	// Restart into a brand-new EstateState hydrated from store.
+	svc2 := NewEstateState(func() time.Time { return now.Add(time.Minute) })
 	svc2.RegisterPlot(Plot{PlotID: "p1", WorldID: "w1", SceneID: "overworld", MinX: 0, MinY: 0, MaxX: 1000, MaxY: 1000})
 	svc2.RegisterPlot(Plot{PlotID: "p2", WorldID: "w1", SceneID: "overworld", MinX: 1200, MinY: 0, MaxX: 2200, MaxY: 1000})
 	if err := svc2.AttachStore(ctx, store); err != nil {
@@ -77,7 +77,7 @@ func TestHousingPersistenceRestartAndDirtyFlush(t *testing.T) {
 	}
 
 	// Verify sharded single-estate hydration loads ONLY its own EstateDoc (O(1) per EstateActor).
-	sharded := NewHousingService(func() time.Time { return now.Add(2 * time.Minute) })
+	sharded := NewEstateState(func() time.Time { return now.Add(2 * time.Minute) })
 	if err := sharded.AttachStoreForEstate(ctx, store, est.EstateID); err != nil {
 		t.Fatal(err)
 	}

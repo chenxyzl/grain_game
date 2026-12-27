@@ -8,7 +8,7 @@ import (
 )
 
 func TestC01PlotContentionOfflineVisitAndEditPermissions(t *testing.T) {
-	svc := NewHousingService(nil)
+	svc := NewEstateState(nil)
 	svc.RegisterPlot(Plot{PlotID: "plot_frontier_1", WorldID: "w1", SceneID: "overworld", MinX: -500, MinY: 200, MaxX: 500, MaxY: 1200})
 
 	// 1. 16 characters contend to claim the same plot (serialized by EstateActor) -> EXACTLY ONE succeeds!
@@ -57,7 +57,7 @@ func TestC01PlotContentionOfflineVisitAndEditPermissions(t *testing.T) {
 }
 
 func TestC02BuildingFurnitureBlueprintValidationAndRelog(t *testing.T) {
-	svc := NewHousingService(nil)
+	svc := NewEstateState(nil)
 	svc.RegisterPlot(Plot{PlotID: "p2", WorldID: "w1", SceneID: "overworld", MinX: 0, MinY: 0, MaxX: 1000, MaxY: 1000})
 	est, err := svc.ClaimPlot("p2", 10)
 	if err != nil {

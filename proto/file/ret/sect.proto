@@ -1,0 +1,168 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+message MartialAcupointView {
+  string martial_id = 1;
+  map<int32, string> tiers = 2; // tier (1..6) -> acupoint_id
+}
+
+message AcupointPresetView {
+  string preset_name = 1;
+  string martial_id = 2;
+  map<int32, string> tiers = 3;
+}
+
+message SectDailyView {
+  string quest_id = 1;
+  string title = 2;
+  int32 progress = 3;
+  int32 target_count = 4;
+  bool completed = 5;
+  bool claimed = 6;
+  int64 reward_gold = 7;
+  int64 reward_rep = 8;
+}
+
+message GetSectProfile {
+  message Request {}
+  message Reply {
+    string sect_id = 1;
+    string sect_name = 2;
+    int64 reputation = 3;
+    string primary_martial_id = 4;
+    string secondary_martial_id = 5;
+    uint32 active_slot = 6; // 0 = 主武器心法, 1 = 副武器心法
+    repeated string unlocked_martial_ids = 7;
+    repeated MartialAcupointView acupoints = 8;
+    repeated AcupointPresetView presets = 9;
+    SectDailyView daily = 10;
+  }
+}
+
+message JoinSect {
+  message Request {
+    string sect_id = 1;
+  }
+  message Reply {
+    string sect_id = 1;
+    string primary_martial_id = 2;
+    SectDailyView daily = 3;
+  }
+}
+
+message LearnMartialFromMaster {
+  message Request {
+    string martial_id = 1;
+  }
+  message Reply {
+    string martial_id = 1;
+    string sect_id = 2;
+    string weapon_type = 3;
+  }
+}
+
+message EquipMartials {
+  message Request {
+    string primary_martial_id = 1;
+    string secondary_martial_id = 2;
+  }
+  message Reply {
+    string primary_martial_id = 1;
+    string secondary_martial_id = 2;
+    uint32 active_slot = 3;
+  }
+}
+
+message SetAcupoint {
+  message Request {
+    string martial_id = 1;
+    int32 tier = 2;
+    string acupoint_id = 3;
+  }
+  message Reply {
+    string martial_id = 1;
+    int32 tier = 2;
+    string acupoint_id = 3;
+  }
+}
+
+message SaveAcupointPreset {
+  message Request {
+    string preset_name = 1;
+    string martial_id = 2;
+  }
+  message Reply {
+    AcupointPresetView preset = 1;
+  }
+}
+
+message ApplyAcupointPreset {
+  message Request {
+    string preset_name = 1;
+  }
+  message Reply {
+    MartialAcupointView acupoints = 1;
+  }
+}
+
+message ClaimSectDaily {
+  message Request {}
+  message Reply {
+    int64 gold_gained = 1;
+    int64 rep_gained = 2;
+    int64 total_rep = 3;
+  }
+}
+
+message SwitchWeapon {
+  message Request {
+    uint32 target_slot = 1; // 0 = 主武器, 1 = 副武器 (2 = 自动翻转另一槽位)
+    float aim_yaw = 2;
+    int64 client_ts_ms = 3;
+  }
+  message Reply {
+    uint32 active_slot = 1;
+    string active_martial_id = 2;
+    uint32 weapon_model = 3;
+    uint32 switch_skill_id = 4;
+    bool switch_skill_triggered = 5;
+    int32 damage = 6;
+    int32 cooldown_ms = 7;
+  }
+}
+
+service SectService {
+  option (ret.service) = { id_min: 11700, id_max: 11799 };
+  // 低频门派归属、偷师副心法、奇穴构筑与门派日常：ROUTE_PLAYER
+  rpc GetSectProfile(GetSectProfile.Request) returns (GetSectProfile.Reply) {
+    option (ret.rpc) = { id: 11700, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc JoinSect(JoinSect.Request) returns (JoinSect.Reply) {
+    option (ret.rpc) = { id: 11701, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc LearnMartialFromMaster(LearnMartialFromMaster.Request) returns (LearnMartialFromMaster.Reply) {
+    option (ret.rpc) = { id: 11702, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc EquipMartials(EquipMartials.Request) returns (EquipMartials.Reply) {
+    option (ret.rpc) = { id: 11703, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SetAcupoint(SetAcupoint.Request) returns (SetAcupoint.Reply) {
+    option (ret.rpc) = { id: 11704, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc SaveAcupointPreset(SaveAcupointPreset.Request) returns (SaveAcupointPreset.Reply) {
+    option (ret.rpc) = { id: 11705, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc ApplyAcupointPreset(ApplyAcupointPreset.Request) returns (ApplyAcupointPreset.Reply) {
+    option (ret.rpc) = { id: 11706, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  rpc ClaimSectDaily(ClaimSectDaily.Request) returns (ClaimSectDaily.Reply) {
+    option (ret.rpc) = { id: 11707, target: ROUTE_PLAYER, auth: AUTH_CHARACTER };
+  }
+  // 高频战中双武器实时切武（含易武连招与外观切换）：ROUTE_AVATAR 直达同 World AvatarActor -> CombatActor
+  rpc SwitchWeapon(SwitchWeapon.Request) returns (SwitchWeapon.Reply) {
+    option (ret.rpc) = { id: 11708, target: ROUTE_AVATAR, auth: AUTH_CHARACTER };
+  }
+}

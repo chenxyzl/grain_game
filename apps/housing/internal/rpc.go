@@ -8,12 +8,12 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-type housingRPC struct{ svc *HousingService }
+type housingRPC struct{ svc *EstateState }
 
 var _ rpcx.HousingServiceServer[rpcx.ServiceCall] = housingRPC{}
 
 // NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the EstateActor.
-func NewRPCDispatcher(svc *HousingService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+func NewRPCDispatcher(svc *EstateState) *rpcx.Dispatcher[rpcx.ServiceCall] {
 	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
 	rpcx.BindHousingService(d, housingRPC{svc: svc})
 	return d

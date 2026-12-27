@@ -46,6 +46,8 @@ type Unit struct {
 	Cooldowns           map[uint32]time.Time
 	ActiveCast          *ActiveCast
 	InputBuffer         *BufferedCastInput
+	Loadout             *WeaponLoadout
+	SwitchCooldownUntil time.Time
 	SeenCasts           map[string]bool
 	Dead                bool
 }
@@ -535,11 +537,11 @@ func (c *Engine) SyncUnitSkillProfile(id world.ID, learnedSkillIDs []uint32, tal
 			}
 		}
 	}
-	// 回收旧的常驻天赋/被动效果（仅清理来自前一次同步的无限效果，不影响主动举盾等状态）
+	// 回收旧的常驻天赋/被动效果（仅清理来自前一次同步的无限效果，不影响主动举盾或双武器心法/奇穴效果）
 	mounted := make(map[string]bool, len(wantedInfinite))
 	for i := len(u.Effects) - 1; i >= 0; i-- {
 		ef := &u.Effects[i]
-		if ef.Def.DurationType == DurationInfinite && ef.SourceID == id && ef.FromAuraID == 0 && ef.Def.EffectID != SysEffectIDBlocking {
+		if ef.Def.DurationType == DurationInfinite && ef.SourceID == id && ef.FromAuraID == 0 && !ef.FromLoadout && ef.Def.EffectID != SysEffectIDBlocking {
 			if !wantedInfinite[ef.Def.EffectID] {
 				c.removeEffectAt(u, i, false, now)
 			} else {

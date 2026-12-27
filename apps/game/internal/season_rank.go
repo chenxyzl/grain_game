@@ -41,16 +41,16 @@ type SeasonRankEntry struct {
 	Score       int64
 }
 
-// SeasonRankService 基于 github.com/chenxyzl/arank v1.0.1（Redis ZSET）实现赛季实时排行榜（暂不开启结算），
+// SeasonRankState 基于 github.com/chenxyzl/arank v1.0.1（Redis ZSET）实现赛季实时排行榜（暂不开启结算），
 // 由单例 SeasonRankActor 串行独占并做 reportID 幂等去重，全程无锁。
-type SeasonRankService struct {
+type SeasonRankState struct {
 	board       *arank.Service
 	boardID     int32
 	seenReports map[string]bool
 }
 
-func NewSeasonRankService(board *arank.Service) *SeasonRankService {
-	return &SeasonRankService{
+func NewSeasonRankState(board *arank.Service) *SeasonRankState {
+	return &SeasonRankState{
 		board:       board,
 		boardID:     seasonBoard,
 		seenReports: make(map[string]bool),
@@ -58,7 +58,7 @@ func NewSeasonRankService(board *arank.Service) *SeasonRankService {
 }
 
 // ReportScore adds delta to charID in arank idempotently by reportID.
-func (s *SeasonRankService) ReportScore(ctx context.Context, reportID string, charID identity.CharacterID, delta int64) (total int64, applied bool, err error) {
+func (s *SeasonRankState) ReportScore(ctx context.Context, reportID string, charID identity.CharacterID, delta int64) (total int64, applied bool, err error) {
 	if s.board == nil {
 		return 0, false, ErrSeasonRankUnavailable
 	}
@@ -84,7 +84,7 @@ func (s *SeasonRankService) ReportScore(ctx context.Context, reportID string, ch
 
 // RemoveCharacter removes charID from the live arank leaderboard (ZREM) during server transfer
 // and returns the character's previous score so it can be persisted and re-entered on the target server.
-func (s *SeasonRankService) RemoveCharacter(ctx context.Context, charID identity.CharacterID) (int64, error) {
+func (s *SeasonRankState) RemoveCharacter(ctx context.Context, charID identity.CharacterID) (int64, error) {
 	if s.board == nil || charID <= 0 {
 		return 0, nil
 	}
@@ -99,7 +99,7 @@ func (s *SeasonRankService) RemoveCharacter(ctx context.Context, charID identity
 }
 
 // ReenterCharacter re-inserts a transferred character onto the target server's leaderboard with their persisted score.
-func (s *SeasonRankService) ReenterCharacter(ctx context.Context, charID identity.CharacterID, score int64) error {
+func (s *SeasonRankState) ReenterCharacter(ctx context.Context, charID identity.CharacterID, score int64) error {
 	if s.board == nil || charID <= 0 || score <= 0 {
 		return nil
 	}
@@ -108,7 +108,7 @@ func (s *SeasonRankService) ReenterCharacter(ctx context.Context, charID identit
 }
 
 // Top returns the top entries from the live arank season leaderboard.
-func (s *SeasonRankService) Top(ctx context.Context, limit int) ([]SeasonRankEntry, error) {
+func (s *SeasonRankState) Top(ctx context.Context, limit int) ([]SeasonRankEntry, error) {
 	if s.board == nil {
 		return nil, ErrSeasonRankUnavailable
 	}
@@ -151,7 +151,7 @@ func SeasonRewardGoldForRank(rank int) int64 {
 
 // Settle snapshots the current top ranked entries and dispatches idempotent settlement reward mails.
 // MailService enforces (toUid, idempotencyKey) uniqueness so retries never double-award.
-func (s *SeasonRankService) Settle(ctx context.Context, cycleKey string, topLimit int, mail *MailService) (int, error) {
+func (s *SeasonRankState) Settle(ctx context.Context, cycleKey string, topLimit int, mail *MailService) (int, error) {
 	cycleKey = strings.TrimSpace(cycleKey)
 	if cycleKey == "" {
 		return 0, errors.New("cycle_key required")
@@ -192,7 +192,7 @@ type seasonRankActor struct {
 	grain.BaseActor
 	board *arank.Service
 	mail  *MailService
-	svc   *SeasonRankService
+	svc   *SeasonRankState
 }
 
 func NewSeasonRankActor(board *arank.Service, mail *MailService) grain.Actor {
@@ -200,7 +200,7 @@ func NewSeasonRankActor(board *arank.Service, mail *MailService) grain.Actor {
 }
 
 func (a *seasonRankActor) Started() error {
-	a.svc = NewSeasonRankService(a.board)
+	a.svc = NewSeasonRankState(a.board)
 	return nil
 }
 

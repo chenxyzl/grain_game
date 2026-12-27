@@ -43,11 +43,15 @@ const (
 	// Quantized heading resolution: 256 buckets across 360 degrees.
 	aoiHeadingBuckets    = 256.0
 	aoiHeadingMask       = 0xFF
-	aoiPackFixedHdrBytes = 4
-	aoiRelCoordPairBytes = 4
-	aoiEstHeaderBytes    = 24
-	aoiEstEntityBytes    = 18
-	aoiEstLeftBytes      = 6
+	aoiPackFixedHdrBytes       = 4
+	aoiRelCoordPairBytes       = 4
+	aoiEstHeaderBytes          = 24
+	aoiEstEntityBytes          = 18
+	aoiEstLeftBytes            = 6
+	aoiPackMaxDecodedBytes     = 4 * 1024 * 1024
+	aoiPackMaxEntitiesPerBatch = 65535
+	aoiPackMinNearbyBytes      = 4 // flags(1) + id(>=1) + absX(>=1) + absY(>=1)
+	aoiPackMinLeftBytes        = 2 // flags(1) + id(>=1)
 )
 
 var (
@@ -64,7 +68,7 @@ var (
 	}
 	zstdDecPool = sync.Pool{
 		New: func() any {
-			dec, err := zstd.NewReader(nil)
+			dec, err := zstd.NewReader(nil, zstd.WithDecoderMaxMemory(aoiPackMaxDecodedBytes))
 			if err != nil {
 				panic(err)
 			}
@@ -282,6 +286,13 @@ func DecodeAreaDeltaPacked(payload []byte, codec uint32) (*ret.AreaDelta, map[ID
 	leftCount, err := readUvarint()
 	if err != nil {
 		return nil, nil, err
+	}
+	if enteredCount > aoiPackMaxEntitiesPerBatch || updatedCount > aoiPackMaxEntitiesPerBatch || leftCount > aoiPackMaxEntitiesPerBatch {
+		return nil, nil, errInvalidPackedAOI
+	}
+	rem := uint64(len(raw) - pos)
+	if (enteredCount+updatedCount)*aoiPackMinNearbyBytes+leftCount*aoiPackMinLeftBytes > rem {
+		return nil, nil, errInvalidPackedAOI
 	}
 
 	originX, originY := int32(ox), int32(oy)

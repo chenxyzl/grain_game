@@ -88,8 +88,10 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 	baseMod := giface.GetMust[iface.IBase](p)
 	attrMod := giface.GetMust[iface.IAttr](p)
 	skillMod := giface.GetMust[iface.ISkill](p)
+	sectMod := giface.GetMust[iface.ISect](p)
 	skillMod.EnsureStarterSkills()
 	skillMod.PruneExpiredCooldowns(p.now().UnixMilli())
+	sectMod.EnsureDefaultSect()
 	snap := h.RefreshPlayerStats(p)
 
 	if ref, ok := h.combatRef(p.ServerID()); ok {
@@ -101,6 +103,7 @@ func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnaps
 			Faction: baseMod.GetFaction(),
 		})
 		h.tellSkillProfile(p)
+		h.tellCombatLoadout(p)
 	}
 	if isNew && h.mail != nil {
 		_, _ = h.mail.SendSystemMail(context.Background(), &MailRecord{
@@ -186,7 +189,7 @@ var (
 	_ rpcx.CityServiceServer[*iface.ClientCall]       = playerGameplayRPC{}
 )
 
-// BindPlayerRPCs auto-binds CombatService, SeasonRankService, and MailService onto p's ClientDispatcher.
+// BindPlayerRPCs auto-binds CombatService, SeasonRankState, and MailService onto p's ClientDispatcher.
 func (h *GameplayHub) BindPlayerRPCs(p *Player) {
 	if p == nil {
 		return
@@ -241,13 +244,43 @@ func (h *GameplayHub) syncSkillProfile(ctx context.Context, p *Player) error {
 	return nil
 }
 
+func (h *GameplayHub) tellCombatLoadout(p *Player) {
+	if ref, ok := h.combatRef(p.ServerID()); ok {
+		sectMod := giface.GetMust[iface.ISect](p)
+		ref.Tell(combat.WeaponLoadoutToProto(uint64(p.CharID()), sectMod.BuildCombatLoadout()))
+	}
+}
+
+func (h *GameplayHub) syncCombatLoadout(ctx context.Context, p *Player) error {
+	if _, ok := h.combatRef(p.ServerID()); !ok {
+		return nil
+	}
+	sectMod := giface.GetMust[iface.ISect](p)
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, h.sys, p.ServerID(), combat.WeaponLoadoutToProto(uint64(p.CharID()), sectMod.BuildCombatLoadout()))
+	if err != nil {
+		return err
+	}
+	if !rep.Ok {
+		return errors.New(rep.Msg)
+	}
+	return nil
+}
+
+func (h *GameplayHub) isPlayerInCombat(ctx context.Context, p *Player) bool {
+	if _, ok := h.combatRef(p.ServerID()); !ok {
+		return false
+	}
+	st, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatUnitStatusReply](ctx, h.sys, p.ServerID(), &pbi.CombatUnitStatusReq{Uid: uint64(p.CharID())})
+	return err == nil && st != nil && st.Ok && st.InCombat
+}
+
 func (g playerGameplayRPC) LearnSkill(ctx context.Context, _ *iface.ClientCall, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error) {
 	if req.SkillId == 0 {
 		return nil, rpcx.BadRequest("skill_id required")
 	}
 	skillMod := giface.GetMust[iface.ISkill](g.p)
 	if _, err := skillMod.LearnSkill(req.SkillId); err != nil {
-		return nil, rpcx.BadRequest(err.Error())
+		return nil, err
 	}
 	if err := g.h.syncSkillProfile(ctx, g.p); err != nil {
 		return nil, err
@@ -259,7 +292,7 @@ func (g playerGameplayRPC) SaveSkillChain(_ context.Context, _ *iface.ClientCall
 	skillMod := giface.GetMust[iface.ISkill](g.p)
 	chain, err := skillMod.SaveSkillChain(req.Slot, req.SkillIds)
 	if err != nil {
-		return nil, rpcx.BadRequest(err.Error())
+		return nil, err
 	}
 	return &ret.SaveSkillChain_Reply{
 		Chain: &ret.SkillChainProto{
@@ -273,7 +306,7 @@ func (g playerGameplayRPC) SetTalents(ctx context.Context, _ *iface.ClientCall, 
 	skillMod := giface.GetMust[iface.ISkill](g.p)
 	talents, err := skillMod.SetTalents(req.TalentEffectIds)
 	if err != nil {
-		return nil, rpcx.BadRequest(err.Error())
+		return nil, err
 	}
 	if err := g.h.syncSkillProfile(ctx, g.p); err != nil {
 		return nil, err
@@ -662,6 +695,30 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 				MaxHP:       rep.MaxHp,
 				BuffApplied: rep.BuffApplied,
 			}, nil
+		},
+		SyncCombatLoadout: func(ctx context.Context) error {
+			return h.syncCombatLoadout(ctx, p)
+		},
+		IsInCombat: func(ctx context.Context) bool {
+			return h.isPlayerInCombat(ctx, p)
+		},
+		SwitchWeapon: func(ctx context.Context, req *ret.SwitchWeapon_Request) (*ret.SwitchWeapon_Reply, error) {
+			if _, ok := h.combatRef(serverID); !ok {
+				return nil, rpcx.Unavailable(errCombatActorUnavailable.Error())
+			}
+			rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatSwitchWeaponReply](ctx, h.sys, serverID, &pbi.CombatSwitchWeaponReq{
+				Uid:        uint64(charID),
+				TargetSlot: req.TargetSlot,
+				AimYaw:     req.AimYaw,
+				ClientTsMs: req.ClientTsMs,
+			})
+			if err != nil {
+				return nil, err
+			}
+			if !rep.Ok || rep.Result == nil {
+				return nil, errors.New(rep.Msg)
+			}
+			return rep.Result, nil
 		},
 	}
 }

@@ -67,7 +67,7 @@ func TestSingleOnlineCharacterEvictionLeaseAndGraceReconnect(t *testing.T) {
 	})
 	store := NewMemoryCharacterStore()
 	spawner := newGenSpawner()
-	svc := NewAccountServiceWithOnline(store, spawner, online)
+	svc := NewAccountStateWithOnline(store, spawner, online)
 	ctx := context.Background()
 
 	// Create 2 characters for account 77

@@ -57,6 +57,18 @@ func (a *testDirectCombatAvatarActor) Receive(ctx grain.Context) {
 		_ = proto.Unmarshal(msg.Req.Data, &in)
 		raw, _ := proto.Marshal(&ret.SelectTarget_Reply{TargetId: in.TargetId, Npc: in.Npc})
 		ctx.Reply(&ret.ReplyPack{Sn: msg.Req.Sn, RpcId: msg.Req.RpcId, Code: 0, Data: raw})
+	case int32(ret.Rpc_SwitchWeapon):
+		var in ret.SwitchWeapon_Request
+		_ = proto.Unmarshal(msg.Req.Data, &in)
+		raw, _ := proto.Marshal(&ret.SwitchWeapon_Reply{
+			ActiveSlot:           1,
+			ActiveMartialId:      "ma_jiujian_sword",
+			WeaponModel:          5,
+			SwitchSkillId:        1010101,
+			SwitchSkillTriggered: true,
+			CooldownMs:           1500,
+		})
+		ctx.Reply(&ret.ReplyPack{Sn: msg.Req.Sn, RpcId: msg.Req.RpcId, Code: 0, Data: raw})
 	default:
 		ctx.Reply(&ret.ReplyPack{Sn: msg.Req.Sn, RpcId: msg.Req.RpcId, Code: 0})
 	}
@@ -114,14 +126,24 @@ func TestS04GateDirectAvatarCombatRoutingConnGenRollbackAndEventPush(t *testing.
 		t.Fatalf("unexpected direct CombatAction body: %+v", &actBody)
 	}
 
+	repSwitch := sendRPC(t, conn, 55, ret.Rpc_SwitchWeapon, &ret.SwitchWeapon_Request{TargetSlot: 2, AimYaw: 0.75})
+	if repSwitch.Code != 0 {
+		t.Fatalf("direct SwitchWeapon failed: %d %s", repSwitch.Code, repSwitch.Msg)
+	}
+	var swBody ret.SwitchWeapon_Reply
+	_ = proto.Unmarshal(repSwitch.Data, &swBody)
+	if swBody.ActiveSlot != 1 || swBody.ActiveMartialId != "ma_jiujian_sword" || swBody.WeaponModel != 5 || !swBody.SwitchSkillTriggered {
+		t.Fatalf("unexpected direct SwitchWeapon body: %+v", &swBody)
+	}
+
 	st.mu.Lock()
 	playerLast := st.lastChar
 	st.mu.Unlock()
 	avState.mu.Lock()
 	avCalls := avState.combatCalls
 	avState.mu.Unlock()
-	if avCalls != 3 || playerLast != 0 {
-		t.Fatalf("expected 3 direct Avatar combat calls and 0 Player calls, got avatar=%d playerLast=%d", avCalls, playerLast)
+	if avCalls != 4 || playerLast != 0 {
+		t.Fatalf("expected 4 direct Avatar combat calls (incl. SwitchWeapon) and 0 Player calls, got avatar=%d playerLast=%d", avCalls, playerLast)
 	}
 
 	// 2. 低频技能养成 RPC（GetSkillProfile）仍严格路由至 PlayerKind（ROUTE_PLAYER）

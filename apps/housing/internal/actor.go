@@ -19,7 +19,7 @@ const (
 type EstateActor struct {
 	grain.BaseActor
 	store EstateStore
-	svc   *HousingService
+	svc   *EstateState
 	rpc   *rpcx.Dispatcher[rpcx.ServiceCall]
 }
 
@@ -28,7 +28,7 @@ func NewEstateActor(store EstateStore) grain.Actor {
 }
 
 func (e *EstateActor) Started() error {
-	svc := NewHousingService(nil)
+	svc := NewEstateState(nil)
 	estateID := e.Self().Name()
 	worldID, plotID := common.ParseEstateActorName(estateID)
 	if tpl, ok := DefaultPlotTemplate(worldID, plotID); ok {

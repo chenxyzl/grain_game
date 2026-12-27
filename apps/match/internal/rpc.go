@@ -8,12 +8,12 @@ import (
 	"grain_game/proto/gen/ret"
 )
 
-type matchRPC struct{ svc *MatchService }
+type matchRPC struct{ svc *MatchPool }
 
 var _ rpcx.MatchServiceServer[rpcx.ServiceCall] = matchRPC{}
 
 // NewRPCDispatcher builds the strongly-typed external RPC dispatcher owned by the MatchActor.
-func NewRPCDispatcher(svc *MatchService) *rpcx.Dispatcher[rpcx.ServiceCall] {
+func NewRPCDispatcher(svc *MatchPool) *rpcx.Dispatcher[rpcx.ServiceCall] {
 	d := rpcx.NewDispatcher[rpcx.ServiceCall]()
 	rpcx.BindMatchService(d, matchRPC{svc: svc})
 	return d

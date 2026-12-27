@@ -169,8 +169,60 @@ func (a *testCombatActor) Receive(ctx grain.Context) {
 		hp, maxHP, _, _ := a.eng.UnitStatus(uid)
 		ctx.Reply(&pbi.CombatRespawnReply{Ok: true, Hp: hp, MaxHp: maxHP})
 	case *pbi.CombatUnitStatusReq:
-		hp, maxHP, dead, ok := a.eng.UnitStatus(world.ID{Number: msg.Uid, NPC: msg.Npc})
-		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead})
+		uid := world.ID{Number: msg.Uid, NPC: msg.Npc}
+		hp, maxHP, dead, ok := a.eng.UnitStatus(uid)
+		ctx.Reply(&pbi.CombatUnitStatusReply{Ok: ok, Hp: hp, MaxHp: maxHP, Dead: dead, InCombat: a.eng.IsInCombat(uid)})
+	case *pbi.CombatSyncLoadout:
+		uid := world.ID{Number: msg.Uid}
+		loadout := combat.WeaponLoadout{
+			ActiveSlot: msg.ActiveSlot,
+		}
+		if msg.Primary != nil {
+			loadout.Primary = combat.LoadoutSlot{
+				MartialID:      msg.Primary.MartialId,
+				WeaponModel:    msg.Primary.WeaponModel,
+				SkillIDs:       append([]uint32(nil), msg.Primary.SkillIds...),
+				EffectIDs:      append([]string(nil), msg.Primary.EffectIds...),
+				SwitchSkillID:  msg.Primary.SwitchSkillId,
+				SwitchCooldown: time.Duration(msg.Primary.SwitchCooldownMs) * time.Millisecond,
+			}
+		}
+		if msg.Secondary != nil {
+			loadout.Secondary = combat.LoadoutSlot{
+				MartialID:      msg.Secondary.MartialId,
+				WeaponModel:    msg.Secondary.WeaponModel,
+				SkillIDs:       append([]uint32(nil), msg.Secondary.SkillIds...),
+				EffectIDs:      append([]string(nil), msg.Secondary.EffectIds...),
+				SwitchSkillID:  msg.Secondary.SwitchSkillId,
+				SwitchCooldown: time.Duration(msg.Secondary.SwitchCooldownMs) * time.Millisecond,
+			}
+		}
+		if err := a.eng.SyncUnitLoadout(uid, loadout, time.Now().UTC()); err != nil {
+			if ctx.Sender() != nil {
+				ctx.Reply(&pbi.CombatOpReply{Ok: false, Msg: err.Error()})
+			}
+			return
+		}
+		if ctx.Sender() != nil {
+			ctx.Reply(&pbi.CombatOpReply{Ok: true})
+		}
+	case *pbi.CombatSwitchWeaponReq:
+		out, err := a.eng.SwitchWeapon(world.ID{Number: msg.Uid}, msg.TargetSlot, float64(msg.AimYaw), time.Now().UTC())
+		if err != nil {
+			ctx.Reply(&pbi.CombatSwitchWeaponReply{Ok: false, Msg: err.Error()})
+			return
+		}
+		ctx.Reply(&pbi.CombatSwitchWeaponReply{
+			Ok: true,
+			Result: &ret.SwitchWeapon_Reply{
+				ActiveSlot:           out.ActiveSlot,
+				ActiveMartialId:      out.ActiveMartialID,
+				WeaponModel:          out.WeaponModel,
+				SwitchSkillId:        out.SwitchSkillID,
+				SwitchSkillTriggered: out.SwitchSkillTriggered,
+				CooldownMs:           out.CooldownMs,
+			},
+		})
 	case *pbi.CombatSyncSkillProfile:
 		uid := world.ID{Number: msg.Uid}
 		longCDs := make(map[uint32]time.Time, len(msg.LongCooldownReadyAtMs))

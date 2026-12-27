@@ -78,6 +78,30 @@ func (m *CharSkills) EnsureContainers() {
 	}
 }
 
+func (m *CharMartialAcupoints) EnsureContainers() {
+	if m.GetTiers() == nil {
+		m.SetTiers(gsmodel.NewDMap[int32, string]())
+	}
+}
+
+func (m *CharAcupointPreset) EnsureContainers() {
+	if m.GetTiers() == nil {
+		m.SetTiers(gsmodel.NewDMap[int32, string]())
+	}
+}
+
+func (m *CharSect) EnsureContainers() {
+	if m.GetUnlockedMartials() == nil {
+		m.SetUnlockedMartials(gsmodel.NewDMap[string, bool]())
+	}
+	if m.GetAcupoints() == nil {
+		m.SetAcupoints(gsmodel.NewDMap[string, *CharMartialAcupoints]())
+	}
+	if m.GetPresets() == nil {
+		m.SetPresets(gsmodel.NewDMap[string, *CharAcupointPreset]())
+	}
+}
+
 // EnsureBase returns the character's CharBase sub-model, creating and attaching it if absent.
 func (s *Character) EnsureBase() *CharBase {
 	if s == nil {

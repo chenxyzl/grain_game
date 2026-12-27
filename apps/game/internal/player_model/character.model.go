@@ -98,6 +98,38 @@ type CharSkills struct {
 	longCooldowns      *gsmodel.DMap[uint32, int64]           `bson:"longCooldowns,omitempty"`
 }
 
+// CharMartialAcupoints holds selected acupoint IDs keyed by tier (1..6) for a single martial art.
+type CharMartialAcupoints struct {
+	gsmodel.DirtyModel `bson:"-"`
+	tiers              *gsmodel.DMap[int32, string] `bson:"tiers,omitempty"`
+}
+
+// CharAcupointPreset stores a named acupoint build preset for quick out-of-combat switching.
+type CharAcupointPreset struct {
+	gsmodel.DirtyModel `bson:"-"`
+	name               string                       `bson:"name"`
+	martialId          string                       `bson:"martialId"`
+	tiers              *gsmodel.DMap[int32, string] `bson:"tiers,omitempty"`
+}
+
+// CharSect holds primary sect affiliation, dual-weapon martial loadout, unlocked martials,
+// per-martial acupoint selections, acupoint presets, and daily sect quest progress owned by ISect.
+type CharSect struct {
+	gsmodel.DirtyModel `bson:"-"`
+	sectId             string                                    `bson:"sectId,omitempty"`
+	reputation         int64                                     `bson:"reputation,omitempty"`
+	primaryMartialId   string                                    `bson:"primaryMartialId,omitempty"`
+	secondaryMartialId string                                    `bson:"secondaryMartialId,omitempty"`
+	activeSlot         uint32                                    `bson:"activeSlot,omitempty"`
+	unlockedMartials   *gsmodel.DMap[string, bool]               `bson:"unlockedMartials,omitempty"`
+	acupoints          *gsmodel.DMap[string, *CharMartialAcupoints] `bson:"acupoints,omitempty"`
+	presets            *gsmodel.DMap[string, *CharAcupointPreset]   `bson:"presets,omitempty"`
+	dailyQuestId       string                                    `bson:"dailyQuestId,omitempty"`
+	dailyProgress      int32                                     `bson:"dailyProgress,omitempty"`
+	dailyClaimed       bool                                      `bson:"dailyClaimed,omitempty"`
+	dailyResetDay      int32                                     `bson:"dailyResetDay,omitempty"`
+}
+
 // Character is the single-document MongoDB root aggregate for a formal character.
 // Top-level fields keep indexed metadata and optimistic locking; module business state
 // lives in dedicated nested sub-models bound automatically to each BasePlayerModule[M].
@@ -126,4 +158,5 @@ type Character struct {
 	mounts             *CharMounts       `bson:"mounts,omitempty"`
 	achievements       *CharAchievements `bson:"achievements,omitempty"`
 	skills             *CharSkills       `bson:"skills,omitempty"`
+	sect               *CharSect         `bson:"sect,omitempty"`
 }

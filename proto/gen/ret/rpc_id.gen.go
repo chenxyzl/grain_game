@@ -7,81 +7,90 @@ import "strconv"
 type Rpc_Id int32
 
 const (
-	Rpc_Null              Rpc_Id = 0
-	Rpc_Heartbeat         Rpc_Id = 10000 // GatewayAuthService.Heartbeat
-	Rpc_AuthHandshake     Rpc_Id = 10001 // GatewayAuthService.AuthHandshake
-	Rpc_ListCharacters    Rpc_Id = 10100 // AccountService.ListCharacters
-	Rpc_CreateCharacter   Rpc_Id = 10101 // AccountService.CreateCharacter
-	Rpc_SelectCharacter   Rpc_Id = 10102 // AccountService.SelectCharacter
-	Rpc_LeaveWorld        Rpc_Id = 10103 // AccountService.LeaveWorld
-	Rpc_GetUserInfo       Rpc_Id = 10200 // PlayerBaseService.GetUserInfo
-	Rpc_CheckIn           Rpc_Id = 10300 // CheckInService.CheckIn
-	Rpc_GetRank           Rpc_Id = 10301 // CheckInService.GetRank
-	Rpc_Move              Rpc_Id = 10400 // WorldSyncService.Move
-	Rpc_WatchArea         Rpc_Id = 10401 // WorldSyncService.WatchArea
-	Rpc_AreaDelta         Rpc_Id = 10402 // WorldSyncService.AreaDelta
-	Rpc_GetMails          Rpc_Id = 10500 // MailService.GetMails
-	Rpc_NewMail           Rpc_Id = 10501 // MailService.NewMail
-	Rpc_ListMailHeaders   Rpc_Id = 10502 // MailService.ListMailHeaders
-	Rpc_ReadMail          Rpc_Id = 10503 // MailService.ReadMail
-	Rpc_ClaimMail         Rpc_Id = 10504 // MailService.ClaimMail
-	Rpc_ClaimAllMails     Rpc_Id = 10505 // MailService.ClaimAllMails
-	Rpc_DeleteMail        Rpc_Id = 10506 // MailService.DeleteMail
-	Rpc_DeleteReadMails   Rpc_Id = 10507 // MailService.DeleteReadMails
-	Rpc_SendPlayerMail    Rpc_Id = 10508 // MailService.SendPlayerMail
-	Rpc_GetInventory      Rpc_Id = 10600 // InventoryService.GetInventory
-	Rpc_EquipItem         Rpc_Id = 10601 // InventoryService.EquipItem
-	Rpc_UnequipItem       Rpc_Id = 10602 // InventoryService.UnequipItem
-	Rpc_UseItem           Rpc_Id = 10603 // InventoryService.UseItem
-	Rpc_DiscardItem       Rpc_Id = 10604 // InventoryService.DiscardItem
-	Rpc_SplitItem         Rpc_Id = 10605 // InventoryService.SplitItem
-	Rpc_LockItem          Rpc_Id = 10606 // InventoryService.LockItem
-	Rpc_SortBag           Rpc_Id = 10607 // InventoryService.SortBag
-	Rpc_LearnSkill        Rpc_Id = 10700 // CombatService.LearnSkill
-	Rpc_SelectTarget      Rpc_Id = 10701 // CombatService.SelectTarget
-	Rpc_CastSkill         Rpc_Id = 10702 // CombatService.CastSkill
-	Rpc_Respawn           Rpc_Id = 10703 // CombatService.Respawn
-	Rpc_SwitchInstance    Rpc_Id = 10704 // CombatService.SwitchInstance
-	Rpc_SaveSkillChain    Rpc_Id = 10705 // CombatService.SaveSkillChain
-	Rpc_SetTalents        Rpc_Id = 10706 // CombatService.SetTalents
-	Rpc_GetSkillProfile   Rpc_Id = 10707 // CombatService.GetSkillProfile
-	Rpc_CombatAction      Rpc_Id = 10708 // CombatService.CombatAction
-	Rpc_CombatEventPush   Rpc_Id = 10709 // CombatService.CombatEventPush
-	Rpc_ListQuests        Rpc_Id = 10800 // QuestService.ListQuests
-	Rpc_AcceptQuest       Rpc_Id = 10801 // QuestService.AcceptQuest
-	Rpc_ClaimQuestReward  Rpc_Id = 10802 // QuestService.ClaimQuestReward
-	Rpc_GetProgression    Rpc_Id = 10900 // ProgressionService.GetProgression
-	Rpc_ToggleMount       Rpc_Id = 10901 // ProgressionService.ToggleMount
-	Rpc_GetSeasonRank     Rpc_Id = 11000 // SeasonRankService.GetSeasonRank
-	Rpc_ClaimSeasonReward Rpc_Id = 11001 // SeasonRankService.ClaimSeasonReward
-	Rpc_ClaimPlot         Rpc_Id = 11100 // HousingService.ClaimPlot
-	Rpc_VisitEstate       Rpc_Id = 11101 // HousingService.VisitEstate
-	Rpc_GrantEstateAccess Rpc_Id = 11102 // HousingService.GrantEstateAccess
-	Rpc_PlaceStructure    Rpc_Id = 11103 // HousingService.PlaceStructure
-	Rpc_MoveStructure     Rpc_Id = 11104 // HousingService.MoveStructure
-	Rpc_DemolishStructure Rpc_Id = 11105 // HousingService.DemolishStructure
-	Rpc_ApplyBlueprint    Rpc_Id = 11106 // HousingService.ApplyBlueprint
-	Rpc_AddFriend         Rpc_Id = 11200 // SocialService.AddFriend
-	Rpc_RemoveFriend      Rpc_Id = 11201 // SocialService.RemoveFriend
-	Rpc_SendChat          Rpc_Id = 11202 // SocialService.SendChat
-	Rpc_ChatPush          Rpc_Id = 11203 // SocialService.ChatPush
-	Rpc_CreateParty       Rpc_Id = 11204 // SocialService.CreateParty
-	Rpc_JoinParty         Rpc_Id = 11205 // SocialService.JoinParty
-	Rpc_LeaveParty        Rpc_Id = 11206 // SocialService.LeaveParty
-	Rpc_CreateGuild       Rpc_Id = 11207 // SocialService.CreateGuild
-	Rpc_JoinGuild         Rpc_Id = 11208 // SocialService.JoinGuild
-	Rpc_ManageGuild       Rpc_Id = 11209 // SocialService.ManageGuild
-	Rpc_EnqueueMatch      Rpc_Id = 11300 // MatchService.EnqueueMatch
-	Rpc_CancelMatch       Rpc_Id = 11301 // MatchService.CancelMatch
-	Rpc_SettleMatch       Rpc_Id = 11302 // MatchService.SettleMatch
-	Rpc_ListAuction       Rpc_Id = 11400 // TradeService.ListAuction
-	Rpc_CancelAuction     Rpc_Id = 11401 // TradeService.CancelAuction
-	Rpc_BuyoutAuction     Rpc_Id = 11402 // TradeService.BuyoutAuction
-	Rpc_DirectTrade       Rpc_Id = 11403 // TradeService.DirectTrade
-	Rpc_GetRedDots        Rpc_Id = 11500 // RedDotService.GetRedDots
-	Rpc_RedDotPush        Rpc_Id = 11501 // RedDotService.RedDotPush
-	Rpc_ListCities        Rpc_Id = 11600 // CityService.ListCities
-	Rpc_TeleportCity      Rpc_Id = 11601 // CityService.TeleportCity
+	Rpc_Null                   Rpc_Id = 0
+	Rpc_Heartbeat              Rpc_Id = 10000 // GatewayAuthService.Heartbeat
+	Rpc_AuthHandshake          Rpc_Id = 10001 // GatewayAuthService.AuthHandshake
+	Rpc_ListCharacters         Rpc_Id = 10100 // AccountService.ListCharacters
+	Rpc_CreateCharacter        Rpc_Id = 10101 // AccountService.CreateCharacter
+	Rpc_SelectCharacter        Rpc_Id = 10102 // AccountService.SelectCharacter
+	Rpc_LeaveWorld             Rpc_Id = 10103 // AccountService.LeaveWorld
+	Rpc_GetUserInfo            Rpc_Id = 10200 // PlayerBaseService.GetUserInfo
+	Rpc_CheckIn                Rpc_Id = 10300 // CheckInService.CheckIn
+	Rpc_GetRank                Rpc_Id = 10301 // CheckInService.GetRank
+	Rpc_Move                   Rpc_Id = 10400 // WorldSyncService.Move
+	Rpc_WatchArea              Rpc_Id = 10401 // WorldSyncService.WatchArea
+	Rpc_AreaDelta              Rpc_Id = 10402 // WorldSyncService.AreaDelta
+	Rpc_GetMails               Rpc_Id = 10500 // MailService.GetMails
+	Rpc_NewMail                Rpc_Id = 10501 // MailService.NewMail
+	Rpc_ListMailHeaders        Rpc_Id = 10502 // MailService.ListMailHeaders
+	Rpc_ReadMail               Rpc_Id = 10503 // MailService.ReadMail
+	Rpc_ClaimMail              Rpc_Id = 10504 // MailService.ClaimMail
+	Rpc_ClaimAllMails          Rpc_Id = 10505 // MailService.ClaimAllMails
+	Rpc_DeleteMail             Rpc_Id = 10506 // MailService.DeleteMail
+	Rpc_DeleteReadMails        Rpc_Id = 10507 // MailService.DeleteReadMails
+	Rpc_SendPlayerMail         Rpc_Id = 10508 // MailService.SendPlayerMail
+	Rpc_GetInventory           Rpc_Id = 10600 // InventoryService.GetInventory
+	Rpc_EquipItem              Rpc_Id = 10601 // InventoryService.EquipItem
+	Rpc_UnequipItem            Rpc_Id = 10602 // InventoryService.UnequipItem
+	Rpc_UseItem                Rpc_Id = 10603 // InventoryService.UseItem
+	Rpc_DiscardItem            Rpc_Id = 10604 // InventoryService.DiscardItem
+	Rpc_SplitItem              Rpc_Id = 10605 // InventoryService.SplitItem
+	Rpc_LockItem               Rpc_Id = 10606 // InventoryService.LockItem
+	Rpc_SortBag                Rpc_Id = 10607 // InventoryService.SortBag
+	Rpc_LearnSkill             Rpc_Id = 10700 // CombatService.LearnSkill
+	Rpc_SelectTarget           Rpc_Id = 10701 // CombatService.SelectTarget
+	Rpc_CastSkill              Rpc_Id = 10702 // CombatService.CastSkill
+	Rpc_Respawn                Rpc_Id = 10703 // CombatService.Respawn
+	Rpc_SwitchInstance         Rpc_Id = 10704 // CombatService.SwitchInstance
+	Rpc_SaveSkillChain         Rpc_Id = 10705 // CombatService.SaveSkillChain
+	Rpc_SetTalents             Rpc_Id = 10706 // CombatService.SetTalents
+	Rpc_GetSkillProfile        Rpc_Id = 10707 // CombatService.GetSkillProfile
+	Rpc_CombatAction           Rpc_Id = 10708 // CombatService.CombatAction
+	Rpc_CombatEventPush        Rpc_Id = 10709 // CombatService.CombatEventPush
+	Rpc_ListQuests             Rpc_Id = 10800 // QuestService.ListQuests
+	Rpc_AcceptQuest            Rpc_Id = 10801 // QuestService.AcceptQuest
+	Rpc_ClaimQuestReward       Rpc_Id = 10802 // QuestService.ClaimQuestReward
+	Rpc_GetProgression         Rpc_Id = 10900 // ProgressionService.GetProgression
+	Rpc_ToggleMount            Rpc_Id = 10901 // ProgressionService.ToggleMount
+	Rpc_GetSeasonRank          Rpc_Id = 11000 // SeasonRankService.GetSeasonRank
+	Rpc_ClaimSeasonReward      Rpc_Id = 11001 // SeasonRankService.ClaimSeasonReward
+	Rpc_ClaimPlot              Rpc_Id = 11100 // HousingService.ClaimPlot
+	Rpc_VisitEstate            Rpc_Id = 11101 // HousingService.VisitEstate
+	Rpc_GrantEstateAccess      Rpc_Id = 11102 // HousingService.GrantEstateAccess
+	Rpc_PlaceStructure         Rpc_Id = 11103 // HousingService.PlaceStructure
+	Rpc_MoveStructure          Rpc_Id = 11104 // HousingService.MoveStructure
+	Rpc_DemolishStructure      Rpc_Id = 11105 // HousingService.DemolishStructure
+	Rpc_ApplyBlueprint         Rpc_Id = 11106 // HousingService.ApplyBlueprint
+	Rpc_AddFriend              Rpc_Id = 11200 // SocialService.AddFriend
+	Rpc_RemoveFriend           Rpc_Id = 11201 // SocialService.RemoveFriend
+	Rpc_SendChat               Rpc_Id = 11202 // SocialService.SendChat
+	Rpc_ChatPush               Rpc_Id = 11203 // SocialService.ChatPush
+	Rpc_CreateParty            Rpc_Id = 11204 // SocialService.CreateParty
+	Rpc_JoinParty              Rpc_Id = 11205 // SocialService.JoinParty
+	Rpc_LeaveParty             Rpc_Id = 11206 // SocialService.LeaveParty
+	Rpc_CreateGuild            Rpc_Id = 11207 // SocialService.CreateGuild
+	Rpc_JoinGuild              Rpc_Id = 11208 // SocialService.JoinGuild
+	Rpc_ManageGuild            Rpc_Id = 11209 // SocialService.ManageGuild
+	Rpc_EnqueueMatch           Rpc_Id = 11300 // MatchService.EnqueueMatch
+	Rpc_CancelMatch            Rpc_Id = 11301 // MatchService.CancelMatch
+	Rpc_SettleMatch            Rpc_Id = 11302 // MatchService.SettleMatch
+	Rpc_ListAuction            Rpc_Id = 11400 // TradeService.ListAuction
+	Rpc_CancelAuction          Rpc_Id = 11401 // TradeService.CancelAuction
+	Rpc_BuyoutAuction          Rpc_Id = 11402 // TradeService.BuyoutAuction
+	Rpc_DirectTrade            Rpc_Id = 11403 // TradeService.DirectTrade
+	Rpc_GetRedDots             Rpc_Id = 11500 // RedDotService.GetRedDots
+	Rpc_RedDotPush             Rpc_Id = 11501 // RedDotService.RedDotPush
+	Rpc_ListCities             Rpc_Id = 11600 // CityService.ListCities
+	Rpc_TeleportCity           Rpc_Id = 11601 // CityService.TeleportCity
+	Rpc_GetSectProfile         Rpc_Id = 11700 // SectService.GetSectProfile
+	Rpc_JoinSect               Rpc_Id = 11701 // SectService.JoinSect
+	Rpc_LearnMartialFromMaster Rpc_Id = 11702 // SectService.LearnMartialFromMaster
+	Rpc_EquipMartials          Rpc_Id = 11703 // SectService.EquipMartials
+	Rpc_SetAcupoint            Rpc_Id = 11704 // SectService.SetAcupoint
+	Rpc_SaveAcupointPreset     Rpc_Id = 11705 // SectService.SaveAcupointPreset
+	Rpc_ApplyAcupointPreset    Rpc_Id = 11706 // SectService.ApplyAcupointPreset
+	Rpc_ClaimSectDaily         Rpc_Id = 11707 // SectService.ClaimSectDaily
+	Rpc_SwitchWeapon           Rpc_Id = 11708 // SectService.SwitchWeapon
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -160,84 +169,102 @@ var Rpc_Id_name = map[int32]string{
 	11501: "RedDotPush",
 	11600: "ListCities",
 	11601: "TeleportCity",
+	11700: "GetSectProfile",
+	11701: "JoinSect",
+	11702: "LearnMartialFromMaster",
+	11703: "EquipMartials",
+	11704: "SetAcupoint",
+	11705: "SaveAcupointPreset",
+	11706: "ApplyAcupointPreset",
+	11707: "ClaimSectDaily",
+	11708: "SwitchWeapon",
 }
 
 var Rpc_Id_value = map[string]int32{
-	"Null":              0,
-	"Heartbeat":         10000,
-	"AuthHandshake":     10001,
-	"ListCharacters":    10100,
-	"CreateCharacter":   10101,
-	"SelectCharacter":   10102,
-	"LeaveWorld":        10103,
-	"GetUserInfo":       10200,
-	"CheckIn":           10300,
-	"GetRank":           10301,
-	"Move":              10400,
-	"WatchArea":         10401,
-	"AreaDelta":         10402,
-	"GetMails":          10500,
-	"NewMail":           10501,
-	"ListMailHeaders":   10502,
-	"ReadMail":          10503,
-	"ClaimMail":         10504,
-	"ClaimAllMails":     10505,
-	"DeleteMail":        10506,
-	"DeleteReadMails":   10507,
-	"SendPlayerMail":    10508,
-	"GetInventory":      10600,
-	"EquipItem":         10601,
-	"UnequipItem":       10602,
-	"UseItem":           10603,
-	"DiscardItem":       10604,
-	"SplitItem":         10605,
-	"LockItem":          10606,
-	"SortBag":           10607,
-	"LearnSkill":        10700,
-	"SelectTarget":      10701,
-	"CastSkill":         10702,
-	"Respawn":           10703,
-	"SwitchInstance":    10704,
-	"SaveSkillChain":    10705,
-	"SetTalents":        10706,
-	"GetSkillProfile":   10707,
-	"CombatAction":      10708,
-	"CombatEventPush":   10709,
-	"ListQuests":        10800,
-	"AcceptQuest":       10801,
-	"ClaimQuestReward":  10802,
-	"GetProgression":    10900,
-	"ToggleMount":       10901,
-	"GetSeasonRank":     11000,
-	"ClaimSeasonReward": 11001,
-	"ClaimPlot":         11100,
-	"VisitEstate":       11101,
-	"GrantEstateAccess": 11102,
-	"PlaceStructure":    11103,
-	"MoveStructure":     11104,
-	"DemolishStructure": 11105,
-	"ApplyBlueprint":    11106,
-	"AddFriend":         11200,
-	"RemoveFriend":      11201,
-	"SendChat":          11202,
-	"ChatPush":          11203,
-	"CreateParty":       11204,
-	"JoinParty":         11205,
-	"LeaveParty":        11206,
-	"CreateGuild":       11207,
-	"JoinGuild":         11208,
-	"ManageGuild":       11209,
-	"EnqueueMatch":      11300,
-	"CancelMatch":       11301,
-	"SettleMatch":       11302,
-	"ListAuction":       11400,
-	"CancelAuction":     11401,
-	"BuyoutAuction":     11402,
-	"DirectTrade":       11403,
-	"GetRedDots":        11500,
-	"RedDotPush":        11501,
-	"ListCities":        11600,
-	"TeleportCity":      11601,
+	"Null":                   0,
+	"Heartbeat":              10000,
+	"AuthHandshake":          10001,
+	"ListCharacters":         10100,
+	"CreateCharacter":        10101,
+	"SelectCharacter":        10102,
+	"LeaveWorld":             10103,
+	"GetUserInfo":            10200,
+	"CheckIn":                10300,
+	"GetRank":                10301,
+	"Move":                   10400,
+	"WatchArea":              10401,
+	"AreaDelta":              10402,
+	"GetMails":               10500,
+	"NewMail":                10501,
+	"ListMailHeaders":        10502,
+	"ReadMail":               10503,
+	"ClaimMail":              10504,
+	"ClaimAllMails":          10505,
+	"DeleteMail":             10506,
+	"DeleteReadMails":        10507,
+	"SendPlayerMail":         10508,
+	"GetInventory":           10600,
+	"EquipItem":              10601,
+	"UnequipItem":            10602,
+	"UseItem":                10603,
+	"DiscardItem":            10604,
+	"SplitItem":              10605,
+	"LockItem":               10606,
+	"SortBag":                10607,
+	"LearnSkill":             10700,
+	"SelectTarget":           10701,
+	"CastSkill":              10702,
+	"Respawn":                10703,
+	"SwitchInstance":         10704,
+	"SaveSkillChain":         10705,
+	"SetTalents":             10706,
+	"GetSkillProfile":        10707,
+	"CombatAction":           10708,
+	"CombatEventPush":        10709,
+	"ListQuests":             10800,
+	"AcceptQuest":            10801,
+	"ClaimQuestReward":       10802,
+	"GetProgression":         10900,
+	"ToggleMount":            10901,
+	"GetSeasonRank":          11000,
+	"ClaimSeasonReward":      11001,
+	"ClaimPlot":              11100,
+	"VisitEstate":            11101,
+	"GrantEstateAccess":      11102,
+	"PlaceStructure":         11103,
+	"MoveStructure":          11104,
+	"DemolishStructure":      11105,
+	"ApplyBlueprint":         11106,
+	"AddFriend":              11200,
+	"RemoveFriend":           11201,
+	"SendChat":               11202,
+	"ChatPush":               11203,
+	"CreateParty":            11204,
+	"JoinParty":              11205,
+	"LeaveParty":             11206,
+	"CreateGuild":            11207,
+	"JoinGuild":              11208,
+	"ManageGuild":            11209,
+	"EnqueueMatch":           11300,
+	"CancelMatch":            11301,
+	"SettleMatch":            11302,
+	"ListAuction":            11400,
+	"CancelAuction":          11401,
+	"BuyoutAuction":          11402,
+	"DirectTrade":            11403,
+	"GetRedDots":             11500,
+	"RedDotPush":             11501,
+	"ListCities":             11600,
+	"TeleportCity":           11601,
+	"GetSectProfile":         11700,
+	"JoinSect":               11701,
+	"LearnMartialFromMaster": 11702,
+	"EquipMartials":          11703,
+	"SetAcupoint":            11704,
+	"SaveAcupointPreset":     11705,
+	"ApplyAcupointPreset":    11706,
+	"ClaimSectDaily":         11707,
+	"SwitchWeapon":           11708,
 }
 
 func (x Rpc_Id) String() string {

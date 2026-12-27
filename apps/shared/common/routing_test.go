@@ -52,4 +52,7 @@ func TestWorldScopedKindAndShardedActorAddressing(t *testing.T) {
 	if TradeSessionActorName(2002, 1001) != "ts:1001_2002" || TradeSessionActorName(1001, 2002) != "ts:1001_2002" {
 		t.Fatalf("expected symmetric TradeSessionActorName")
 	}
+	if CombatRegionActorName("") != CombatOverworldActorName || CombatRegionActorName("r_0_0") != "region:r_0_0" || CombatRegionActorName("region:r_0_0") != "region:r_0_0" {
+		t.Fatalf("unexpected CombatRegionActorName results")
+	}
 }

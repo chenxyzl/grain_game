@@ -4,6 +4,7 @@ option go_package = "grain_game/proto/gen/inner;pbi";
 
 import "ret/combat.proto";
 import "ret/move.proto";
+import "ret/sect.proto";
 import "ret/wire.proto";
 
 // World service internal actor messages: AvatarActor, RegionActor, NPCActor, and CombatActor.
@@ -231,13 +232,14 @@ message CombatActionReply {
 }
 
 // CombatPlayerEvent asynchronously delivers authoritative combat side-effects (monster kills,
-// long cooldown persistence, HP sync) from World CombatActor back to Game PlayerActor.
+// long cooldown persistence, HP sync, dual-weapon active slot sync) from World CombatActor back to Game PlayerActor.
 message CombatPlayerEvent {
   enum Kind {
     UNKNOWN = 0;
     KILL_MONSTER = 1;
     LONG_COOLDOWN = 2;
     HP_SYNC = 3;
+    WEAPON_SWITCHED = 4;
   }
   Kind kind = 1;
   uint64 char_id = 2;
@@ -245,6 +247,38 @@ message CombatPlayerEvent {
   uint32 skill_id = 4;
   int64 ready_at_ms = 5;
   string event_id = 6;
+  uint32 active_slot = 7;
+}
+
+// P6 M01: Dual-weapon martial loadout & acupoint synchronization between Game PlayerActor and World CombatActor.
+message CombatLoadoutSlot {
+  string martial_id = 1;
+  uint32 weapon_model = 2;
+  repeated uint32 skill_ids = 3;
+  repeated string effect_ids = 4; // martial passiveEffectIds + selected acupoint eff_acupoint_* IDs
+  uint32 switch_skill_id = 5;
+  int32 switch_cooldown_ms = 6;
+}
+
+message CombatSyncLoadout {
+  uint64 uid = 1;
+  uint32 active_slot = 2;
+  CombatLoadoutSlot primary = 3;
+  CombatLoadoutSlot secondary = 4;
+}
+
+message CombatSwitchWeaponReq {
+  uint64 uid = 1;
+  uint32 target_slot = 2; // 0 = primary, 1 = secondary, 2 = toggle
+  float aim_yaw = 3;
+  int64 client_ts_ms = 4;
+  bool from_avatar = 5;
+}
+
+message CombatSwitchWeaponReply {
+  bool ok = 1;
+  string msg = 2;
+  ret.SwitchWeapon.Reply result = 3;
 }
 
 message CombatCastReply {
@@ -276,6 +310,7 @@ message CombatUnitStatusReply {
   int32 hp = 2;
   int32 max_hp = 3;
   bool dead = 4;
+  bool in_combat = 5;
 }
 
 // Applies a catalog CombatEffect by ID (consumable potions/elixirs, quest triggers, etc.) on World CombatActor.
@@ -306,6 +341,10 @@ message CombatSyncSkillProfile {
 message CombatNPCRespawnTick {
   uint64 npc_id = 1;
 }
+
+message WorldBootstrapMeshTick {}
+
+message WorldBootstrapPatrolTick {}
 
 // InstanceSwitchReq routes scene instance create/switch requests to World's lock-free CombatActor.
 message InstanceSwitchReq {
@@ -452,6 +491,7 @@ message CombatEffectSnapshot {
   uint32 aura_id = 25;
   uint64 from_aura_id = 26;
   repeated int64 layer_expiries_unix_nano = 27;
+  bool from_loadout = 28;
 }
 
 message CombatDRSnapshot {
@@ -573,6 +613,8 @@ message CombatUnitSnapshot {
   int64 combat_until_unix_nano = 30;
   repeated CombatDRSnapshot dr_states = 31;
   repeated CombatMotionSnapshot motions = 32;
+  CombatSyncLoadout loadout = 33;
+  int64 switch_cooldown_until_unix_nano = 34;
 }
 
 message CombatInstanceSnapshot {
