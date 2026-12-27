@@ -200,7 +200,7 @@ func (c *Engine) ApplyEffectDef(sourceID, targetID world.ID, rawDef EffectDef, n
 			if ef.Def.MagnitudePriority > def.MagnitudePriority {
 				strongerExists = true
 			} else if !ef.Suppressed {
-				c.deactivateEffectState(target, ef)
+				c.deactivateEffectState(target, ef, now)
 				ef.Suppressed = true
 			}
 		}
@@ -420,9 +420,12 @@ func (c *Engine) activateEffectState(sourceID world.ID, target *Unit, ef *Active
 		}
 		target.Motion.AddMotion(ef.InstanceID, sourceID, srcPos, target.Pos, casterYaw, *def.Motion, now, effectiveDur)
 	}
+	if def.AuraID > 0 {
+		c.SpawnAura(target.ID, def.AuraID, ef.InstanceID, nil, now)
+	}
 }
 
-func (c *Engine) deactivateEffectState(target *Unit, ef *ActiveEffect) {
+func (c *Engine) deactivateEffectState(target *Unit, ef *ActiveEffect, now time.Time) {
 	def := ef.Def
 	target.State.RemoveActionFlags(def.ActionFlags)
 	target.State.RemoveDefenseFlags(def.DefenseFlags)
@@ -440,6 +443,9 @@ func (c *Engine) deactivateEffectState(target *Unit, ef *ActiveEffect) {
 	}
 	target.Attrs.RemoveShield(ef.InstanceID)
 	target.Motion.RemoveByEffect(ef.InstanceID)
+	if def.AuraID > 0 {
+		c.RemoveAurasByParentEffect(ef.InstanceID, now)
+	}
 }
 
 func (c *Engine) removeEffectAt(target *Unit, idx int, naturalExpire bool, now time.Time) {
@@ -449,7 +455,7 @@ func (c *Engine) removeEffectAt(target *Unit, idx int, naturalExpire bool, now t
 	ef := target.Effects[idx]
 	wasSuppressed := ef.Suppressed
 	if !wasSuppressed {
-		c.deactivateEffectState(target, &ef)
+		c.deactivateEffectState(target, &ef, now)
 	}
 	// 删除槽位
 	copy(target.Effects[idx:], target.Effects[idx+1:])

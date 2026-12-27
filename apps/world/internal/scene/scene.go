@@ -42,21 +42,31 @@ type Scene struct {
 	hot     map[point]occupancy
 	grid    world.Grid
 	soa     *world.SoASpace // E05: Cache-friendly Structure-of-Arrays + intrusive flat spatial hash
-	players map[world.ID]*avatar
-	ghosts  map[world.ID]bool // Read-only remote ghost entities replicated from neighbor regions/cells
-	statics *world.StaticMap
+	players        map[world.ID]*avatar
+	ghosts         map[world.ID]bool // Read-only remote ghost entities replicated from neighbor regions/cells
+	statics        *world.StaticMap
+	spatialEffects *RegionSpatialEffectManager
 }
 
 func New() *Scene {
 	return &Scene{
-		hot:      make(map[point]occupancy),
-		capacity: 128,
-		cells:    make(map[point]occupancy),
-		grid:     make(world.Grid),
-		soa:      world.NewSoASpace(64),
-		players:  make(map[world.ID]*avatar),
-		ghosts:   make(map[world.ID]bool),
+		hot:            make(map[point]occupancy),
+		capacity:       128,
+		cells:          make(map[point]occupancy),
+		grid:           make(world.Grid),
+		soa:            world.NewSoASpace(64),
+		players:        make(map[world.ID]*avatar),
+		ghosts:         make(map[world.ID]bool),
+		spatialEffects: NewRegionSpatialEffectManager(""),
 	}
+}
+
+// SpatialEffects returns the lock-free per-region spatial effect manager (projectiles, zones, dynamic obstacles).
+func (s *Scene) SpatialEffects() *RegionSpatialEffectManager {
+	if s.spatialEffects == nil {
+		s.spatialEffects = NewRegionSpatialEffectManager("")
+	}
+	return s.spatialEffects
 }
 
 // SetStatics attaches static terrain/tree/building colliders to the Scene.
@@ -67,12 +77,22 @@ func (s *Scene) SetStatics(m *world.StaticMap) { s.statics = m }
 // In non-combat capital cities with cityNoPlayerCollision enabled, player-vs-player dynamic
 // collision is disabled to boost crowd capacity and prevent doorway griefing while keeping static colliders intact.
 func (s *Scene) free(uid world.ID, a, b point) bool {
+	return s.freeWithOptions(uid, a, b, false)
+}
+
+func (s *Scene) freeWithOptions(uid world.ID, a, b point, noUnitCollision bool) bool {
 	st := s.statics
 	if st == nil {
 		st = s.policy.statics
 	}
 	if st != nil && st.SegmentBlocked(a, b, Radius) {
 		return false
+	}
+	if s.spatialEffects != nil && s.spatialEffects.ObstacleSegmentBlocked(a, b, Radius) {
+		return false
+	}
+	if noUnitCollision {
+		return true
 	}
 	if s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(a) && s.safe(b) {
 		return true
@@ -115,6 +135,9 @@ func (s *Scene) move(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error) {
 	return s.advance(r, now)
 }
 func (s *Scene) expire(now time.Time) {
+	if s.spatialEffects != nil {
+		s.spatialEffects.TickPrune(now)
+	}
 	for id, p := range s.players {
 		if s.ghosts[id] {
 			continue
@@ -207,7 +230,7 @@ func (s *Scene) advance(r *pbi.SceneMove, now time.Time) (*ret.Move_Reply, error
 	if !blocked {
 		to := point{X: p.Position.X + d.Dx, Y: p.Position.Y + d.Dy}
 		denied = !uid.NPC && (to.Cell() != p.Position.Cell() && s.cells[to.Cell()].closed || !s.heated(p.Position) && s.heated(to))
-		blocked = denied || to.X < -bound || to.Y < -bound || to.X > bound || to.Y > bound || !s.free(uid, p.Position, to)
+		blocked = denied || to.X < -bound || to.Y < -bound || to.X > bound || to.Y > bound || !s.freeWithOptions(uid, p.Position, to, r.NoUnitCollision)
 		if denied {
 			metrics.EntryDenied.Inc()
 		}

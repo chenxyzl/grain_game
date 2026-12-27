@@ -168,8 +168,12 @@ func (c *Engine) executeInstantOp(
 		}
 
 	case InstantOpZonePurge:
-		// S01 记录净化脉冲计数，S02 接入 GroundZone 空间销毁
-		c.zonePurgeCount++
+		rad := op.BaseValue
+		if rad <= 0 {
+			rad = DefaultZonePurgeRadiusCm
+		}
+		purged := c.PurgeGroundZones(target.Pos, rad, TagZoneCorrupt)
+		c.zonePurgeCount += max(1, purged)
 	}
 }
 

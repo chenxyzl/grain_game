@@ -23,6 +23,7 @@ message SceneMove {
   int32 max_hp = 13;
   uint32 mount_id = 14;
   bool teleport = 15;
+  bool no_unit_collision = 16;
 }
 
 message SceneLeave {
@@ -119,6 +120,19 @@ message NPCSync {
   int32 hp = 2;
   int32 max_hp = 3;
   bool dead = 4;
+}
+
+// CombatStateSync pushes authoritative atomic ActionMask/DefenseMask and resource bars
+// from CombatActor to Avatar/NPC behavior actors for zero-lock movement gating and pass-through.
+message CombatStateSync {
+  uint64 uid = 1;
+  bool npc = 2;
+  uint64 action_mask = 3;
+  uint64 defense_mask = 4;
+  int32 stamina = 5;
+  int32 max_stamina = 6;
+  int32 poise = 7;
+  int32 max_poise = 8;
 }
 
 message AreaFlush {}
@@ -330,31 +344,131 @@ message RegionHandoverAck {
   string msg = 2;
 }
 
-// CombatActor live handover messages (lossless transfer of combat units, cooldowns, buffs, NPC timers, instances).
-message CombatBuffSnapshot {
-  uint32 skill_id = 1;
-  int32 attack_bonus = 2;
-  int64 expires_at_unix_nano = 3;
-}
-
+// CombatActor live handover messages (lossless single-track transfer of combat units, effects, DR, motions, auras, zones, obstacles, tethers, instances).
 message CombatCooldownSnapshot {
   uint32 skill_id = 1;
   int64 ready_at_unix_nano = 2;
 }
 
-message CombatGASEffectSnapshot {
-  string effect_id = 1;
+message CombatAttrModSnapshot {
+  uint32 attr = 1;
+  uint32 op = 2;
+  int64 value = 3;
+  int32 priority = 4;
+}
+
+message CombatEffectSnapshot {
+  uint64 instance_id = 1;
+  string effect_id = 2;
+  string preset = 3;
+  uint64 source_uid = 4;
+  bool source_npc = 5;
+  uint32 duration_type = 6;
+  uint64 action_flags = 7;
+  uint64 defense_flags = 8;
+  uint32 behavior = 9;
+  int32 behavior_priority = 10;
+  uint32 cue_anim = 11;
+  repeated string granted_tags = 12;
+  repeated string immune_tags = 13;
+  repeated CombatAttrModSnapshot attr_mods = 14;
+  int32 stacks = 15;
+  int32 periodic_damage = 16;
+  int32 periodic_heal = 17;
+  int64 tick_period_nano = 18;
+  int64 expires_at_unix_nano = 19;
+  int64 next_tick_at_unix_nano = 20;
+  bool suppressed = 21;
+  int32 magnitude_priority = 22;
+  uint32 stack_scope = 23;
+  uint32 stack_policy = 24;
+  uint32 aura_id = 25;
+  uint64 from_aura_id = 26;
+  repeated int64 layer_expiries_unix_nano = 27;
+}
+
+message CombatDRSnapshot {
+  uint32 group = 1;
+  uint32 count = 2;
+  int64 reset_at_unix_nano = 3;
+}
+
+message CombatMotionSnapshot {
+  uint64 effect_inst_id = 1;
   uint64 source_uid = 2;
   bool source_npc = 3;
-  repeated string granted_tags = 4;
-  int32 stacks = 5;
-  int32 attack_delta = 6;
-  int32 defense_delta = 7;
-  int32 periodic_damage = 8;
-  int32 periodic_heal = 9;
-  int64 tick_period_nano = 10;
+  uint32 motion_type = 4;
+  int32 priority = 5;
+  double vel_x = 6;
+  double vel_y = 7;
+  double vel_z = 8;
+  double remaining_dist = 9;
+  int32 gravity = 10;
+  sint32 center_x = 11;
+  sint32 center_y = 12;
+  int64 started_at_unix_nano = 13;
+  int64 expires_at_unix_nano = 14;
+}
+
+message CombatAuraMemberSnapshot {
+  uint64 target_uid = 1;
+  bool target_npc = 2;
+  uint64 child_effect_inst_id = 3;
+  bool lingering = 4;
+  int64 linger_until_unix_nano = 5;
+}
+
+message CombatAuraSnapshot {
+  uint64 instance_id = 1;
+  uint32 aura_id = 2;
+  uint64 owner_uid = 3;
+  bool owner_npc = 4;
+  uint64 parent_effect_inst_id = 5;
+  bool has_zone_pos = 6;
+  sint32 zone_x = 7;
+  sint32 zone_y = 8;
+  int64 next_scan_at_unix_nano = 9;
+  repeated CombatAuraMemberSnapshot members = 10;
+}
+
+message CombatZoneSnapshot {
+  uint64 id = 1;
+  uint64 owner_uid = 2;
+  bool owner_npc = 3;
+  uint32 faction = 4;
+  sint32 center_x = 5;
+  sint32 center_y = 6;
+  int32 radius_cm = 7;
+  repeated string field_tags = 8;
+  int64 tick_period_nano = 9;
+  int64 next_tick_at_unix_nano = 10;
   int64 expires_at_unix_nano = 11;
-  int64 next_tick_at_unix_nano = 12;
+  uint64 aura_inst_id = 12;
+}
+
+message CombatObstacleSnapshot {
+  uint64 id = 1;
+  uint64 owner_uid = 2;
+  bool owner_npc = 3;
+  sint32 center_x = 4;
+  sint32 center_y = 5;
+  int32 radius_cm = 6;
+  int32 hp = 7;
+  int32 max_hp = 8;
+  int64 expires_at_unix_nano = 9;
+}
+
+message CombatTetherSnapshot {
+  uint64 id = 1;
+  uint64 source_uid = 2;
+  bool source_npc = 3;
+  uint64 target_uid = 4;
+  bool target_npc = 5;
+  string tether_id = 6;
+  int32 break_distance_cm = 7;
+  bool interceptable = 8;
+  int32 intercept_radius_cm = 9;
+  int64 expires_at_unix_nano = 10;
 }
 
 message CombatGASEngineTick {}
@@ -375,11 +489,23 @@ message CombatUnitSnapshot {
   uint64 target_uid = 13;
   bool target_npc = 14;
   repeated CombatCooldownSnapshot cooldowns = 15;
-  repeated CombatBuffSnapshot buffs = 16;
+  reserved 16;
   repeated string seen_casts = 17;
   bool dead = 18;
   int64 npc_respawn_at_unix_nano = 19; // Remaining NPC respawn deadline when dead
-  repeated CombatGASEffectSnapshot gas_effects = 20;
+  repeated CombatEffectSnapshot effects = 20;
+  uint32 unit_kind = 21;
+  sint32 z = 22;
+  sint32 yaw_milli = 23;
+  int32 stamina = 24;
+  int32 max_stamina = 25;
+  int32 poise = 26;
+  int32 max_poise = 27;
+  int32 empower = 28;
+  bool in_combat = 29;
+  int64 combat_until_unix_nano = 30;
+  repeated CombatDRSnapshot dr_states = 31;
+  repeated CombatMotionSnapshot motions = 32;
 }
 
 message CombatInstanceSnapshot {
@@ -393,6 +519,10 @@ message CombatSnapshot {
   uint64 combat_epoch = 2;
   repeated CombatUnitSnapshot units = 3;
   repeated CombatInstanceSnapshot instances = 4;
+  repeated CombatAuraSnapshot auras = 5;
+  repeated CombatZoneSnapshot zones = 6;
+  repeated CombatObstacleSnapshot obstacles = 7;
+  repeated CombatTetherSnapshot tethers = 8;
 }
 
 message CombatHandoverExportReq {

@@ -81,17 +81,27 @@ type CastResult struct {
 type Engine struct {
 	skills                     map[uint32]SkillDef
 	effects                    map[string]EffectDef
+	auraDefs                   map[uint32]AuraDef
 	reactions                  []TagReactionDef
 	units                      map[world.ID]*Unit
+	parties                    map[world.ID]map[world.ID]bool
+	projectiles                []*SpatialProjectile
+	zones                      []*GroundZone
+	obstacles                  []*DynamicObstacle
+	tethers                    []*TetherInstance
+	auras                      []*AuraInstance
 	rewind                     *RewindBuffer
 	navMesh                    *world.NavMesh
 	statics                    *world.StaticMap
 	safeZoneFn                 func(world.Point) bool
 	nextEffectInstID           uint64
+	nextSpatialID              uint64
 	lastTickAt                 time.Time
 	triggerDepth               int
 	triggerDepthExhaustedCount int
 	zonePurgeCount             int
+	auraPartyShortCircuitScans int
+	auraSpatialScans           int
 	rngState                   uint64
 }
 
@@ -99,6 +109,7 @@ func NewEngine() *Engine {
 	return &Engine{
 		skills:   make(map[uint32]SkillDef),
 		effects:  make(map[string]EffectDef),
+		auraDefs: make(map[uint32]AuraDef),
 		units:    make(map[world.ID]*Unit),
 		rewind:   NewRewindBuffer(),
 		rngState: 0x9e3779b97f4a7c15,
@@ -146,6 +157,9 @@ func (c *Engine) SetStaticMap(sm *world.StaticMap) {
 }
 
 func (c *Engine) isSegmentWallBlocked(from, to world.Point) bool {
+	if c.isDynamicObstacleBlocking(from, to) {
+		return true
+	}
 	if c.statics != nil && c.statics.SegmentBlocked(from, to, DefaultWallCollisionRadiusCm) {
 		return true
 	}
@@ -577,6 +591,15 @@ func (c *Engine) ApplyItemEffect(id world.ID, sourceID uint32, healAmount, buffA
 	return res, nil
 }
 
+// UnitCombatState 返回单位的原子状态位掩码与精力/定力快照，供 CombatActor 同步至 AvatarActor。
+func (c *Engine) UnitCombatState(id world.ID) (actionMask ActionFlag, defenseMask DefenseFlag, stamina, maxStamina, poise, maxPoise int32, ok bool) {
+	u, exists := c.units[id]
+	if !exists {
+		return 0, 0, 0, 0, 0, 0, false
+	}
+	return u.State.ActionMask, u.State.DefenseMask, u.Resources.Stamina, u.Resources.MaxStamina, u.Resources.Poise, u.Resources.MaxPoise, true
+}
+
 func (c *Engine) UnitStatus(id world.ID) (hp, maxHP int32, dead bool, ok bool) {
 	u, exists := c.units[id]
 	if !exists {
@@ -702,6 +725,11 @@ func (c *Engine) TickGAS(now time.Time) []*CastResult {
 			u.ParryResetOnSuccess = false
 		}
 	}
+
+	// 8. 推进空间投送载体（弹道/法阵/动态墙/双端连线）与一等公民光环（Diff 扫描 + 粘滞清理）
+	c.tickSpatialEntities(dt, now)
+	c.tickAuras(now)
+
 	return impacts
 }
 

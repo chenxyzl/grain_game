@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/world"
 	pbi "grain_game/proto/gen/inner"
 )
@@ -82,6 +83,75 @@ func (n *NPCAgent) OnDamaged(attacker world.ID, dmg int32, now time.Time) (kille
 		return true
 	}
 	return false
+}
+
+// ApplyThreatOp 将统一战斗仇恨算子（嘲讽复制第一仇恨 +10%、脱战清仇、减仇）同步到 NPC 仇恨表。
+func (n *NPCAgent) ApplyThreatOp(source world.ID, op combat.ThreatOpDef) {
+	if n.State == NPCDead {
+		return
+	}
+	if n.Aggro == nil {
+		n.Aggro = make(map[world.ID]int32)
+	}
+	switch op.Kind {
+	case combat.ThreatOpAddFlat:
+		if op.Value > 0 {
+			n.Aggro[source] += op.Value
+			if n.State == NPCPatrol {
+				n.State = NPCChase
+			}
+			n.pickHighestThreat()
+		}
+	case combat.ThreatOpCopyTopPlusPct:
+		var top int32
+		for _, v := range n.Aggro {
+			if v > top {
+				top = v
+			}
+		}
+		bonusBps := op.Value
+		if bonusBps <= 0 {
+			bonusBps = combat.DefaultTauntTopBonusBps - combat.BpsBase
+		}
+		desired := int32(int64(max(combat.DefaultTauntMinBaseThreat, top)) * int64(combat.BpsBase+bonusBps) / int64(combat.BpsBase))
+		if desired > n.Aggro[source] {
+			n.Aggro[source] = desired
+		}
+		if n.State == NPCPatrol {
+			n.State = NPCChase
+		}
+		n.pickHighestThreat()
+	case combat.ThreatOpClearAll:
+		delete(n.Aggro, source)
+		if n.Target != nil && *n.Target == source {
+			n.Target = nil
+			n.pickHighestThreat()
+			if n.Target == nil && n.State == NPCChase {
+				n.State = NPCReturn
+			}
+		}
+	case combat.ThreatOpReducePct:
+		if cur := n.Aggro[source]; cur > 0 {
+			rem := cur * (combat.BpsBase - op.Value) / combat.BpsBase
+			if rem <= 0 {
+				delete(n.Aggro, source)
+			} else {
+				n.Aggro[source] = rem
+			}
+			n.pickHighestThreat()
+		}
+	}
+}
+
+func (n *NPCAgent) ThreatOf(source world.ID) int32 {
+	if n.Aggro == nil {
+		return 0
+	}
+	return n.Aggro[source]
+}
+
+func (n *NPCAgent) IsInCombat() bool {
+	return n.State == NPCChase && len(n.Aggro) > 0
 }
 
 // OnTargetOffline removes a disconnected player from threat & target immediately.

@@ -40,10 +40,12 @@ type behavior struct {
 	speed      uint32
 	connGen    int64
 	stats      AvatarStats
-	npcHP      int32
-	npcMaxHP   int32
-	npcDead    bool
-	detector   *anticheat.CharacterDetector
+	npcHP       int32
+	npcMaxHP    int32
+	npcDead     bool
+	actionMask  combat.ActionFlag
+	defenseMask combat.DefenseFlag
+	detector    *anticheat.CharacterDetector
 }
 
 func (b *behavior) inspectPlayerMove(uid uint64, pos point, maxSpeed uint32, isTeleport bool, now time.Time) {
@@ -190,6 +192,11 @@ func (b *behavior) Receive(ctx grain.Context) {
 		}
 		return
 	}
+	if cs, yes := ctx.Message().(*pbi.CombatStateSync); yes && err == nil && cs.Uid == id && cs.Npc == b.npc {
+		b.actionMask = combat.ActionFlag(cs.ActionMask)
+		b.defenseMask = combat.DefenseFlag(cs.DefenseMask)
+		return
+	}
 	if lv, yes := ctx.Message().(*pbi.SceneLeave); yes {
 		if err != nil || lv.Uid != id || lv.Npc != b.npc {
 			ctx.ReplyError(errors.New("invalid leave intent"))
@@ -278,6 +285,17 @@ func (b *behavior) Receive(ctx grain.Context) {
 		b.revision = r.Revision
 		b.speed = r.SpeedCm
 	}
+	// Authoritative atomic state movement gate: ActionNoMove rejects non-teleport player displacement.
+	if !b.npc && !r.Teleport && !r.HasSpawn && (r.Input.Dx != 0 || r.Input.Dy != 0) && b.actionMask&combat.ActionNoMove != 0 {
+		ctx.Reply(&ret.Move_Reply{
+			X:       b.pos.X,
+			Y:       b.pos.Y,
+			Blocked: true,
+			Radius:  Radius,
+			AckSeq:  r.Input.InputSeq,
+		})
+		return
+	}
 	if b.busy {
 		ctx.ReplyError(errors.New("movement pending"))
 		return
@@ -309,21 +327,23 @@ func (b *behavior) Receive(ctx grain.Context) {
 		maxHP = b.stats.MaxHP()
 		mountID = b.stats.MountID()
 	}
+	noUnitCollision := r.NoUnitCollision || (b.defenseMask&combat.DefenseNoUnitCollision != 0)
 	out, err := b.route(&pbi.SceneMove{
-		Uid:         id,
-		Npc:         b.npc,
-		Revision:    b.revision,
-		SpeedCm:     b.speed,
-		Input:       r.Input,
-		ConnGen:     b.connGen,
-		HasSpawn:    hasSpawn,
-		SpawnX:      spawnX,
-		SpawnY:      spawnY,
-		WeaponModel: weaponModel,
-		Faction:     faction,
-		Hp:          hp,
-		MaxHp:       maxHP,
-		MountId:     mountID,
+		Uid:             id,
+		Npc:             b.npc,
+		Revision:        b.revision,
+		SpeedCm:         b.speed,
+		Input:           r.Input,
+		ConnGen:         b.connGen,
+		HasSpawn:        hasSpawn,
+		SpawnX:          spawnX,
+		SpawnY:          spawnY,
+		WeaponModel:     weaponModel,
+		Faction:         faction,
+		Hp:              hp,
+		MaxHp:           maxHP,
+		MountId:         mountID,
+		NoUnitCollision: noUnitCollision,
 	})
 	if err != nil {
 		ctx.ReplyError(err)

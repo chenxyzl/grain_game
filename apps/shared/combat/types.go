@@ -81,6 +81,26 @@ const (
 
 	DefaultDodgeIFrameDuration = 300 * time.Millisecond
 
+	DefaultAuraScanInterval    = 250 * time.Millisecond
+	DefaultAuraLingerDuration  = 500 * time.Millisecond
+	DefaultGazeFacingCosThresh = 0.0 // 目标朝向面对施法者 ±90° 时判定看眼命中
+	DefaultTetherInterceptCm   = int32(80)
+	DefaultProjectileHitRadCm  = int32(60)
+	DefaultObstacleBlockRadCm    = int32(80)
+	DefaultObstacleMaxHP         = int32(300)
+	DefaultZonePurgeRadiusCm     = int32(400)
+	DefaultChainMaxJumps         = 3
+	DefaultChainJumpRangeCm      = int32(600)
+	DefaultProjectileSpeedCmSec  = 1500.0
+	DefaultProjectileRangeCm     = 1500.0
+	DefaultReflectMinRangeCm     = 1200.0
+	DefaultReflectMinDuration    = 2 * time.Second
+	DefaultProjectileExpireSlack = 200 * time.Millisecond
+	DefaultZoneDuration          = 5 * time.Second
+	DefaultZoneTickPeriod        = 500 * time.Millisecond
+	DefaultObstacleDuration      = 6 * time.Second
+	DefaultTetherDuration        = 6 * time.Second
+
 	// 系统内置 EffectID 命名常量（零魔法字符串）
 	SysEffectIDBroken        = "sys_broken"
 	SysEffectIDParryWindow   = "sys_parry_window"
@@ -592,6 +612,40 @@ const (
 	CastPhaseChannel
 	CastPhaseRecovery
 	CastPhaseInterrupted
+)
+
+// TargetFilterRelation 目标阵营/组队过滤关系。
+type TargetFilterRelation uint8
+
+const (
+	FilterEnemy TargetFilterRelation = iota
+	FilterFriendly
+	FilterParty // 小队/团队直连优化（O(N) 跳过全图空间扫描）
+	FilterSelf
+	FilterAny
+)
+
+// TargetSortOrder AOE 截断排序策略。
+type TargetSortOrder uint8
+
+const (
+	SortNearest TargetSortOrder = iota
+	SortLowestHP
+	SortHighestThreat
+)
+
+// DeliveryType 投送载体类型（彻底解耦“怎么打到人”与“打中产生什么效果”）。
+type DeliveryType uint8
+
+const (
+	DeliverySingleTarget DeliveryType = iota
+	DeliveryCircleAOE
+	DeliverySectorAOE
+	DeliveryRectAOE
+	DeliveryProjectile
+	DeliveryGroundZone
+	DeliveryChain
+	DeliveryObstacle
 )
 
 // StatePresetID 30 种标准效果预设标识符（单一数据源）。

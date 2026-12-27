@@ -48,6 +48,7 @@ type ActionOutcome struct {
 // resolvedSkill 聚合基础 SkillDef 与单位身上生效的 SkillModifier / SkillOverride 改写结果。
 type resolvedSkill struct {
 	Def             SkillDef
+	Delivery        *DeliveryDef
 	Cooldown        time.Duration
 	RangeCm         int32
 	StaminaCost     int32
@@ -82,6 +83,7 @@ foundOverride:
 	}
 	rs := resolvedSkill{
 		Def:         def,
+		Delivery:    def.Delivery,
 		Cooldown:    def.Cooldown,
 		RangeCm:     def.RangeCm,
 		StaminaCost: def.StaminaCost,
@@ -110,6 +112,9 @@ foundOverride:
 			}
 			if len(mod.ExtraSelfEffects) > 0 {
 				rs.ExtraSelf = append(rs.ExtraSelf, mod.ExtraSelfEffects...)
+			}
+			if mod.OverrideDelivery != nil {
+				rs.Delivery = mod.OverrideDelivery
 			}
 		}
 	}
@@ -499,7 +504,8 @@ func (c *Engine) PerformAction(unitID world.ID, in ActionInput, now time.Time) (
 		if !ok {
 			return ActionOutcome{}, ErrNoKiPulseWindow
 		}
-		c.zonePurgeCount++
+		purged := c.PurgeGroundZones(u.Pos, DefaultZonePurgeRadiusCm, TagZoneCorrupt)
+		c.zonePurgeCount += max(1, purged)
 		return ActionOutcome{Success: true, StaminaRestored: restored, ZonePurged: true}, nil
 
 	case ActionInputTechRoll:
@@ -534,9 +540,13 @@ func (c *Engine) PerformAction(unitID world.ID, in ActionInput, now time.Time) (
 // executeResolvedSkill 执行已校验完毕的技能效果列表、消耗、冷却与敌对 NPC 反击。
 func (c *Engine) executeResolvedSkill(caster *Unit, rs resolvedSkill, castID string, clientRTT time.Duration, now time.Time) (*CastResult, error) {
 	def := rs.Def
+	useSpatialDelivery := rs.Delivery != nil && rs.Delivery.Type != DeliverySingleTarget
 	var target *Unit
-	if def.SelfOnly {
+	if def.SelfOnly || useSpatialDelivery {
 		target = caster
+		if useSpatialDelivery && rs.Delivery.Filter.Relation == FilterEnemy && c.isUnitInSafeZone(caster) {
+			return nil, ErrSafeZoneNoCombat
+		}
 	} else {
 		if caster.Target == nil {
 			return nil, ErrInvalidTarget
@@ -627,8 +637,42 @@ func (c *Engine) executeResolvedSkill(caster *Unit, rs resolvedSkill, castID str
 		applyList(caster.ID, rs.ExtraSelf, nil, false)
 	}
 
-	// 2. 施加目标效果（HitEffects + EmpoweredHitEffects + SkillModifier.ExtraHit）
-	if !target.Dead {
+	// 2. 施加目标效果：支持统一空间投送（AOE/Projectile/Zone/Chain/Obstacle）与经典单体目标
+	if useSpatialDelivery {
+		allHit := make([]EffectDef, 0, len(def.HitEffects)+len(def.HitEffectIDs)+len(rs.ExtraHit))
+		for _, ef := range def.HitEffects {
+			allHit = append(allHit, c.decorateSkillEffect(ef, def, rs, true))
+		}
+		for _, eid := range def.HitEffectIDs {
+			if ef, ok := c.effects[eid]; ok {
+				allHit = append(allHit, c.decorateSkillEffect(ef, def, rs, true))
+			}
+		}
+		if empowered {
+			for _, ef := range def.EmpoweredHitEffects {
+				allHit = append(allHit, c.decorateSkillEffect(ef, def, rs, true))
+			}
+			for _, eid := range def.EmpoweredHitEffectIDs {
+				if ef, ok := c.effects[eid]; ok {
+					allHit = append(allHit, c.decorateSkillEffect(ef, def, rs, true))
+				}
+			}
+		}
+		for _, ef := range rs.ExtraHit {
+			allHit = append(allHit, c.decorateSkillEffect(ef, def, rs, true))
+		}
+		dOut, dErr := c.ExecuteDelivery(caster.ID, caster.Pos, caster.Yaw, *rs.Delivery, allHit, now)
+		if dErr != nil {
+			return nil, dErr
+		}
+		res.Damage += dOut.TotalDamage
+		if len(dOut.HitTargets) > 0 {
+			res.TargetID = dOut.HitTargets[0]
+			if first := c.units[res.TargetID]; first != nil {
+				target = first
+			}
+		}
+	} else if !target.Dead {
 		applyList(target.ID, def.HitEffects, def.HitEffectIDs, true)
 		if empowered {
 			applyList(target.ID, def.EmpoweredHitEffects, def.EmpoweredHitEffectIDs, true)
@@ -639,7 +683,7 @@ func (c *Engine) executeResolvedSkill(caster *Unit, rs resolvedSkill, castID str
 	}
 
 	// 3. 保持既有野外敌对 NPC 同步反击语义（未死且未受控时反击）
-	if !def.SelfOnly && res.Damage > 0 && !target.Dead && target.ID.NPC && target.Faction == FactionHostile && !caster.ID.NPC && !target.State.HasAction(ActionNoBasicAttack) {
+	if !def.SelfOnly && !useSpatialDelivery && res.Damage > 0 && !target.Dead && target.ID.NPC && target.Faction == FactionHostile && !caster.ID.NPC && !target.State.HasAction(ActionNoBasicAttack) {
 		counter := max(DefaultCounterMinDamage, int32(target.Attrs.Get(AttrAttack))-int32(caster.Attrs.Get(AttrDefense))/DefaultCounterDefenseDiv)
 		caster.Stats.CurrentHP -= counter
 		if caster.Stats.CurrentHP <= 0 {

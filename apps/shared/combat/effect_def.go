@@ -393,6 +393,7 @@ type SkillModifierDef struct {
 	PoiseDamagePctAddBps int32
 	ExtraHitEffects      []EffectDef
 	ExtraSelfEffects     []EffectDef
+	OverrideDelivery     *DeliveryDef // 动态覆盖技能投送方式（如单体改扇形/三连弹道）
 }
 
 // SkillOverrideDef 定义临时键位变招替换（如弹反成功/破定处决/架势切换）。
@@ -553,6 +554,7 @@ type SkillDef struct {
 	AllowBackstab         bool
 	ThreatMulBps          int32
 	FinisherMode          FinisherMode
+	Delivery              *DeliveryDef // nil 或 DeliverySingleTarget 时走单体目标；非空时自动经 ExecuteDelivery 投送
 	HitEffects            []EffectDef
 	SelfEffects           []EffectDef
 	EmpoweredHitEffects   []EffectDef

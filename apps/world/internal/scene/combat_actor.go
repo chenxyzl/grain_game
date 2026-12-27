@@ -30,6 +30,11 @@ var defaultPlayerSkillIDs = []uint32{
 // combatActor 是 World 侧无锁权威战斗与副本管理 Actor：
 // 私有持有 *combat.Engine 与 *world.InstanceManager，使用 Actor ScheduleOnce 定时器驱动 NPC 复活，
 // 彻底消除跨协程战斗锁与野 goroutine（time.AfterFunc）。
+type pushedMaskPair struct {
+	action  combat.ActionFlag
+	defense combat.DefenseFlag
+}
+
 type combatActor struct {
 	grain.BaseActor
 	worldID             string
@@ -44,6 +49,7 @@ type combatActor struct {
 	respawnDelay        time.Duration
 	npcCancels          map[uint64]context.CancelFunc
 	npcRespawnDeadlines map[uint64]time.Time
+	lastPushedMasks     map[uint64]pushedMaskPair
 	stopGASTick         context.CancelFunc
 }
 
@@ -81,6 +87,7 @@ func (a *combatActor) Started() error {
 	_, _ = a.instances.CreateInstance(wID, "main", "overworld")
 	a.npcCancels = make(map[uint64]context.CancelFunc)
 	a.npcRespawnDeadlines = make(map[uint64]time.Time)
+	a.lastPushedMasks = make(map[uint64]pushedMaskPair)
 	if cancel, err := a.ScheduleRepeated(combat.RewindTickPeriod, combat.RewindTickPeriod, &pbi.CombatGASEngineTick{}); err == nil {
 		a.stopGASTick = cancel
 	}
@@ -113,6 +120,46 @@ func (a *combatActor) notifyNPC(npcID uint64, hp, maxHP int32, dead bool) {
 	}
 }
 
+func (a *combatActor) pushCombatStateIfChanged(id world.ID) {
+	if a.eng == nil || id.NPC {
+		return
+	}
+	act, def, _, _, _, _, ok := a.eng.UnitCombatState(id)
+	if !ok {
+		return
+	}
+	cur := pushedMaskPair{action: act, defense: def}
+	if prev, seen := a.lastPushedMasks[id.Number]; seen && prev == cur {
+		return
+	}
+	a.lastPushedMasks[id.Number] = cur
+	a.pushCombatState(id)
+}
+
+func (a *combatActor) pushCombatState(id world.ID) {
+	sys := a.System()
+	if sys == nil || a.eng == nil || id.NPC {
+		return
+	}
+	act, def, stam, maxStam, poise, maxPoise, ok := a.eng.UnitCombatState(id)
+	if !ok {
+		return
+	}
+	actorName := "c:" + strconv.FormatUint(id.Number, 10)
+	if ref, err := sys.ClusterRef(common.WorldScopedKind(a.worldID, common.AvatarKind), actorName); err == nil {
+		ref.Tell(&pbi.CombatStateSync{
+			Uid:         id.Number,
+			Npc:         false,
+			ActionMask:  uint64(act),
+			DefenseMask: uint64(def),
+			Stamina:     stam,
+			MaxStamina:  maxStam,
+			Poise:       poise,
+			MaxPoise:    maxPoise,
+		})
+	}
+}
+
 func (a *combatActor) Receive(ctx grain.Context) {
 	switch msg := ctx.Message().(type) {
 	case *pbi.CombatGASEngineTick:
@@ -122,6 +169,9 @@ func (a *combatActor) Receive(ctx grain.Context) {
 		now := time.Now().UTC()
 		a.eng.RecordHistoryFrame(now)
 		a.eng.TickGAS(now)
+		for uid := range a.lastPushedMasks {
+			a.pushCombatStateIfChanged(world.ID{Number: uid})
+		}
 		return
 
 	case *pbi.CombatHandoverExportReq:
@@ -294,7 +344,11 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 	case *pbi.CombatCastSkill:
 		res, err := a.eng.CastSkill(world.ID{Number: msg.Uid}, msg.SkillId, msg.CastId, time.Now().UTC())
 		if err != nil {
-			ctx.Reply(&pbi.CombatCastReply{Ok: false, Msg: err.Error()})
+			a.pushCombatStateIfChanged(res.CasterID)
+		if !res.TargetID.NPC {
+			a.pushCombatStateIfChanged(res.TargetID)
+		}
+		ctx.Reply(&pbi.CombatCastReply{Ok: false, Msg: err.Error()})
 			return
 		}
 		if res.TargetID.NPC && res.Damage > 0 {
@@ -310,6 +364,10 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 			} else {
 				a.notifyNPC(res.TargetID.Number, res.TargetHP, res.TargetMaxHP, false)
 			}
+		}
+		a.pushCombatStateIfChanged(res.CasterID)
+		if !res.TargetID.NPC {
+			a.pushCombatStateIfChanged(res.TargetID)
 		}
 		ctx.Reply(&pbi.CombatCastReply{
 			Ok: true,
@@ -340,6 +398,7 @@ func (a *combatActor) handleCombatMsg(ctx grain.Context) {
 			return
 		}
 		a.eng.UpdateUnitPosition(uid, pos, true)
+		a.pushCombatStateIfChanged(uid)
 		hp, maxHP, _, _ := a.eng.UnitStatus(uid)
 		ctx.Reply(&pbi.CombatRespawnReply{Ok: true, Hp: hp, MaxHp: maxHP})
 
