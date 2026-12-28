@@ -39,7 +39,40 @@
      2. **禁止越权直写子模型**：除 `CharacterStore` 存储层创角/持久化落盘外，任何调用方（包括 `apps/game/internal` 根包的 `player_impl.go`、`gameplay_dispatch.go`、`admin_actor.go` 以及其他同级模块）都**严禁**绕过归属模块直接调用 `ch.GetXxx().SetYyy(...)` 或类型断言具体实现调用 `mod.Data()`；跨模块协作一律经 `giface.GetMust[iface.IXxx](m.GetEntity())` 调用业务接口，严禁实现包之间互相 import；
      3. **只读离线查询例外**：`AccountActor` 选角列表、`AdminHandler` 批量离线查询等无活跃 `PlayerActor` 的只读快照场景仅允许读取 `*model.Character` 子模型的 getter，严禁调用任何 setter。
    - **遵守生命周期契约，禁止冗余 `ensureInit()`**：`BaseEntity` 保证所有模块在进入业务方法前已依次完成 `OnInit()` -> `OnStarted()`，绑定角色文档后完成 `OnLoad(isNew bool)`；容器与只读配置初始化集中在 `OnInit()` / `OnLoad()`，严禁在每个业务方法里重复写 `ensureInit()` 防御代码。
-   - **其他 Actor 保持适度简洁**：World 高频模拟（`Region`/`Avatar`/`NPC`）和 `Housing/Estate` 用强类型 struct 组合即可；Gate/Account/Admin/Match/Trade/Social 等职责单一的轻量 Actor 不得为了形式统一强拆 `iface/impl`。
+   - **其他 Actor 保持适度简洁**：World 高频模拟（`Region`/`Avatar`/`NPC`/`Raid`）和 `Housing/Estate` 用强类型 struct 组合即可；Gate/Account/Admin/Match/Trade/Social 等职责单一的轻量 Actor 不得为了形式统一强拆 `iface/impl`。
+
+## 业务归位、模块划分与体量约束
+
+所有新增与重构代码必须按业务类型与架构层级严格归位，禁止跨层堆砌或制造胖文件：
+
+1. **按业务域严格归位**：
+   - **单角色玩法系统**：接口放 `apps/game/internal/iface/`，无锁实现与 RPC 处理放 `apps/game/internal/impl/<module>/`（领域逻辑与 `rpc.go` 分文件），实现生成的 `rpcx.*ServiceServer[*iface.ClientCall]` 并在 `NewPlayer()` 注册时经 `rpcx.BindAuto` 自动绑定；**严禁**将单角色业务 RPC 堆砌回 `apps/game/internal/gameplay_dispatch.go`（`GameplayHub` 仅承担跨服务协作与极窄 `ClientCall` 回调注入）。
+   - **外围微服务 Actor**：各微服务（`housing`/`social`/`match`/`trade`/`world`）的 Actor 与领域状态一律放入各自 `apps/<svc>/internal/`，禁止堆在 `cmd/main.go`；**严禁** `apps/<A>` 跨应用引用 `apps/<B>/internal/`，跨服务公共模型与引擎统一沉淀至 `apps/shared/<domain>/`。
+   - **Godot 4 客户端模块化**：`client/main.gd` 仅作场景协调器；3D 地形/角色/外观视图归位 `client/world_view.gd`；所有独立玩法面板一律拆为 `client/ui/<domain>_panel.gd`（禁止继续向 `main.gd` 堆砌新面板 UI）；协议 ID 统一引用 `make proto` 生成的 `client/rpc_ids.gen.gd`，手写编解码与往返测试收敛于 `client/wire.gd` 与 `client/wire_test.gd`。
+2. **Actor 私有状态命名与生命周期纪律**：
+   - 归属单一 Actor 独占的无锁状态结构统一命名为 `*State` / `*Book` / `*Pool` / `*Engine`（如 `EstateState`、`MatchPool`、`SeasonRankState`、`AccountState`、`RaidInstanceState`），**禁止**使用具误导性的 `*Service` 后缀；仅跨 Actor 无状态工具或存储门面（如 `LedgerService`、`MailService`）可使用 `*Service`。
+   - **禁止后台野 goroutine 与 `time.NewTicker`**：所有定时驱动与启动引导一律收敛为 Actor 内部 `ScheduleOnce` 或专职轻量 Actor（如 `WorldBootstrapActor`）；**空实例或无活跃业务时必须立即停拍**，严禁无条件心跳阻止 `grain.WithIdleTimeout` 内存回收。
+3. **单文件高内聚控制**：生产 Go 源文件原则上不超过 **1000 行**；超过时按职责边界（如领域逻辑 / RPC 处理 / 只读查询 / 解析器）自然拆分，禁止堆砌千行上帝文件。
+
+## 协议、错误码、经济守恒与安全红线
+
+1. **协议号段与路由单一数据源**：
+   - 对外 `.proto` 按业务域在 `proto/file/ret/options.proto` 登记独占 **100 步长号段**，通过 `option (ret.rpc)` 统一声明 `id`/`target`/`auth`/`retryable`/`immediate_flush`，由 `make proto` 一次性生成 Go 路由表、泛型 `*ServiceServer` 契约与 Godot `rpc_ids.gen.gd`。
+   - 高频动作/移动/战斗/切武走 `ROUTE_AVATAR` 直达同 World `AvatarActor`（强制校验 `conn_gen`），低频养成与持久化走 `ROUTE_PLAYER`（高价值资产写操作必须声明 `immediate_flush: true`）。
+2. **结构化业务错误码**：所有对外业务错误必须在 `apps/shared/errcode/errcode.go` 按所属模块号段定义为结构化 `BizError`（如 `107xxx`/`117xxx`/`118xxx`/`119xxx`），**严禁**在业务 RPC 路径直接返回裸 `errors.New(...)` 或散落硬编码错误数字。
+3. **两阶段原子性、防重放与复式账本**：
+   - 涉及货币或道具扣减/发放的操作必须先做 **重放拦截**（如 `IWallet.HasTx(txID)`）与 **全量预检**（背包 `CanAdd`、余额、排除 `Locked`/`IsExpired` 后的可用材料数），全部通过后再扣减；任一步失败仅对**实际已扣减项**精确回滚，严禁对已幂等跳过的重放请求执行回滚导致刷金，也严禁先发币后满包报错造成部分发奖。
+   - 装备打造/强化/洗练、交易行等高价值经济流转必须写入 `apps/shared/economy.LedgerService` 复式账本（`system:faucet` / `system:sink`），保证单笔分录之和严格为 `0` 且通过 `Reconcile()` 零偏差对账。
+   - 道具唯一 ID 统一使用 63 位正整型 Snowflake（`identity.ItemUID` / `int64`），HTTP JSON 与审计流水统一使用 `,string` 防前端 53 位精度丢失。
+4. **不可信解码边界与启动 Fail-Fast**：
+   - 所有外部二进制/网络/脚本解码入口（位压缩、KCP 迁移包、规则沙箱等）必须内置显式长度/数量/解压内存上限护栏（防畸形包 OOM 与 zip bomb）并配套 Go `Fuzz*` 模糊测试。
+   - 启动期基础设施初始化（数据库、索引、账本、配表加载）一律 **Fail-Fast 返回错误**，严禁静默吞错继续启动。
+   - 仓库统一遵循 `.gitattributes` 使用 **LF** 换行符。
+
+## 配表驱动与核心玩法红线
+
+1. **配表规范与 Fail-Fast 强校验**：玩法配置优先放入 `table/*.xlsx`（统一 6 行表头：字段名/注释/默认值/外键/作用域/类型），在 `apps/shared/table/*_table.go` 注册并执行 `make table`，必须在 `afterLoad()`/`check(root)` 中落实外键完整性、枚举范围、阶段连续性/单调性、0-ICD 触发环路等启动期 Fail-Fast 校验并配齐负例单测。
+2. **去奶妈核心玩法红线（静态守卫强制执行）**：项目严格限定仅设 **T（坦克）与 D（输出）** 两大职业定位；**禁止**新增治疗职业、面向友方的治疗技能、友方治疗光环或带治疗效果的装备词条；副本仅允许显式标记 `isSceneMechanism == true` 的有限场景机关回血，所有相关配表加载器与单测必须持续执行去奶妈静态守卫。
 
 ## 配置分层规范
 
