@@ -31,6 +31,8 @@ signal weapon_switched(res: Dictionary)
 signal raids_loaded(raids: Array)
 signal raid_state_updated(state: Dictionary)
 signal raid_progress_loaded(progress: Dictionary)
+signal forge_recipes_loaded(data: Dictionary)
+signal forge_result_received(msg: String)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
@@ -514,6 +516,22 @@ func get_raid_progress():
 	if joined and formal_mode:
 		send(RpcIDs.GET_RAID_PROGRESS)
 
+func list_forge_recipes():
+	if joined and formal_mode:
+		send(RpcIDs.LIST_FORGE_RECIPES)
+
+func craft_equipment(recipe_id: String):
+	if joined and formal_mode and not recipe_id.is_empty():
+		send(RpcIDs.CRAFT_EQUIPMENT, Wire.craft_equipment_req(recipe_id))
+
+func enhance_equipment(item_uid: int):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.ENHANCE_EQUIPMENT, Wire.forge_item_uid_req(item_uid))
+
+func reforge_affixes(item_uid: int):
+	if joined and formal_mode and item_uid > 0:
+		send(RpcIDs.REFORGE_AFFIXES, Wire.forge_item_uid_req(item_uid))
+
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
 
@@ -875,6 +893,33 @@ func receive(buf: PackedByteArray):
 			get_raid_progress()
 		RpcIDs.GET_RAID_PROGRESS:
 			raid_progress_loaded.emit(Wire.decode_raid_progress_reply(payload))
+		RpcIDs.LIST_FORGE_RECIPES:
+			forge_recipes_loaded.emit(Wire.decode_list_forge_recipes_reply(payload))
+		RpcIDs.CRAFT_EQUIPMENT:
+			var f := wire.decode(payload)
+			var it := Wire.decode_bag_item(f.get(1, PackedByteArray()))
+			var msg := "打造成功! 获得装备(词条数: %d)" % it.get("affix_effects", []).size()
+			forge_result_received.emit(msg)
+			gameplay_notice.emit(msg)
+			get_inventory()
+		RpcIDs.ENHANCE_EQUIPMENT:
+			var enh := Wire.decode_enhance_equipment_reply(payload)
+			var it: Dictionary = enh.get("item", {})
+			var msg := ""
+			if bool(enh.get("succeeded", false)):
+				msg = "强化成功%s! 当前 +%d" % ["(祝福保底!)" if bool(enh.get("guaranteed_by_blessing", false)) else "", int(it.get("enhance_level", 0))]
+			else:
+				msg = "强化未成(装备未损坏)，当前祝福值 %d/100" % int(it.get("enhance_blessing", 0))
+			forge_result_received.emit(msg)
+			gameplay_notice.emit(msg)
+			get_inventory()
+		RpcIDs.REFORGE_AFFIXES:
+			var f := wire.decode(payload)
+			var it := Wire.decode_bag_item(f.get(1, PackedByteArray()))
+			var msg := "洗练成功! 新词条数: %d" % it.get("affix_effects", []).size()
+			forge_result_received.emit(msg)
+			gameplay_notice.emit(msg)
+			get_inventory()
 		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"

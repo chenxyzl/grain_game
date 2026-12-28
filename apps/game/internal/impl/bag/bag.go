@@ -148,17 +148,20 @@ func (m *Bag) toBagItem(it *model.CharItem) iface.BagItem {
 	tpl := m.templates()[it.GetTemplateId()]
 	bt := m.resolveItemBagType(it)
 	return iface.BagItem{
-		UID:        identity.ItemUID(it.GetUid()),
-		TemplateID: it.GetTemplateId(),
-		Count:      it.GetCount(),
-		BagType:    bt,
-		Category:   tpl.ResolvedCategory(),
-		SubType:    tpl.ResolvedSubType(),
-		Quality:    tpl.Quality,
-		Bound:      it.GetBound(),
-		Locked:     it.GetLocked(),
-		ExpireAt:   it.GetExpireAt(),
-		ObtainTime: it.GetObtainTime(),
+		UID:             identity.ItemUID(it.GetUid()),
+		TemplateID:      it.GetTemplateId(),
+		Count:           it.GetCount(),
+		BagType:         bt,
+		Category:        tpl.ResolvedCategory(),
+		SubType:         tpl.ResolvedSubType(),
+		Quality:         tpl.Quality,
+		Bound:           it.GetBound(),
+		Locked:          it.GetLocked(),
+		ExpireAt:        it.GetExpireAt(),
+		ObtainTime:      it.GetObtainTime(),
+		EnhanceLevel:    it.GetEnhanceLevel(),
+		EnhanceBlessing: it.GetEnhanceBlessing(),
+		AffixEffects:    it.AffixEffectsSlice(),
 	}
 }
 
@@ -529,6 +532,15 @@ func (m *Bag) addItemsWithTx(txID string, items []iface.BagItem) ([]iface.BagIte
 			ci.SetLocked(norm.Locked)
 			ci.SetExpireAt(norm.ExpireAt)
 			ci.SetObtainTime(norm.ObtainTime)
+			if norm.EnhanceLevel > 0 {
+				ci.SetEnhanceLevel(norm.EnhanceLevel)
+			}
+			if norm.EnhanceBlessing > 0 {
+				ci.SetEnhanceBlessing(norm.EnhanceBlessing)
+			}
+			if len(norm.AffixEffects) > 0 {
+				ci.ReplaceAffixEffects(norm.AffixEffects)
+			}
 			bm.Set(int64(uid), ci)
 			if norm.ExpireAt > 0 {
 				m.hasTimedItems = true

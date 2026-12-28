@@ -293,18 +293,27 @@ func (t ItemTemplate) ComputeExpireAt(nowUnix int64) int64 {
 
 // BagItem is the immutable value snapshot of an item instance exposed across module boundaries.
 type BagItem struct {
-	UID        identity.ItemUID `json:"uid,string"`
-	TemplateID uint64           `json:"templateId"`
-	Count      int32            `json:"count"`
-	BagType    BagType          `json:"bagType"`
-	Category   ItemCategory     `json:"category"`
-	SubType    ItemSubType      `json:"subType"`
-	Quality    ItemQuality      `json:"quality"`
-	Bound      bool             `json:"bound,omitempty"`
-	Locked     bool             `json:"locked,omitempty"`
-	ExpireAt   int64            `json:"expireAt,omitempty"`
-	ObtainTime int64            `json:"obtainTime,omitempty"`
+	UID             identity.ItemUID `json:"uid,string"`
+	TemplateID      uint64           `json:"templateId"`
+	Count           int32            `json:"count"`
+	BagType         BagType          `json:"bagType"`
+	Category        ItemCategory     `json:"category"`
+	SubType         ItemSubType      `json:"subType"`
+	Quality         ItemQuality      `json:"quality"`
+	Bound           bool             `json:"bound,omitempty"`
+	Locked          bool             `json:"locked,omitempty"`
+	ExpireAt        int64            `json:"expireAt,omitempty"`
+	ObtainTime      int64            `json:"obtainTime,omitempty"`
+	EnhanceLevel    int32            `json:"enhanceLevel,omitempty"`
+	EnhanceBlessing int32            `json:"enhanceBlessing,omitempty"`
+	AffixEffects    []string         `json:"affixEffects,omitempty"`
 }
+
+const (
+	// EnhanceBonusBpsPerLevel 定义每级装备强化对基础攻/防/血属性的加成万分比（+6%/级，最高 +15 级即 +90%）。
+	EnhanceBonusBpsPerLevel int32 = 600
+	EnhanceBpsBase          int32 = 10000
+)
 
 func (b BagItem) IsExpired(nowUnix int64) bool {
 	return b.ExpireAt > 0 && nowUnix >= b.ExpireAt

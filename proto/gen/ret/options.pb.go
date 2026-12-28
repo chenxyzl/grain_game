@@ -255,7 +255,7 @@ func (x *RpcOption) GetRouteKeyField() string {
 //  3. Every RPC method's id must fall inside its enclosing service's [id_min, id_max];
 //  4. All RPC IDs and method names are globally unique across all proto files.
 //
-// Allocated 100-ID module blocks (next free block: 11900..11999):
+// Allocated 100-ID module blocks (next free block: 12000..12099):
 //
 //	10000..10099 GatewayAuthService (ret/auth.proto)
 //	10100..10199 AccountService     (ret/character.proto)
@@ -276,6 +276,7 @@ func (x *RpcOption) GetRouteKeyField() string {
 //	11600..11699 CityService        (ret/city.proto)
 //	11700..11799 SectService        (ret/sect.proto)
 //	11800..11899 RaidService        (ret/raid.proto)
+//	11900..11999 ForgeService       (ret/forge.proto)
 type ServiceOption struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	IdMin         int32                  `protobuf:"varint,1,opt,name=id_min,json=idMin,proto3" json:"id_min,omitempty"`

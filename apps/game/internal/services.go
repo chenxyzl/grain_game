@@ -13,6 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/gameclock"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/metrics"
@@ -175,6 +176,17 @@ func OpenServices() (*Services, error) {
 		},
 	})
 	s.gameplay = NewGameplayHub(mailSvc)
+	ledgerStore, err := economy.NewMongoStore(ctx, db)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	ledgerSvc, err := economy.NewLedgerService(ledgerStore, nil)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.gameplay.AttachLedger(ledgerSvc)
 	s.board, err = newBoard(ctx, s.pool, db.Name())
 	if err != nil {
 		s.Close()

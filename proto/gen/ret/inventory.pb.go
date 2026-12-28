@@ -132,22 +132,25 @@ func (BagType) EnumDescriptor() ([]byte, []int) {
 }
 
 type BagItemView struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Uid           int64                  `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
-	TemplateId    uint64                 `protobuf:"varint,2,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
-	Count         int32                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
-	Slot          string                 `protobuf:"bytes,4,opt,name=slot,proto3" json:"slot,omitempty"`
-	BagType       BagType                `protobuf:"varint,5,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
-	Category      ItemCategory           `protobuf:"varint,6,opt,name=category,proto3,enum=ret.ItemCategory" json:"category,omitempty"`
-	SubType       uint32                 `protobuf:"varint,7,opt,name=sub_type,json=subType,proto3" json:"sub_type,omitempty"`
-	Quality       uint32                 `protobuf:"varint,8,opt,name=quality,proto3" json:"quality,omitempty"`
-	Bound         bool                   `protobuf:"varint,9,opt,name=bound,proto3" json:"bound,omitempty"`
-	Locked        bool                   `protobuf:"varint,10,opt,name=locked,proto3" json:"locked,omitempty"`
-	ExpireAt      int64                  `protobuf:"varint,11,opt,name=expire_at,json=expireAt,proto3" json:"expire_at,omitempty"`
-	ObtainTime    int64                  `protobuf:"varint,12,opt,name=obtain_time,json=obtainTime,proto3" json:"obtain_time,omitempty"`
-	CooldownGroup string                 `protobuf:"bytes,13,opt,name=cooldown_group,json=cooldownGroup,proto3" json:"cooldown_group,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Uid             int64                  `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	TemplateId      uint64                 `protobuf:"varint,2,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
+	Count           int32                  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	Slot            string                 `protobuf:"bytes,4,opt,name=slot,proto3" json:"slot,omitempty"`
+	BagType         BagType                `protobuf:"varint,5,opt,name=bag_type,json=bagType,proto3,enum=ret.BagType" json:"bag_type,omitempty"`
+	Category        ItemCategory           `protobuf:"varint,6,opt,name=category,proto3,enum=ret.ItemCategory" json:"category,omitempty"`
+	SubType         uint32                 `protobuf:"varint,7,opt,name=sub_type,json=subType,proto3" json:"sub_type,omitempty"`
+	Quality         uint32                 `protobuf:"varint,8,opt,name=quality,proto3" json:"quality,omitempty"`
+	Bound           bool                   `protobuf:"varint,9,opt,name=bound,proto3" json:"bound,omitempty"`
+	Locked          bool                   `protobuf:"varint,10,opt,name=locked,proto3" json:"locked,omitempty"`
+	ExpireAt        int64                  `protobuf:"varint,11,opt,name=expire_at,json=expireAt,proto3" json:"expire_at,omitempty"`
+	ObtainTime      int64                  `protobuf:"varint,12,opt,name=obtain_time,json=obtainTime,proto3" json:"obtain_time,omitempty"`
+	CooldownGroup   string                 `protobuf:"bytes,13,opt,name=cooldown_group,json=cooldownGroup,proto3" json:"cooldown_group,omitempty"`
+	EnhanceLevel    int32                  `protobuf:"varint,14,opt,name=enhance_level,json=enhanceLevel,proto3" json:"enhance_level,omitempty"`
+	EnhanceBlessing int32                  `protobuf:"varint,15,opt,name=enhance_blessing,json=enhanceBlessing,proto3" json:"enhance_blessing,omitempty"`
+	AffixEffects    []string               `protobuf:"bytes,16,rep,name=affix_effects,json=affixEffects,proto3" json:"affix_effects,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *BagItemView) Reset() {
@@ -269,6 +272,27 @@ func (x *BagItemView) GetCooldownGroup() string {
 		return x.CooldownGroup
 	}
 	return ""
+}
+
+func (x *BagItemView) GetEnhanceLevel() int32 {
+	if x != nil {
+		return x.EnhanceLevel
+	}
+	return 0
+}
+
+func (x *BagItemView) GetEnhanceBlessing() int32 {
+	if x != nil {
+		return x.EnhanceBlessing
+	}
+	return 0
+}
+
+func (x *BagItemView) GetAffixEffects() []string {
+	if x != nil {
+		return x.AffixEffects
+	}
+	return nil
 }
 
 type BagContainerView struct {
@@ -1703,7 +1727,7 @@ var File_ret_inventory_proto protoreflect.FileDescriptor
 
 const file_ret_inventory_proto_rawDesc = "" +
 	"\n" +
-	"\x13ret/inventory.proto\x12\x03ret\x1a\x11ret/options.proto\"\x8a\x03\n" +
+	"\x13ret/inventory.proto\x12\x03ret\x1a\x11ret/options.proto\"\xff\x03\n" +
 	"\vBagItemView\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x03R\x03uid\x12\x1f\n" +
 	"\vtemplate_id\x18\x02 \x01(\x04R\n" +
@@ -1720,7 +1744,10 @@ const file_ret_inventory_proto_rawDesc = "" +
 	"\texpire_at\x18\v \x01(\x03R\bexpireAt\x12\x1f\n" +
 	"\vobtain_time\x18\f \x01(\x03R\n" +
 	"obtainTime\x12%\n" +
-	"\x0ecooldown_group\x18\r \x01(\tR\rcooldownGroup\"\x8e\x01\n" +
+	"\x0ecooldown_group\x18\r \x01(\tR\rcooldownGroup\x12#\n" +
+	"\renhance_level\x18\x0e \x01(\x05R\fenhanceLevel\x12)\n" +
+	"\x10enhance_blessing\x18\x0f \x01(\x05R\x0fenhanceBlessing\x12#\n" +
+	"\raffix_effects\x18\x10 \x03(\tR\faffixEffects\"\x8e\x01\n" +
 	"\x10BagContainerView\x12'\n" +
 	"\bbag_type\x18\x01 \x01(\x0e2\f.ret.BagTypeR\abagType\x12\x12\n" +
 	"\x04used\x18\x02 \x01(\x05R\x04used\x12\x1a\n" +

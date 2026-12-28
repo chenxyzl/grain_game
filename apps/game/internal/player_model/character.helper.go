@@ -120,3 +120,42 @@ func (s *Character) EnsureBase() *CharBase {
 	}
 	return b
 }
+
+// AffixEffectsSlice returns a freshly copied slice of affix effect IDs attached to this item.
+func (ci *CharItem) AffixEffectsSlice() []string {
+	if ci == nil {
+		return nil
+	}
+	dl := ci.GetAffixEffects()
+	if dl == nil || dl.Len() == 0 {
+		return nil
+	}
+	out := make([]string, 0, dl.Len())
+	dl.Range(func(_ int, eid string) bool {
+		if eid != "" {
+			out = append(out, eid)
+		}
+		return true
+	})
+	return out
+}
+
+// ReplaceAffixEffects replaces the item's affix effect DList cleanly (marks dirty via gsgen).
+func (ci *CharItem) ReplaceAffixEffects(affixes []string) {
+	if ci == nil {
+		return
+	}
+	if len(affixes) == 0 {
+		if ci.GetAffixEffects() != nil {
+			ci.SetAffixEffects(gsmodel.NewDList[string]())
+		}
+		return
+	}
+	dl := gsmodel.NewDList[string]()
+	for _, eid := range affixes {
+		if eid != "" {
+			dl.Append(eid)
+		}
+	}
+	ci.SetAffixEffects(dl)
+}

@@ -465,12 +465,24 @@ static func send_chat_req(channel: String, to_id: int, text: String) -> PackedBy
 	return buf
 
 static func decode_bag_item(raw: PackedByteArray) -> Dictionary:
-	var f := new().decode(raw)
+	if raw.is_empty():
+		return {}
+	var f := new().decode(raw, true)
+	var first_str := func(tag: int) -> String:
+		var arr = f.get(tag, [])
+		if arr is Array and not arr.is_empty():
+			return decode_string(arr[arr.size() - 1])
+		return ""
+	var affixes := []
+	for araw in f.get(16, []):
+		var s := decode_string(araw)
+		if not s.is_empty():
+			affixes.append(s)
 	return {
 		"uid": int(f.get(1, 0)),
 		"template_id": int(f.get(2, 0)),
 		"count": int(f.get(3, 0)),
-		"slot": decode_string(f.get(4, PackedByteArray())),
+		"slot": first_str.call(4),
 		"bag_type": int(f.get(5, 1)),
 		"category": int(f.get(6, 0)),
 		"sub_type": int(f.get(7, 0)),
@@ -479,7 +491,70 @@ static func decode_bag_item(raw: PackedByteArray) -> Dictionary:
 		"locked": int(f.get(10, 0)) == 1,
 		"expire_at": int(f.get(11, 0)),
 		"obtain_time": int(f.get(12, 0)),
-		"cooldown_group": decode_string(f.get(13, PackedByteArray())),
+		"cooldown_group": first_str.call(13),
+		"enhance_level": int(f.get(14, 0)),
+		"enhance_blessing": int(f.get(15, 0)),
+		"affix_effects": affixes,
+	}
+
+static func craft_equipment_req(recipe_id: String, request_id := "") -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, recipe_id)
+	str_field(buf, 2, request_id)
+	return buf
+
+static func forge_item_uid_req(item_uid: int, request_id := "") -> PackedByteArray:
+	var buf := PackedByteArray()
+	if item_uid > 0:
+		field(buf, 1, item_uid)
+	str_field(buf, 2, request_id)
+	return buf
+
+static func decode_list_forge_recipes_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var recipes := []
+	for rraw in f.get(1, []):
+		var rf := new().decode(rraw)
+		recipes.append({
+			"recipe_id": decode_string(rf.get(1, PackedByteArray())),
+			"name": decode_string(rf.get(2, PackedByteArray())),
+			"output_template_id": int(rf.get(3, 0)),
+			"gold_cost": int(rf.get(4, 0)),
+			"material_id": int(rf.get(5, 0)),
+			"material_count": int(rf.get(6, 0)),
+			"affix_slots": int(rf.get(7, 0)),
+			"pool_tag": decode_string(rf.get(8, PackedByteArray())),
+			"bound_on_craft": int(rf.get(9, 0)) == 1,
+		})
+	var affixes := []
+	for araw in f.get(2, []):
+		var af := new().decode(araw)
+		affixes.append({
+			"id": decode_string(af.get(1, PackedByteArray())),
+			"name": decode_string(af.get(2, PackedByteArray())),
+			"pool_tag": decode_string(af.get(3, PackedByteArray())),
+			"effect_id": decode_string(af.get(4, PackedByteArray())),
+			"weight": int(af.get(5, 0)),
+			"rarity": int(af.get(6, 0)),
+			"desc": decode_string(af.get(7, PackedByteArray())),
+		})
+	return {
+		"recipes": recipes,
+		"affixes": affixes,
+		"max_enhance_level": int(f.get(3, 15)),
+		"max_blessing": int(f.get(4, 100)),
+	}
+
+static func decode_enhance_equipment_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"succeeded": int(f.get(1, 0)) == 1,
+		"guaranteed_by_blessing": int(f.get(2, 0)) == 1,
+		"item": decode_bag_item(f.get(3, PackedByteArray())),
+		"gold_spent": int(f.get(4, 0)),
+		"material_spent": int(f.get(5, 0)),
+		"success_rate_bps": int(f.get(6, 0)),
+		"ledger_tx_id": decode_string(f.get(7, PackedByteArray())),
 	}
 
 static func decode_bag_container(raw: PackedByteArray) -> Dictionary:

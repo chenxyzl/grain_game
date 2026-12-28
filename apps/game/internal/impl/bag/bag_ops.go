@@ -158,6 +158,15 @@ func (m *Bag) restoreExactItem(snap iface.BagItem) {
 	ci.SetLocked(snap.Locked)
 	ci.SetExpireAt(snap.ExpireAt)
 	ci.SetObtainTime(snap.ObtainTime)
+	if snap.EnhanceLevel > 0 {
+		ci.SetEnhanceLevel(snap.EnhanceLevel)
+	}
+	if snap.EnhanceBlessing > 0 {
+		ci.SetEnhanceBlessing(snap.EnhanceBlessing)
+	}
+	if len(snap.AffixEffects) > 0 {
+		ci.ReplaceAffixEffects(snap.AffixEffects)
+	}
 	bm.Set(key, ci)
 	if snap.ExpireAt > 0 {
 		m.hasTimedItems = true
@@ -475,9 +484,33 @@ func (m *Bag) PutBackItem(item iface.BagItem) error {
 	ci.SetLocked(item.Locked)
 	ci.SetExpireAt(item.ExpireAt)
 	ci.SetObtainTime(item.ObtainTime)
+	if item.EnhanceLevel > 0 {
+		ci.SetEnhanceLevel(item.EnhanceLevel)
+	}
+	if item.EnhanceBlessing > 0 {
+		ci.SetEnhanceBlessing(item.EnhanceBlessing)
+	}
+	if len(item.AffixEffects) > 0 {
+		ci.ReplaceAffixEffects(item.AffixEffects)
+	}
 	m.Data().GetItems().Set(int64(uid), ci)
 	if item.ExpireAt > 0 {
 		m.hasTimedItems = true
 	}
 	return nil
+}
+
+// UpdateBagItemMeta updates enhancement level, blessing pity, and affix effects on an existing bag item.
+func (m *Bag) UpdateBagItemMeta(uid identity.ItemUID, enhanceLevel, enhanceBlessing int32, affixEffects []string) (iface.BagItem, bool) {
+	if uid <= 0 {
+		return iface.BagItem{}, false
+	}
+	ci := m.Data().GetItems().Get(int64(uid))
+	if ci == nil {
+		return iface.BagItem{}, false
+	}
+	ci.SetEnhanceLevel(enhanceLevel)
+	ci.SetEnhanceBlessing(enhanceBlessing)
+	ci.ReplaceAffixEffects(affixEffects)
+	return m.toBagItem(ci), true
 }

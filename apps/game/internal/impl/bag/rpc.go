@@ -16,19 +16,22 @@ var _ rpcx.InventoryServiceServer[*iface.ClientCall] = (*Bag)(nil)
 func (m *Bag) toBagItemView(it iface.BagItem, slot string) *ret.BagItemView {
 	tpl := m.templates()[it.TemplateID]
 	return &ret.BagItemView{
-		Uid:           int64(it.UID),
-		TemplateId:    it.TemplateID,
-		Count:         it.Count,
-		Slot:          slot,
-		BagType:       ret.BagType(it.BagType),
-		Category:      ret.ItemCategory(it.Category),
-		SubType:       uint32(it.SubType),
-		Quality:       uint32(it.Quality),
-		Bound:         it.Bound,
-		Locked:        it.Locked,
-		ExpireAt:      it.ExpireAt,
-		ObtainTime:    it.ObtainTime,
-		CooldownGroup: tpl.CooldownGroup,
+		Uid:             int64(it.UID),
+		TemplateId:      it.TemplateID,
+		Count:           it.Count,
+		Slot:            slot,
+		BagType:         ret.BagType(it.BagType),
+		Category:        ret.ItemCategory(it.Category),
+		SubType:         uint32(it.SubType),
+		Quality:         uint32(it.Quality),
+		Bound:           it.Bound,
+		Locked:          it.Locked,
+		ExpireAt:        it.ExpireAt,
+		ObtainTime:      it.ObtainTime,
+		CooldownGroup:   tpl.CooldownGroup,
+		EnhanceLevel:    it.EnhanceLevel,
+		EnhanceBlessing: it.EnhanceBlessing,
+		AffixEffects:    append([]string(nil), it.AffixEffects...),
 	}
 }
 

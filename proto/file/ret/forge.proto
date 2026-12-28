@@ -1,0 +1,99 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/inventory.proto";
+import "ret/options.proto";
+
+// P6 M03: Equipment Crafting, Enhancement (Blessing Pity, No-Break) & Random Affixes (SkillModifier).
+
+message ForgeRecipeView {
+  string recipe_id = 1;
+  string name = 2;
+  uint64 output_template_id = 3;
+  int64 gold_cost = 4;
+  uint64 material_id = 5;
+  int32 material_count = 6;
+  int32 affix_slots = 7;
+  string pool_tag = 8;
+  bool bound_on_craft = 9;
+}
+
+message AffixPoolView {
+  string id = 1;
+  string name = 2;
+  string pool_tag = 3;
+  string effect_id = 4;
+  int32 weight = 5;
+  int32 rarity = 6;
+  string desc = 7;
+}
+
+message ListForgeRecipes {
+  message Request {}
+  message Reply {
+    repeated ForgeRecipeView recipes = 1;
+    repeated AffixPoolView affixes = 2;
+    int32 max_enhance_level = 3;
+    int32 max_blessing = 4;
+  }
+}
+
+message CraftEquipment {
+  message Request {
+    string recipe_id = 1;
+    string request_id = 2;
+  }
+  message Reply {
+    BagItemView item = 1;
+    int64 gold_spent = 2;
+    int32 material_spent = 3;
+    string ledger_tx_id = 4;
+  }
+}
+
+message EnhanceEquipment {
+  message Request {
+    int64 item_uid = 1;
+    string request_id = 2;
+  }
+  message Reply {
+    bool succeeded = 1;
+    bool guaranteed_by_blessing = 2;
+    BagItemView item = 3;
+    int64 gold_spent = 4;
+    int32 material_spent = 5;
+    int32 success_rate_bps = 6;
+    string ledger_tx_id = 7;
+  }
+}
+
+message ReforgeAffixes {
+  message Request {
+    int64 item_uid = 1;
+    string request_id = 2;
+  }
+  message Reply {
+    BagItemView item = 1;
+    int64 gold_spent = 2;
+    int32 material_spent = 3;
+    string ledger_tx_id = 4;
+  }
+}
+
+service ForgeService {
+  option (ret.service) = {id_min: 11900, id_max: 11999};
+
+  rpc ListForgeRecipes(ListForgeRecipes.Request) returns (ListForgeRecipes.Reply) {
+    option (ret.rpc) = {id: 11900, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+  rpc CraftEquipment(CraftEquipment.Request) returns (CraftEquipment.Reply) {
+    option (ret.rpc) = {id: 11901, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true};
+  }
+  rpc EnhanceEquipment(EnhanceEquipment.Request) returns (EnhanceEquipment.Reply) {
+    option (ret.rpc) = {id: 11902, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true};
+  }
+  rpc ReforgeAffixes(ReforgeAffixes.Request) returns (ReforgeAffixes.Reply) {
+    option (ret.rpc) = {id: 11903, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true};
+  }
+}

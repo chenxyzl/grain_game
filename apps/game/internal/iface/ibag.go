@@ -48,10 +48,11 @@ type IBag interface {
 	Cooldowns() map[string]int64
 	CooldownEndMs(group string) int64
 
-	// Queries & Equip collaboration.
+	// Queries & Equip/Forge collaboration.
 	ListBag(bagType BagType) []BagItem
 	GetItem(uid identity.ItemUID) (BagItem, bool)
 	CountByTemplate(templateID uint64) int32
 	TakeItem(uid identity.ItemUID) (BagItem, bool)
 	PutBackItem(item BagItem) error
+	UpdateBagItemMeta(uid identity.ItemUID, enhanceLevel, enhanceBlessing int32, affixEffects []string) (BagItem, bool)
 }

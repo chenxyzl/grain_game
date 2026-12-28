@@ -110,6 +110,18 @@ const (
 	CodeRaidNotCleared           int32 = 118007
 	CodeRaidRewardAlreadyClaimed int32 = 118008
 	CodeRaidServiceUnavailable   int32 = 118009
+
+	// Forge (Equipment Crafting, Enhancement Pity & Random Affixes, 119000..119099)
+	CodeForgeRecipeNotFound        int32 = 119001
+	CodeForgeItemNotEquippable     int32 = 119002
+	CodeForgeMaxEnhanceReached     int32 = 119003
+	CodeForgeInsufficientMaterials int32 = 119004
+	CodeForgeInsufficientGold      int32 = 119005
+	CodeForgePoolNotFound          int32 = 119006
+	CodeForgeItemLocked            int32 = 119007
+	CodeForgeLedgerFailed          int32 = 119008
+	CodeForgeBagFull               int32 = 119009
+	CodeForgeDuplicateRequest      int32 = 119010
 )
 
 // BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
@@ -269,4 +281,15 @@ var (
 	ErrRaidNotCleared           = New(CodeRaidNotCleared, "err.raid.not_cleared", "raid boss has not been defeated this week")
 	ErrRaidRewardAlreadyClaimed = New(CodeRaidRewardAlreadyClaimed, "err.raid.reward_claimed", "raid weekly reward already claimed")
 	ErrRaidServiceUnavailable   = New(CodeRaidServiceUnavailable, "err.raid.unavailable", "raid instance service unavailable")
+
+	ErrForgeRecipeNotFound        = New(CodeForgeRecipeNotFound, "err.forge.recipe_not_found", "forge recipe not found")
+	ErrForgeItemNotEquippable     = New(CodeForgeItemNotEquippable, "err.forge.not_equippable", "item cannot be enhanced or reforged")
+	ErrForgeMaxEnhanceReached     = New(CodeForgeMaxEnhanceReached, "err.forge.max_enhance", "equipment already at max enhancement level")
+	ErrForgeInsufficientMaterials = New(CodeForgeInsufficientMaterials, "err.forge.insufficient_materials", "insufficient forge materials")
+	ErrForgeInsufficientGold      = New(CodeForgeInsufficientGold, "err.forge.insufficient_gold", "insufficient gold for forge operation")
+	ErrForgePoolNotFound          = New(CodeForgePoolNotFound, "err.forge.pool_not_found", "affix pool not found for equipment slot")
+	ErrForgeItemLocked            = New(CodeForgeItemLocked, "err.forge.item_locked", "cannot reforge locked equipment")
+	ErrForgeLedgerFailed          = New(CodeForgeLedgerFailed, "err.forge.ledger_failed", "double-entry economy ledger commit failed")
+	ErrForgeBagFull               = New(CodeForgeBagFull, "err.forge.bag_full", "inventory is full for crafted equipment")
+	ErrForgeDuplicateRequest      = New(CodeForgeDuplicateRequest, "err.forge.duplicate_request", "duplicate forge request_id already processed")
 )

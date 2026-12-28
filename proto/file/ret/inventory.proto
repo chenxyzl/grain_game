@@ -34,6 +34,9 @@ message BagItemView {
   int64 expire_at = 11;
   int64 obtain_time = 12;
   string cooldown_group = 13;
+  int32 enhance_level = 14;
+  int32 enhance_blessing = 15;
+  repeated string affix_effects = 16;
 }
 
 message BagContainerView {

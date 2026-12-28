@@ -4,14 +4,17 @@ import "github.com/chenxyzl/gsgen/gsmodel"
 
 type CharItem struct {
 	gsmodel.DirtyModel `bson:"-"`
-	uid                int64  `bson:"uid"`
-	templateId         uint64 `bson:"templateId"`
-	count              int32  `bson:"count"`
-	bagType            int32  `bson:"bagType,omitempty"`
-	bound              bool   `bson:"bound,omitempty"`
-	locked             bool   `bson:"locked,omitempty"`
-	expireAt           int64  `bson:"expireAt,omitempty"`
-	obtainTime         int64  `bson:"obtainTime,omitempty"`
+	uid                int64                  `bson:"uid"`
+	templateId         uint64                 `bson:"templateId"`
+	count              int32                  `bson:"count"`
+	bagType            int32                  `bson:"bagType,omitempty"`
+	bound              bool                   `bson:"bound,omitempty"`
+	locked             bool                   `bson:"locked,omitempty"`
+	expireAt           int64                  `bson:"expireAt,omitempty"`
+	obtainTime         int64                  `bson:"obtainTime,omitempty"`
+	enhanceLevel       int32                  `bson:"enhanceLevel,omitempty"`
+	enhanceBlessing    int32                  `bson:"enhanceBlessing,omitempty"`
+	affixEffects       *gsmodel.DList[string] `bson:"affixEffects,omitempty"`
 }
 
 type CharQuest struct {

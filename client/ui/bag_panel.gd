@@ -181,8 +181,13 @@ func on_loaded(data: Dictionary):
 		if equip_slot_btns.has(skey):
 			var btn: Button = equip_slot_btns[skey]
 			if eq_by_slot.has(skey):
-				var tid: int = int(eq_by_slot[skey].get("template_id", 0))
-				btn.text = "[%s] %s   (点击卸下)" % [sname, item_display_name(tid)]
+				var eq_it: Dictionary = eq_by_slot[skey]
+				var tid: int = int(eq_it.get("template_id", 0))
+				var lv: int = int(eq_it.get("enhance_level", 0))
+				var aff_cnt: int = eq_it.get("affix_effects", []).size()
+				var enh_s := " +%d" % lv if lv > 0 else ""
+				var aff_s := " [%d词条]" % aff_cnt if aff_cnt > 0 else ""
+				btn.text = "[%s] %s%s%s   (点击卸下)" % [sname, item_display_name(tid), enh_s, aff_s]
 				btn.disabled = false
 			else:
 				btn.text = "[%s] 空 (未穿戴)" % sname
@@ -197,4 +202,8 @@ func on_loaded(data: Dictionary):
 			flags += "[锁]"
 		if bool(it.get("bound", false)):
 			flags += "[绑]"
-		bag_list.add_item("%s%s %s x%d" % [tag, flags, item_display_name(tid), cnt])
+		var lv: int = int(it.get("enhance_level", 0))
+		var aff_cnt: int = it.get("affix_effects", []).size()
+		var enh_s := " +%d" % lv if lv > 0 else ""
+		var aff_s := " [%d词条]" % aff_cnt if aff_cnt > 0 else ""
+		bag_list.add_item("%s%s %s%s%s x%d" % [tag, flags, item_display_name(tid), enh_s, aff_s, cnt])

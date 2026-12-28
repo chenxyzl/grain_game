@@ -19,4 +19,5 @@ type ClientCall struct {
 	IsInCombat        func(ctx context.Context) bool
 	SwitchWeapon      func(ctx context.Context, req *ret.SwitchWeapon_Request) (*ret.SwitchWeapon_Reply, error)
 	RaidProxy         RaidProxy
+	RecordForgeSink   func(ctx context.Context, txID, bizType string, goldSpent int64) error
 }

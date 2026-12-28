@@ -269,6 +269,7 @@ message CombatSyncLoadout {
   uint32 active_slot = 2;
   CombatLoadoutSlot primary = 3;
   CombatLoadoutSlot secondary = 4;
+  repeated string affix_effect_ids = 5; // P6 M03: Equipped item eff_affix_* SkillModifier/AttrModifier effects
 }
 
 message CombatSwitchWeaponReq {

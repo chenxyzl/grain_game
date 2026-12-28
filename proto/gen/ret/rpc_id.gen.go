@@ -99,6 +99,10 @@ const (
 	Rpc_InteractRaidMechanism  Rpc_Id = 11805 // RaidService.InteractRaidMechanism
 	Rpc_ClaimRaidWeeklyReward  Rpc_Id = 11806 // RaidService.ClaimRaidWeeklyReward
 	Rpc_GetRaidProgress        Rpc_Id = 11807 // RaidService.GetRaidProgress
+	Rpc_ListForgeRecipes       Rpc_Id = 11900 // ForgeService.ListForgeRecipes
+	Rpc_CraftEquipment         Rpc_Id = 11901 // ForgeService.CraftEquipment
+	Rpc_EnhanceEquipment       Rpc_Id = 11902 // ForgeService.EnhanceEquipment
+	Rpc_ReforgeAffixes         Rpc_Id = 11903 // ForgeService.ReforgeAffixes
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -194,6 +198,10 @@ var Rpc_Id_name = map[int32]string{
 	11805: "InteractRaidMechanism",
 	11806: "ClaimRaidWeeklyReward",
 	11807: "GetRaidProgress",
+	11900: "ListForgeRecipes",
+	11901: "CraftEquipment",
+	11902: "EnhanceEquipment",
+	11903: "ReforgeAffixes",
 }
 
 var Rpc_Id_value = map[string]int32{
@@ -289,6 +297,10 @@ var Rpc_Id_value = map[string]int32{
 	"InteractRaidMechanism":  11805,
 	"ClaimRaidWeeklyReward":  11806,
 	"GetRaidProgress":        11807,
+	"ListForgeRecipes":       11900,
+	"CraftEquipment":         11901,
+	"EnhanceEquipment":       11902,
+	"ReforgeAffixes":         11903,
 }
 
 func (x Rpc_Id) String() string {

@@ -33,11 +33,12 @@ type LoadoutSlot struct {
 	SwitchCooldown time.Duration
 }
 
-// WeaponLoadout 保存单个角色的双武器实时切武配置（归属单一 CombatActor 无锁持有）。
+// WeaponLoadout 保存单个角色的双武器实时切武配置与当前穿戴装备词条效果（归属单一 CombatActor 无锁持有）。
 type WeaponLoadout struct {
-	ActiveSlot uint32
-	Primary    LoadoutSlot
-	Secondary  LoadoutSlot
+	ActiveSlot     uint32
+	Primary        LoadoutSlot
+	Secondary      LoadoutSlot
+	AffixEffectIDs []string // P6 M03: 穿戴装备的 eff_affix_* 无限效果（SkillModifier / AttrModifiers）
 }
 
 // Active 返回当前激活槽位配置。
@@ -172,9 +173,9 @@ func (c *Engine) applyActiveLoadoutSlot(u *Unit, now time.Time) {
 		}
 	}
 
-	// 2. 构建新槽位需要常驻的心法被动与奇穴无限效果集合（保持确定性顺序）
-	wanted := make(map[string]bool, len(slot.EffectIDs))
-	ordered := make([]string, 0, len(slot.EffectIDs))
+	// 2. 构建新槽位需要常驻的心法被动、奇穴与当前穿戴装备词条无限效果集合（保持确定性顺序）
+	wanted := make(map[string]bool, len(slot.EffectIDs)+len(u.Loadout.AffixEffectIDs))
+	ordered := make([]string, 0, len(slot.EffectIDs)+len(u.Loadout.AffixEffectIDs))
 	addEff := func(eid string) {
 		if eid == "" || wanted[eid] {
 			return
@@ -183,6 +184,9 @@ func (c *Engine) applyActiveLoadoutSlot(u *Unit, now time.Time) {
 		ordered = append(ordered, eid)
 	}
 	for _, eid := range slot.EffectIDs {
+		addEff(eid)
+	}
+	for _, eid := range u.Loadout.AffixEffectIDs {
 		addEff(eid)
 	}
 	for _, sid := range slot.SkillIDs {
@@ -240,8 +244,9 @@ func cloneLoadoutSlot(s LoadoutSlot) LoadoutSlot {
 
 func cloneWeaponLoadout(l WeaponLoadout) WeaponLoadout {
 	return WeaponLoadout{
-		ActiveSlot: l.ActiveSlot,
-		Primary:    cloneLoadoutSlot(l.Primary),
-		Secondary:  cloneLoadoutSlot(l.Secondary),
+		ActiveSlot:     l.ActiveSlot,
+		Primary:        cloneLoadoutSlot(l.Primary),
+		Secondary:      cloneLoadoutSlot(l.Secondary),
+		AffixEffectIDs: append([]string(nil), l.AffixEffectIDs...),
 	}
 }

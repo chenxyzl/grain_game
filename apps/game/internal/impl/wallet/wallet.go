@@ -63,6 +63,13 @@ func (m *Wallet) emitCurrencyLog(txID string, c iface.CurrencyType, delta, befor
 	})
 }
 
+func (m *Wallet) HasTx(txID string) bool {
+	if txID == "" {
+		return false
+	}
+	return m.Data().GetSeenTx().Get(iface.EncodeBsonKey(txID))
+}
+
 func (m *Wallet) Credit(txID string, c iface.CurrencyType, amount int64) (int64, error) {
 	if amount <= 0 {
 		return 0, iface.ErrInvalidAmount

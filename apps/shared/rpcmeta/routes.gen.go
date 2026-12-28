@@ -1046,6 +1046,50 @@ var byID = map[int32]RouteSpec{
 		ImmediateFlush: false,
 		IsPush:         false,
 	},
+	11900: {
+		ID:             11900,
+		Name:           "ListForgeRecipes",
+		Service:        "ForgeService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      true,
+		ImmediateFlush: false,
+		IsPush:         false,
+	},
+	11901: {
+		ID:             11901,
+		Name:           "CraftEquipment",
+		Service:        "ForgeService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      false,
+		ImmediateFlush: true,
+		IsPush:         false,
+	},
+	11902: {
+		ID:             11902,
+		Name:           "EnhanceEquipment",
+		Service:        "ForgeService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      false,
+		ImmediateFlush: true,
+		IsPush:         false,
+	},
+	11903: {
+		ID:             11903,
+		Name:           "ReforgeAffixes",
+		Service:        "ForgeService",
+		Target:         ret.RouteTarget_ROUTE_PLAYER,
+		TargetKind:     common.PlayerKind,
+		Auth:           ret.AuthScope_AUTH_CHARACTER,
+		Retryable:      false,
+		ImmediateFlush: true,
+		IsPush:         false,
+	},
 }
 
 var allSpecs = []RouteSpec{
@@ -1140,6 +1184,10 @@ var allSpecs = []RouteSpec{
 	byID[11805],
 	byID[11806],
 	byID[11807],
+	byID[11900],
+	byID[11901],
+	byID[11902],
+	byID[11903],
 }
 
 // Lookup returns the generated RouteSpec for an external RPC ID.

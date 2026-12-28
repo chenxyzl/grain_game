@@ -2371,13 +2371,14 @@ func (x *CombatLoadoutSlot) GetSwitchCooldownMs() int32 {
 }
 
 type CombatSyncLoadout struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Uid           uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
-	ActiveSlot    uint32                 `protobuf:"varint,2,opt,name=active_slot,json=activeSlot,proto3" json:"active_slot,omitempty"`
-	Primary       *CombatLoadoutSlot     `protobuf:"bytes,3,opt,name=primary,proto3" json:"primary,omitempty"`
-	Secondary     *CombatLoadoutSlot     `protobuf:"bytes,4,opt,name=secondary,proto3" json:"secondary,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Uid            uint64                 `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	ActiveSlot     uint32                 `protobuf:"varint,2,opt,name=active_slot,json=activeSlot,proto3" json:"active_slot,omitempty"`
+	Primary        *CombatLoadoutSlot     `protobuf:"bytes,3,opt,name=primary,proto3" json:"primary,omitempty"`
+	Secondary      *CombatLoadoutSlot     `protobuf:"bytes,4,opt,name=secondary,proto3" json:"secondary,omitempty"`
+	AffixEffectIds []string               `protobuf:"bytes,5,rep,name=affix_effect_ids,json=affixEffectIds,proto3" json:"affix_effect_ids,omitempty"` // P6 M03: Equipped item eff_affix_* SkillModifier/AttrModifier effects
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CombatSyncLoadout) Reset() {
@@ -2434,6 +2435,13 @@ func (x *CombatSyncLoadout) GetPrimary() *CombatLoadoutSlot {
 func (x *CombatSyncLoadout) GetSecondary() *CombatLoadoutSlot {
 	if x != nil {
 		return x.Secondary
+	}
+	return nil
+}
+
+func (x *CombatSyncLoadout) GetAffixEffectIds() []string {
+	if x != nil {
+		return x.AffixEffectIds
 	}
 	return nil
 }
@@ -7830,13 +7838,14 @@ const file_inner_world_proto_rawDesc = "" +
 	"\n" +
 	"effect_ids\x18\x04 \x03(\tR\teffectIds\x12&\n" +
 	"\x0fswitch_skill_id\x18\x05 \x01(\rR\rswitchSkillId\x12,\n" +
-	"\x12switch_cooldown_ms\x18\x06 \x01(\x05R\x10switchCooldownMs\"\xb2\x01\n" +
+	"\x12switch_cooldown_ms\x18\x06 \x01(\x05R\x10switchCooldownMs\"\xdc\x01\n" +
 	"\x11CombatSyncLoadout\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1f\n" +
 	"\vactive_slot\x18\x02 \x01(\rR\n" +
 	"activeSlot\x122\n" +
 	"\aprimary\x18\x03 \x01(\v2\x18.inner.CombatLoadoutSlotR\aprimary\x126\n" +
-	"\tsecondary\x18\x04 \x01(\v2\x18.inner.CombatLoadoutSlotR\tsecondary\"\xa6\x01\n" +
+	"\tsecondary\x18\x04 \x01(\v2\x18.inner.CombatLoadoutSlotR\tsecondary\x12(\n" +
+	"\x10affix_effect_ids\x18\x05 \x03(\tR\x0eaffixEffectIds\"\xa6\x01\n" +
 	"\x15CombatSwitchWeaponReq\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12\x1f\n" +
 	"\vtarget_slot\x18\x02 \x01(\rR\n" +

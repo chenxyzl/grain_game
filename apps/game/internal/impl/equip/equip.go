@@ -45,17 +45,20 @@ func (m *Equip) toBagItem(eq *model.CharItem) iface.BagItem {
 		bt = tpl.ResolvedBagType()
 	}
 	return iface.BagItem{
-		UID:        identity.ItemUID(eq.GetUid()),
-		TemplateID: eq.GetTemplateId(),
-		Count:      eq.GetCount(),
-		BagType:    bt,
-		Category:   tpl.ResolvedCategory(),
-		SubType:    tpl.ResolvedSubType(),
-		Quality:    tpl.Quality,
-		Bound:      eq.GetBound(),
-		Locked:     eq.GetLocked(),
-		ExpireAt:   eq.GetExpireAt(),
-		ObtainTime: eq.GetObtainTime(),
+		UID:             identity.ItemUID(eq.GetUid()),
+		TemplateID:      eq.GetTemplateId(),
+		Count:           eq.GetCount(),
+		BagType:         bt,
+		Category:        tpl.ResolvedCategory(),
+		SubType:         tpl.ResolvedSubType(),
+		Quality:         tpl.Quality,
+		Bound:           eq.GetBound(),
+		Locked:          eq.GetLocked(),
+		ExpireAt:        eq.GetExpireAt(),
+		ObtainTime:      eq.GetObtainTime(),
+		EnhanceLevel:    eq.GetEnhanceLevel(),
+		EnhanceBlessing: eq.GetEnhanceBlessing(),
+		AffixEffects:    eq.AffixEffectsSlice(),
 	}
 }
 
@@ -101,6 +104,15 @@ func (m *Equip) Equip(itemUID identity.ItemUID) (iface.EquipSlot, error) {
 	ci.SetLocked(taken.Locked)
 	ci.SetExpireAt(taken.ExpireAt)
 	ci.SetObtainTime(taken.ObtainTime)
+	if taken.EnhanceLevel > 0 {
+		ci.SetEnhanceLevel(taken.EnhanceLevel)
+	}
+	if taken.EnhanceBlessing > 0 {
+		ci.SetEnhanceBlessing(taken.EnhanceBlessing)
+	}
+	if len(taken.AffixEffects) > 0 {
+		ci.ReplaceAffixEffects(taken.AffixEffects)
+	}
 	em.Set(slotKey, ci)
 	if prev != nil {
 		_ = m.bag.PutBackItem(m.toBagItem(prev))
@@ -195,6 +207,47 @@ func (m *Equip) RemoveEquipped(itemUID identity.ItemUID, templateID uint64, coun
 	return removed, nil
 }
 
+func (m *Equip) GetEquippedByUID(uid identity.ItemUID) (iface.EquipSlot, iface.BagItem, bool) {
+	if uid <= 0 {
+		return iface.SlotNone, iface.BagItem{}, false
+	}
+	var foundSlot iface.EquipSlot
+	var foundItem iface.BagItem
+	found := false
+	m.Data().GetSlots().Range(func(slot string, eq *model.CharItem) bool {
+		if eq != nil && identity.ItemUID(eq.GetUid()) == uid {
+			foundSlot = iface.EquipSlot(slot)
+			foundItem = m.toBagItem(eq)
+			found = true
+			return false
+		}
+		return true
+	})
+	return foundSlot, foundItem, found
+}
+
+func (m *Equip) UpdateEquippedItemMeta(uid identity.ItemUID, enhanceLevel, enhanceBlessing int32, affixEffects []string) (iface.EquipSlot, iface.BagItem, bool) {
+	if uid <= 0 {
+		return iface.SlotNone, iface.BagItem{}, false
+	}
+	var foundSlot iface.EquipSlot
+	var updated iface.BagItem
+	found := false
+	m.Data().GetSlots().Range(func(slot string, eq *model.CharItem) bool {
+		if eq != nil && identity.ItemUID(eq.GetUid()) == uid {
+			eq.SetEnhanceLevel(enhanceLevel)
+			eq.SetEnhanceBlessing(enhanceBlessing)
+			eq.ReplaceAffixEffects(affixEffects)
+			foundSlot = iface.EquipSlot(slot)
+			updated = m.toBagItem(eq)
+			found = true
+			return false
+		}
+		return true
+	})
+	return foundSlot, updated, found
+}
+
 func (m *Equip) ListEquipped() map[iface.EquipSlot]iface.BagItem {
 	em := m.Data().GetSlots()
 	out := make(map[iface.EquipSlot]iface.BagItem, em.Len())
@@ -207,6 +260,34 @@ func (m *Equip) ListEquipped() map[iface.EquipSlot]iface.BagItem {
 	return out
 }
 
+// EquippedAffixEffects returns deduplicated, deterministically sorted eff_affix_* IDs across all equipped slots.
+func (m *Equip) EquippedAffixEffects() []string {
+	seen := make(map[string]bool)
+	var out []string
+	m.Data().GetSlots().Range(func(_ string, eq *model.CharItem) bool {
+		if eq == nil {
+			return true
+		}
+		for _, eid := range eq.AffixEffectsSlice() {
+			if eid != "" && !seen[eid] {
+				seen[eid] = true
+				out = append(out, eid)
+			}
+		}
+		return true
+	})
+	sort.Strings(out)
+	return out
+}
+
+func scaleEnhanceStat(base, enhanceLv int32) int32 {
+	if base <= 0 || enhanceLv <= 0 {
+		return base
+	}
+	mult := int64(iface.EnhanceBpsBase) + int64(enhanceLv)*int64(iface.EnhanceBonusBpsPerLevel)
+	return int32(int64(base) * mult / int64(iface.EnhanceBpsBase))
+}
+
 func (m *Equip) ComputeProfile(base iface.AttrProfile) iface.AttrProfile {
 	out := base
 	m.Data().GetSlots().Range(func(_ string, eq *model.CharItem) bool {
@@ -217,9 +298,10 @@ func (m *Equip) ComputeProfile(base iface.AttrProfile) iface.AttrProfile {
 		if !ok {
 			return true
 		}
-		out.MaxHP += tpl.BonusMaxHP
-		out.Attack += tpl.BonusAttack
-		out.Defense += tpl.BonusDefense
+		lv := eq.GetEnhanceLevel()
+		out.MaxHP += scaleEnhanceStat(tpl.BonusMaxHP, lv)
+		out.Attack += scaleEnhanceStat(tpl.BonusAttack, lv)
+		out.Defense += scaleEnhanceStat(tpl.BonusDefense, lv)
 		out.SpeedCm += tpl.BonusSpeedCm
 		if tpl.Slot == iface.SlotWeapon && tpl.WeaponModel > 0 {
 			out.WeaponModel = tpl.WeaponModel

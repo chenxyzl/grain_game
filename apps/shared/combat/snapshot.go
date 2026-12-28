@@ -671,10 +671,11 @@ func WeaponLoadoutToProto(uid uint64, l WeaponLoadout) *pbi.CombatSyncLoadout {
 		}
 	}
 	return &pbi.CombatSyncLoadout{
-		Uid:        uid,
-		ActiveSlot: l.ActiveSlot,
-		Primary:    toSlot(l.Primary),
-		Secondary:  toSlot(l.Secondary),
+		Uid:            uid,
+		ActiveSlot:     l.ActiveSlot,
+		Primary:        toSlot(l.Primary),
+		Secondary:      toSlot(l.Secondary),
+		AffixEffectIds: append([]string(nil), l.AffixEffectIDs...),
 	}
 }
 
@@ -697,8 +698,9 @@ func WeaponLoadoutFromProto(m *pbi.CombatSyncLoadout) WeaponLoadout {
 		}
 	}
 	return WeaponLoadout{
-		ActiveSlot: m.ActiveSlot,
-		Primary:    fromSlot(m.Primary),
-		Secondary:  fromSlot(m.Secondary),
+		ActiveSlot:     m.ActiveSlot,
+		Primary:        fromSlot(m.Primary),
+		Secondary:      fromSlot(m.Secondary),
+		AffixEffectIDs: append([]string(nil), m.AffixEffectIds...),
 	}
 }

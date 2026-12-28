@@ -10,6 +10,7 @@ import (
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/common"
+	"grain_game/apps/shared/economy"
 	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
@@ -40,12 +41,23 @@ var (
 type GameplayHub struct {
 	sys                 *grain.System
 	mail                *MailService
+	ledger              *economy.LedgerService
 	notifyPlayerDamaged func(ctx context.Context, worldID string, charID identity.CharacterID)
 	teleportPlayer      func(ctx context.Context, worldID string, charID identity.CharacterID, x, y int32, snap *pbi.AttrSnapshot) (*ret.Move_Reply, error)
 }
 
 func NewGameplayHub(mail *MailService) *GameplayHub {
 	return &GameplayHub{mail: mail}
+}
+
+// AttachLedger binds the E05 double-entry AssetLedger for zero-sum economy sink accounting (M03 Forge, etc.).
+func (h *GameplayHub) AttachLedger(ledger *economy.LedgerService) {
+	h.ledger = ledger
+}
+
+// Ledger returns the attached E05 double-entry AssetLedger (may be nil in lightweight unit tests).
+func (h *GameplayHub) Ledger() *economy.LedgerService {
+	return h.ledger
 }
 
 // AttachSystem binds the Grain system so Combat and SeasonRank route via lock-free cluster actors.
@@ -211,6 +223,10 @@ func (h *GameplayHub) BindPlayerRPCs(p *Player) {
 			})
 		}
 	})
+	// 穿戴/卸下含词条的装备时，自动实时同步 eff_affix_* 至 World CombatActor
+	giface.Subscribe(p, func(_ iface.EventEquipChanged) {
+		h.tellCombatLoadout(p)
+	})
 }
 
 func (h *GameplayHub) buildSkillProfileSync(p *Player) *pbi.CombatSyncSkillProfile {
@@ -244,10 +260,17 @@ func (h *GameplayHub) syncSkillProfile(ctx context.Context, p *Player) error {
 	return nil
 }
 
+func (h *GameplayHub) buildFullCombatLoadout(p *Player) combat.WeaponLoadout {
+	sectMod := giface.GetMust[iface.ISect](p)
+	equipMod := giface.GetMust[iface.IEquip](p)
+	loadout := sectMod.BuildCombatLoadout()
+	loadout.AffixEffectIDs = equipMod.EquippedAffixEffects()
+	return loadout
+}
+
 func (h *GameplayHub) tellCombatLoadout(p *Player) {
 	if ref, ok := h.combatRef(p.ServerID()); ok {
-		sectMod := giface.GetMust[iface.ISect](p)
-		ref.Tell(combat.WeaponLoadoutToProto(uint64(p.CharID()), sectMod.BuildCombatLoadout()))
+		ref.Tell(combat.WeaponLoadoutToProto(uint64(p.CharID()), h.buildFullCombatLoadout(p)))
 	}
 }
 
@@ -255,8 +278,7 @@ func (h *GameplayHub) syncCombatLoadout(ctx context.Context, p *Player) error {
 	if _, ok := h.combatRef(p.ServerID()); !ok {
 		return nil
 	}
-	sectMod := giface.GetMust[iface.ISect](p)
-	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, h.sys, p.ServerID(), combat.WeaponLoadoutToProto(uint64(p.CharID()), sectMod.BuildCombatLoadout()))
+	rep, err := meshctrl.AskCombatWithMeshRetry[*pbi.CombatOpReply](ctx, h.sys, p.ServerID(), combat.WeaponLoadoutToProto(uint64(p.CharID()), h.buildFullCombatLoadout(p)))
 	if err != nil {
 		return err
 	}
@@ -721,6 +743,20 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 			return rep.Result, nil
 		},
 		RaidProxy: newGameplayRaidProxy(h, p, serverID),
+		RecordForgeSink: func(ctx context.Context, txID, bizType string, goldSpent int64) error {
+			if h.ledger == nil || goldSpent <= 0 {
+				return nil
+			}
+			playerAcct := fmt.Sprintf("%s%d", economy.AccountPrefixPlayer, charID)
+			return h.ledger.Commit(ctx, &economy.LedgerTx{
+				TxID:    txID,
+				BizType: bizType,
+				Entries: []economy.LedgerLine{
+					{Account: playerAcct, Currency: economy.CurrencyGold, Delta: -goldSpent},
+					{Account: economy.AccountSystemSink, Currency: economy.CurrencyGold, Delta: goldSpent},
+				},
+			}, nil)
+		},
 	}
 }
 

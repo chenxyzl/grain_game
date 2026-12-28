@@ -56,6 +56,16 @@ const (
 
 	RaidMechHealSpring  = "heal_spring"  // 灵泉晶柱（显式 isSceneMechanism=true 有限回血，去奶妈合规）
 	RaidMechBreakPillar = "break_pillar" // 破盾符柱（削减 Boss 护盾与定力条触发破防处决）
+
+	// P6 M03 装备打造、强化精炼与随机词条配表常量
+	EffectPrefixAffix   = "eff_affix_"
+	ForgePoolWeapon     = "weapon"
+	ForgePoolArmor      = "armor"
+	ForgePoolBoots      = "boots"
+	ForgePoolAccessory  = "accessory"
+	MaxItemEnhanceLevel = int32(15)
+	MaxItemAffixSlots   = int32(3)
+	MaxEnhanceBlessing  = int32(100)
 )
 
 type StatePresetElem struct {

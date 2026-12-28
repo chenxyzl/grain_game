@@ -65,6 +65,22 @@ func BindCombatService[C any](d *Dispatcher[C], srv CombatServiceServer[C]) {
 	Handle(d, ret.Rpc_GetSkillProfile, srv.GetSkillProfile)
 }
 
+// ForgeServiceServer is the compile-time checked RPC contract for ForgeService (ret/forge.proto).
+type ForgeServiceServer[C any] interface {
+	ListForgeRecipes(ctx context.Context, call C, req *ret.ListForgeRecipes_Request) (*ret.ListForgeRecipes_Reply, error)
+	CraftEquipment(ctx context.Context, call C, req *ret.CraftEquipment_Request) (*ret.CraftEquipment_Reply, error)
+	EnhanceEquipment(ctx context.Context, call C, req *ret.EnhanceEquipment_Request) (*ret.EnhanceEquipment_Reply, error)
+	ReforgeAffixes(ctx context.Context, call C, req *ret.ReforgeAffixes_Request) (*ret.ReforgeAffixes_Reply, error)
+}
+
+// BindForgeService binds every RPC method of ForgeService onto d with zero reflection.
+func BindForgeService[C any](d *Dispatcher[C], srv ForgeServiceServer[C]) {
+	Handle(d, ret.Rpc_ListForgeRecipes, srv.ListForgeRecipes)
+	Handle(d, ret.Rpc_CraftEquipment, srv.CraftEquipment)
+	Handle(d, ret.Rpc_EnhanceEquipment, srv.EnhanceEquipment)
+	Handle(d, ret.Rpc_ReforgeAffixes, srv.ReforgeAffixes)
+}
+
 // HousingServiceServer is the compile-time checked RPC contract for HousingService (ret/housing.proto).
 type HousingServiceServer[C any] interface {
 	ClaimPlot(ctx context.Context, call C, req *ret.ClaimPlot_Request) (*ret.ClaimPlot_Reply, error)
@@ -318,6 +334,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(CombatServiceServer[C]); ok {
 		BindCombatService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(ForgeServiceServer[C]); ok {
+		BindForgeService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(HousingServiceServer[C]); ok {

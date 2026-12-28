@@ -351,4 +351,18 @@ func TestCombatTablesFailFastChecks(t *testing.T) {
 	if err := table.Reload(tmp10); err == nil || !strings.Contains(err.Error(), "unknown mechanicType") {
 		t.Fatalf("expected boss phase mechanicType guard error, got %v", err)
 	}
+
+	// 11. M03 Forge recipe output guard on 打造配方.xlsx (col C = outputTemplateId, row 7 -> 3010001 material MUST be rejected)
+	tmp11 := copyAll(t)
+	mutateCell(t, tmp11, "打造配方.xlsx", "打造配方", "C7", 3010001)
+	if err := table.Reload(tmp11); err == nil || !strings.Contains(err.Error(), "must be an equipment template") {
+		t.Fatalf("expected forge recipe equipment output guard error, got %v", err)
+	}
+
+	// 12. M03 Affix pool prefix guard on 词条池.xlsx (col D = effectId, row 7 -> eff_slash_dmg MUST be rejected)
+	tmp12 := copyAll(t)
+	mutateCell(t, tmp12, "词条池.xlsx", "词条池", "D7", "eff_slash_dmg")
+	if err := table.Reload(tmp12); err == nil || !strings.Contains(err.Error(), "must start with") {
+		t.Fatalf("expected affix pool effectId prefix guard error, got %v", err)
+	}
 }

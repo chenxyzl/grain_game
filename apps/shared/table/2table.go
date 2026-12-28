@@ -20,4 +20,6 @@ type Table struct {
 	AcupointTable     *acupointTable     `file:"奇穴.xlsx;奇穴"`
 	RaidTable         *raidTable         `file:"副本.xlsx;副本"`
 	BossPhaseTable    *bossPhaseTable    `file:"Boss阶段.xlsx;Boss阶段"`
+	ForgeRecipeTable  *forgeRecipeTable  `file:"打造配方.xlsx;打造配方"`
+	AffixPoolTable    *affixPoolTable    `file:"词条池.xlsx;词条池"`
 }
