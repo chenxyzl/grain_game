@@ -68,19 +68,27 @@ func BindCityService[C any](d *Dispatcher[C], srv CityServiceServer[C]) {
 // CombatServiceServer is the compile-time checked RPC contract for CombatService (ret/combat.proto).
 type CombatServiceServer[C any] interface {
 	LearnSkill(ctx context.Context, call C, req *ret.LearnSkill_Request) (*ret.LearnSkill_Reply, error)
+	SelectTarget(ctx context.Context, call C, req *ret.SelectTarget_Request) (*ret.SelectTarget_Reply, error)
+	CastSkill(ctx context.Context, call C, req *ret.CastSkill_Request) (*ret.CastSkill_Reply, error)
+	Respawn(ctx context.Context, call C, req *ret.Respawn_Request) (*ret.Respawn_Reply, error)
 	SwitchInstance(ctx context.Context, call C, req *ret.SwitchInstance_Request) (*ret.SwitchInstance_Reply, error)
 	SaveSkillChain(ctx context.Context, call C, req *ret.SaveSkillChain_Request) (*ret.SaveSkillChain_Reply, error)
 	SetTalents(ctx context.Context, call C, req *ret.SetTalents_Request) (*ret.SetTalents_Reply, error)
 	GetSkillProfile(ctx context.Context, call C, req *ret.GetSkillProfile_Request) (*ret.GetSkillProfile_Reply, error)
+	CombatAction(ctx context.Context, call C, req *ret.CombatAction_Request) (*ret.CombatAction_Reply, error)
 }
 
 // BindCombatService binds every RPC method of CombatService onto d with zero reflection.
 func BindCombatService[C any](d *Dispatcher[C], srv CombatServiceServer[C]) {
 	Handle(d, ret.Rpc_LearnSkill, srv.LearnSkill)
+	Handle(d, ret.Rpc_SelectTarget, srv.SelectTarget)
+	Handle(d, ret.Rpc_CastSkill, srv.CastSkill)
+	Handle(d, ret.Rpc_Respawn, srv.Respawn)
 	Handle(d, ret.Rpc_SwitchInstance, srv.SwitchInstance)
 	Handle(d, ret.Rpc_SaveSkillChain, srv.SaveSkillChain)
 	Handle(d, ret.Rpc_SetTalents, srv.SetTalents)
 	Handle(d, ret.Rpc_GetSkillProfile, srv.GetSkillProfile)
+	Handle(d, ret.Rpc_CombatAction, srv.CombatAction)
 }
 
 // ForgeServiceServer is the compile-time checked RPC contract for ForgeService (ret/forge.proto).
@@ -275,6 +283,7 @@ type SectServiceServer[C any] interface {
 	SaveAcupointPreset(ctx context.Context, call C, req *ret.SaveAcupointPreset_Request) (*ret.SaveAcupointPreset_Reply, error)
 	ApplyAcupointPreset(ctx context.Context, call C, req *ret.ApplyAcupointPreset_Request) (*ret.ApplyAcupointPreset_Reply, error)
 	ClaimSectDaily(ctx context.Context, call C, req *ret.ClaimSectDaily_Request) (*ret.ClaimSectDaily_Reply, error)
+	SwitchWeapon(ctx context.Context, call C, req *ret.SwitchWeapon_Request) (*ret.SwitchWeapon_Reply, error)
 }
 
 // BindSectService binds every RPC method of SectService onto d with zero reflection.
@@ -287,6 +296,7 @@ func BindSectService[C any](d *Dispatcher[C], srv SectServiceServer[C]) {
 	Handle(d, ret.Rpc_SaveAcupointPreset, srv.SaveAcupointPreset)
 	Handle(d, ret.Rpc_ApplyAcupointPreset, srv.ApplyAcupointPreset)
 	Handle(d, ret.Rpc_ClaimSectDaily, srv.ClaimSectDaily)
+	Handle(d, ret.Rpc_SwitchWeapon, srv.SwitchWeapon)
 }
 
 // SocialServiceServer is the compile-time checked RPC contract for SocialService (ret/social.proto).
@@ -329,6 +339,16 @@ func BindTradeService[C any](d *Dispatcher[C], srv TradeServiceServer[C]) {
 	Handle(d, ret.Rpc_CancelAuction, srv.CancelAuction)
 	Handle(d, ret.Rpc_BuyoutAuction, srv.BuyoutAuction)
 	Handle(d, ret.Rpc_DirectTrade, srv.DirectTrade)
+}
+
+// WorldSyncServiceServer is the compile-time checked RPC contract for WorldSyncService (ret/move.proto).
+type WorldSyncServiceServer[C any] interface {
+	Move(ctx context.Context, call C, req *ret.Move_Request) (*ret.Move_Reply, error)
+}
+
+// BindWorldSyncService binds every RPC method of WorldSyncService onto d with zero reflection.
+func BindWorldSyncService[C any](d *Dispatcher[C], srv WorldSyncServiceServer[C]) {
+	Handle(d, ret.Rpc_Move, srv.Move)
 }
 
 // BindAuto automatically discovers and binds every generated *ServiceServer[C] interface
@@ -412,6 +432,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(TradeServiceServer[C]); ok {
 		BindTradeService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(WorldSyncServiceServer[C]); ok {
+		BindWorldSyncService(d, srv)
 		bound++
 	}
 	return bound

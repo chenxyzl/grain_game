@@ -53,16 +53,40 @@ func makeFile(name string, services ...*descriptorpb.ServiceDescriptorProto) *de
 }
 
 func TestCollectEntriesValidNonOverlappingRanges(t *testing.T) {
+	avatarMethod := makeMethod("SwitchWeapon", 10101)
+	proto.SetExtension(avatarMethod.Options, ret.E_Rpc, &ret.RpcOption{
+		Id:     10101,
+		Target: ret.RouteTarget_ROUTE_AVATAR,
+		Auth:   ret.AuthScope_AUTH_CHARACTER,
+	})
+	gateMethod := makeMethod("Heartbeat", 10002)
+	proto.SetExtension(gateMethod.Options, ret.E_Rpc, &ret.RpcOption{
+		Id:     10002,
+		Target: ret.RouteTarget_ROUTE_GATE,
+		Auth:   ret.AuthScope_AUTH_PUBLIC,
+	})
+	pushMethod := makeMethod("NotifyPush", 10003)
+	proto.SetExtension(pushMethod.Options, ret.E_Rpc, &ret.RpcOption{
+		Id:     10003,
+		Target: ret.RouteTarget_ROUTE_PLAYER,
+		IsPush: true,
+	})
 	fds := makeFileSet(
-		makeFile("ret/a.proto", makeService("AlphaService", 10000, 10099, makeMethod("Foo", 10000), makeMethod("Bar", 10001))),
-		makeFile("ret/b.proto", makeService("BetaService", 10100, 10199, makeMethod("Baz", 10100))),
+		makeFile("ret/a.proto", makeService("AlphaService", 10000, 10099, makeMethod("Foo", 10000), makeMethod("Bar", 10001), gateMethod, pushMethod)),
+		makeFile("ret/b.proto", makeService("BetaService", 10100, 10199, makeMethod("Baz", 10100), avatarMethod)),
 	)
 	entries, services, err := collectEntries(fds)
 	if err != nil {
 		t.Fatalf("expected valid descriptor set, got err: %v", err)
 	}
-	if len(entries) != 3 || len(services) != 2 {
+	if len(entries) != 6 || len(services) != 2 {
 		t.Fatalf("unexpected counts: entries=%d services=%d", len(entries), len(services))
+	}
+	if len(services[0].Methods) != 2 {
+		t.Fatalf("expected gate/push methods excluded from AlphaService, got %d", len(services[0].Methods))
+	}
+	if len(services[1].Methods) != 2 {
+		t.Fatalf("expected ROUTE_AVATAR method included in BetaService for Player fallback binding, got %d", len(services[1].Methods))
 	}
 }
 

@@ -293,6 +293,9 @@ func startCombatTestHub(t *testing.T, respawnDelay time.Duration) (*GameplayHub,
 		grain.WithKind(common.CombatKind, func() grain.Actor {
 			return &testCombatActor{respawnDelay: respawnDelay}
 		}),
+		grain.WithKind(common.WorldScopedKind(common.DefaultWorldID, common.CombatKind), func() grain.Actor {
+			return &testCombatActor{respawnDelay: respawnDelay}
+		}),
 		grain.WithKind(common.NPCKind, func() grain.Actor {
 			return &recordingNPCActor{mu: &mu, events: &events}
 		}),

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"grain_game/apps/game/internal/iface"
 	"grain_game/apps/game/internal/impl/bag"
+	"grain_game/apps/shared/combat"
 	"grain_game/apps/shared/giface"
 	"grain_game/apps/shared/identity"
 	"grain_game/apps/shared/table"
@@ -480,6 +481,10 @@ func TestInventoryRPCUseItemHealAndBuffEndToEndWithWorldCombatActor(t *testing.T
 	if rep := call(ret.Rpc_UseItem, &ret.UseItem_Request{ItemUid: elixirUID, Count: 1}, &elixirOut); rep.Code != 0 || !elixirOut.BuffApplied || elixirOut.CooldownGroup != "elixir_atk" {
 		t.Fatalf("Fury Elixir RPC failed: rep=%+v out=%+v", rep, &elixirOut)
 	}
+
+	npc1Spawn := combat.MonsterSpawnPos(1)
+	hub.SyncMovement("", 9401, &ret.Move_Reply{X: npc1Spawn.X - 100, Y: npc1Spawn.Y, NonCombat: false})
+	waitCombatUnitRegistered(t, sys, 9401, false)
 
 	if rep := call(ret.Rpc_SelectTarget, &ret.SelectTarget_Request{TargetId: 1, Npc: true}, nil); rep.Code != 0 {
 		t.Fatalf("select npc failed: %+v", rep)

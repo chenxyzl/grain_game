@@ -13,6 +13,7 @@ import (
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/errcode"
 	"grain_game/apps/shared/giface"
+	"grain_game/apps/shared/meshctrl"
 	"grain_game/apps/shared/rpcmeta"
 	"grain_game/apps/shared/table"
 	"grain_game/apps/shared/world"
@@ -311,12 +312,13 @@ func TestM01SectInCombatGuardAndSwitchWeaponIntegration(t *testing.T) {
 		t.Fatalf("SaveAcupointPreset failed: %d %s", rep.Code, rep.Msg)
 	}
 
-	combatRef, err := sys.ClusterRef(common.CombatKind, common.DefaultWorldID)
+	combatRef, err := meshctrl.CombatRef(sys, p.ServerID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	combatRef.Tell(&pbi.CombatUpsertUnit{Uid: 66002, X: 3000, Y: 0, NonCombat: false, UpdatePosOnly: true})
-	combatRef.Tell(&pbi.CombatUpsertUnit{Uid: 1, Npc: true, X: 3150, Y: 0, NonCombat: false, UpdatePosOnly: true})
+	// Place both units outside the ±3200cm safe zone so CastSkill can enter combat.
+	combatRef.Tell(&pbi.CombatUpsertUnit{Uid: 66002, X: 3800, Y: 0, NonCombat: false, UpdatePosOnly: true})
+	combatRef.Tell(&pbi.CombatUpsertUnit{Uid: 1, Npc: true, X: 3950, Y: 0, NonCombat: false, UpdatePosOnly: true})
 
 	var selRep ret.SelectTarget_Reply
 	if rep := callPlayerRPC(t, hub, p, int32(ret.Rpc_SelectTarget), &ret.SelectTarget_Request{TargetId: 1, Npc: true}, &selRep); rep.Code != 0 {

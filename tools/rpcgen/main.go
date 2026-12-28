@@ -170,7 +170,8 @@ func collectEntries(fds *descriptorpb.FileDescriptorSet) ([]rpcEntry, []serviceG
 				list = append(list, e)
 
 				// Only include non-push, non-Gate-only methods in backend ServiceServer interfaces.
-				if !e.IsPush && e.Target != ret.RouteTarget_ROUTE_GATE && e.Target != ret.RouteTarget_ROUTE_AVATAR {
+				// ROUTE_AVATAR methods are included so PlayerActor automatically binds its DirectMove:false fallback handlers via BindAuto.
+				if !e.IsPush && e.Target != ret.RouteTarget_ROUTE_GATE {
 					sg := svcMap[e.Service]
 					if sg == nil {
 						sg = &serviceGroup{Name: e.Service, File: e.File}

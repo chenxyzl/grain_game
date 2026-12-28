@@ -1,5 +1,7 @@
 extends RefCounted
-# 3D 世界场景渲染、程序化起伏地形、安全区光幕与角色/武器/坐骑模型构建模块。
+# 3D 世界场景渲染、程序化起伏地形、安全区光幕以及国风武侠程序化兜底模型构建模块。
+
+const AssetCatalog = preload("res://asset_catalog.gd")
 
 const SAFE_ZONE_HALF_M := 32.0
 const PLAZA_RADIUS_M := 12.0
@@ -14,16 +16,16 @@ static func terrain_height(x: float, z: float) -> float:
 	return (sin(x * 0.09) * cos(z * 0.09) + 0.5 * sin((x + z) * 0.05)) * 1.2 * blend
 
 static func faction_color(faction: int, is_npc: bool) -> Color:
-	if is_npc or faction == 3:
+	if is_npc or faction == AssetCatalog.FACTION_HOSTILE:
 		return Color("dd6b20")
-	if faction == 2:
+	if faction == AssetCatalog.FACTION_EMBER:
 		return Color("c53030")
 	return Color("2b6cb0")
 
 static func faction_tag(faction: int, is_npc: bool) -> String:
-	if is_npc or faction == 3:
+	if is_npc or faction == AssetCatalog.FACTION_HOSTILE:
 		return "敌对"
-	if faction == 2:
+	if faction == AssetCatalog.FACTION_EMBER:
 		return "灰烬"
 	return "守望"
 
@@ -50,67 +52,85 @@ static func ring(parent: Node3D, radius: float, color: Color) -> MeshInstance3D:
 	shape.outer_radius = radius + 0.024
 	return mesh(parent, shape, Vector3.UP * 0.04, color)
 
-static func figure(parent: Node3D, color: Color, title: String) -> Node3D:
-	var body := Node3D.new()
-	parent.add_child(body)
-	var visual := Node3D.new()
-	visual.name = "VisualRoot"
-	body.add_child(visual)
+static func build_procedural_wuxia_humanoid(parent: Node3D, color: Color):
 	var cloak := CylinderMesh.new()
 	cloak.top_radius = 0.24
 	cloak.bottom_radius = 0.39
 	cloak.height = 1.05
-	var cloak_inst := mesh(visual, cloak, Vector3.UP * 0.69, color)
+	var cloak_inst := mesh(parent, cloak, Vector3.UP * 0.69, color)
 	cloak_inst.name = "CloakMesh"
 	var head := SphereMesh.new()
 	head.radius = 0.25
 	head.height = 0.52
-	mesh(visual, head, Vector3.UP * 1.44, Color("f4c9a0"))
+	mesh(parent, head, Vector3.UP * 1.44, Color("f4c9a0"))
 	var hat := CylinderMesh.new()
 	hat.top_radius = 0.035
-	hat.bottom_radius = 0.48
+	hat.bottom_radius = 0.50
 	hat.height = 0.29
-	mesh(visual, hat, Vector3.UP * 1.73, Color("473b38"))
-	box(visual, Vector3(0.53, 0.1, 0.53), Vector3.UP * 0.89, Color("efb963"))
-	box(visual, Vector3(0.16, 0.72, 0.09), Vector3(0, 0.82, 0.31), Color("9b4038"))
+	mesh(parent, hat, Vector3.UP * 1.73, Color("473b38"))
+	box(parent, Vector3(0.53, 0.1, 0.53), Vector3.UP * 0.89, Color("efb963"))
+	box(parent, Vector3(0.18, 0.78, 0.08), Vector3(0, 0.78, 0.31), Color("9b4038"))
 	for side in [-1, 1]:
-		box(visual, Vector3(0.17, 0.26, 0.24), Vector3(side * 0.14, 0.14, 0), Color("263434"))
-	var weapon_slot := Node3D.new()
-	weapon_slot.name = "WeaponSlot"
-	weapon_slot.position = Vector3(0.42, 0.92, -0.18)
-	visual.add_child(weapon_slot)
-	var mount_slot := Node3D.new()
-	mount_slot.name = "MountSlot"
-	body.add_child(mount_slot)
-	var label := Label3D.new()
-	label.name = "NameLabel"
-	label.text = title
-	label.position.y = 2.25
-	label.font_size = 44
-	label.outline_size = 12
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	body.add_child(label)
-	var r_inst := ring(body, 0.44, color)
-	r_inst.name = "RingMesh"
-	body.set_meta("weapon_model", -1)
-	body.set_meta("mount_id", -1)
-	body.set_meta("faction", -1)
-	return body
+		box(parent, Vector3(0.17, 0.26, 0.24), Vector3(side * 0.14, 0.14, 0), Color("263434"))
 
-static func rebuild_weapon_mesh(weapon_slot: Node3D, weapon_model: int):
+static func build_procedural_wolf(parent: Node3D, color: Color):
+	var torso := box(parent, Vector3(0.46, 0.42, 1.05), Vector3(0, 0.56, 0), Color("64748b").lerp(color, 0.25))
+	torso.name = "CloakMesh"
+	box(parent, Vector3(0.32, 0.30, 0.42), Vector3(0, 0.74, -0.62), Color("475569"))
+	box(parent, Vector3(0.18, 0.16, 0.24), Vector3(0, 0.66, -0.88), Color("334155"))
+	for side in [-1, 1]:
+		box(parent, Vector3(0.08, 0.16, 0.08), Vector3(side * 0.11, 0.94, -0.56), Color("334155"))
+		var eye := box(parent, Vector3(0.05, 0.05, 0.05), Vector3(side * 0.09, 0.77, -0.82), Color("fde047"))
+		var emat := StandardMaterial3D.new()
+		emat.albedo_color = Color("fde047")
+		emat.emission_enabled = true
+		emat.emission = Color("facc15")
+		emat.emission_energy_multiplier = 2.0
+		eye.material_override = emat
+	box(parent, Vector3(0.12, 0.12, 0.48), Vector3(0, 0.62, 0.68), Color("475569"))
+	for lx in [-0.15, 0.15]:
+		for lz in [-0.36, 0.36]:
+			box(parent, Vector3(0.11, 0.44, 0.11), Vector3(lx, 0.22, lz), Color("334155"))
+
+static func build_procedural_boss(parent: Node3D, color: Color):
+	var body := CylinderMesh.new()
+	body.top_radius = 0.56
+	body.bottom_radius = 0.78
+	body.height = 1.95
+	var body_inst := mesh(parent, body, Vector3.UP * 1.18, color.darkened(0.35))
+	body_inst.name = "CloakMesh"
+	for side in [-1, 1]:
+		box(parent, Vector3(0.45, 0.38, 0.48), Vector3(side * 0.74, 1.92, 0), Color("3f3f46"))
+		box(parent, Vector3(0.30, 0.52, 0.38), Vector3(side * 0.32, 0.26, 0), Color("18181b"))
+	var helm := SphereMesh.new()
+	helm.radius = 0.42
+	helm.height = 0.84
+	mesh(parent, helm, Vector3.UP * 2.48, Color("27272a"))
+	for side in [-1, 1]:
+		box(parent, Vector3(0.10, 0.46, 0.10), Vector3(side * 0.36, 2.88, -0.06), Color("d97706"))
+		var eye := box(parent, Vector3(0.10, 0.07, 0.08), Vector3(side * 0.15, 2.52, -0.38), Color("ef4444"))
+		var emat := StandardMaterial3D.new()
+		emat.albedo_color = Color("ef4444")
+		emat.emission_enabled = true
+		emat.emission = Color("dc2626")
+		emat.emission_energy_multiplier = 2.8
+		eye.material_override = emat
+
+static func rebuild_weapon_mesh(weapon_slot: Node3D, weapon_model: int, weapon_kind := ""):
 	for ch in weapon_slot.get_children():
 		ch.queue_free()
-	if weapon_model == 2:
+	var resolved_kind := weapon_kind if not weapon_kind.is_empty() else AssetCatalog.resolve_weapon_kind(weapon_model)
+	if resolved_kind == AssetCatalog.WEAPON_KIND_SWORD:
 		box(weapon_slot, Vector3(0.06, 0.26, 0.06), Vector3(0, -0.12, 0), Color("5a3d2b"))
 		box(weapon_slot, Vector3(0.28, 0.06, 0.08), Vector3(0, 0.02, 0), Color("c49a6c"))
-		var blade := box(weapon_slot, Vector3(0.09, 0.95, 0.03), Vector3(0, 0.52, 0), Color("d9e4ec"))
+		var blade := box(weapon_slot, Vector3(0.09, 0.98, 0.03), Vector3(0, 0.54, 0), Color("d9e4ec"))
 		var bmat := StandardMaterial3D.new()
 		bmat.albedo_color = Color("d9e4ec")
-		bmat.metallic = 0.75
-		bmat.roughness = 0.25
+		bmat.metallic = 0.78
+		bmat.roughness = 0.22
 		blade.material_override = bmat
 		weapon_slot.rotation_degrees = Vector3(-24, 0, -12)
-	elif weapon_model >= 5:
+	elif resolved_kind == AssetCatalog.WEAPON_KIND_GREATSWORD:
 		box(weapon_slot, Vector3(0.08, 0.34, 0.08), Vector3(0, -0.16, 0), Color("3c2415"))
 		box(weapon_slot, Vector3(0.42, 0.09, 0.11), Vector3(0, 0.04, 0), Color("f5b73b"))
 		var gblade := box(weapon_slot, Vector3(0.16, 1.38, 0.05), Vector3(0, 0.76, 0), Color("ffe082"))
@@ -123,6 +143,45 @@ static func rebuild_weapon_mesh(weapon_slot: Node3D, weapon_model: int):
 		gmat.emission_energy_multiplier = 1.6
 		gblade.material_override = gmat
 		weapon_slot.rotation_degrees = Vector3(-28, 0, -15)
+	elif resolved_kind == AssetCatalog.WEAPON_KIND_SPEAR:
+		var shaft := CylinderMesh.new()
+		shaft.top_radius = 0.032
+		shaft.bottom_radius = 0.036
+		shaft.height = 2.05
+		mesh(weapon_slot, shaft, Vector3(0, 0.55, 0), Color("5c3a21"))
+		var tassel := CylinderMesh.new()
+		tassel.top_radius = 0.09
+		tassel.bottom_radius = 0.04
+		tassel.height = 0.22
+		mesh(weapon_slot, tassel, Vector3(0, 1.46, 0), Color("dc2626"))
+		var tip := CylinderMesh.new()
+		tip.top_radius = 0.005
+		tip.bottom_radius = 0.075
+		tip.height = 0.42
+		var tip_inst := mesh(weapon_slot, tip, Vector3(0, 1.76, 0), Color("e2e8f0"))
+		var tmat := StandardMaterial3D.new()
+		tmat.albedo_color = Color("f1f5f9")
+		tmat.metallic = 0.88
+		tmat.roughness = 0.16
+		tip_inst.material_override = tmat
+		weapon_slot.rotation_degrees = Vector3(-18, 0, -10)
+	elif resolved_kind == AssetCatalog.WEAPON_KIND_STAFF:
+		var pole := CylinderMesh.new()
+		pole.top_radius = 0.036
+		pole.bottom_radius = 0.040
+		pole.height = 1.80
+		mesh(weapon_slot, pole, Vector3(0, 0.48, 0), Color("334155"))
+		var orb := SphereMesh.new()
+		orb.radius = 0.16
+		orb.height = 0.32
+		var orb_inst := mesh(weapon_slot, orb, Vector3(0, 1.48, 0), Color("7dd3fc"))
+		var omat := StandardMaterial3D.new()
+		omat.albedo_color = Color("bae6fd")
+		omat.emission_enabled = true
+		omat.emission = Color("38bdf8")
+		omat.emission_energy_multiplier = 2.4
+		orb_inst.material_override = omat
+		weapon_slot.rotation_degrees = Vector3(-14, 0, -8)
 
 static func rebuild_mount_mesh(mount_slot: Node3D, mount_id: int):
 	for ch in mount_slot.get_children():
@@ -137,41 +196,6 @@ static func rebuild_mount_mesh(mount_slot: Node3D, mount_id: int):
 	for lx in [-0.22, 0.22]:
 		for lz in [-0.55, 0.55]:
 			box(mount_slot, Vector3(0.14, 0.64, 0.14), Vector3(lx, 0.32, lz), Color("4f2d19"))
-
-static func apply_entity_visuals(body: Node3D, faction: int, is_npc: bool, weapon_model: int, mount_id: int, hp: int, max_hp: int, base_title: String):
-	if body == null:
-		return
-	var col := faction_color(faction, is_npc)
-	if int(body.get_meta("faction", -1)) != faction:
-		body.set_meta("faction", faction)
-		var cloak_node := body.get_node_or_null("VisualRoot/CloakMesh") as MeshInstance3D
-		if cloak_node != null and cloak_node.material_override is StandardMaterial3D:
-			(cloak_node.material_override as StandardMaterial3D).albedo_color = col
-		var ring_node := body.get_node_or_null("RingMesh") as MeshInstance3D
-		if ring_node != null and ring_node.material_override is StandardMaterial3D:
-			(ring_node.material_override as StandardMaterial3D).albedo_color = col
-	if int(body.get_meta("weapon_model", -1)) != weapon_model:
-		body.set_meta("weapon_model", weapon_model)
-		var wslot := body.get_node_or_null("VisualRoot/WeaponSlot") as Node3D
-		if wslot != null:
-			rebuild_weapon_mesh(wslot, weapon_model)
-	if int(body.get_meta("mount_id", -1)) != mount_id:
-		body.set_meta("mount_id", mount_id)
-		var mslot := body.get_node_or_null("MountSlot") as Node3D
-		if mslot != null:
-			rebuild_mount_mesh(mslot, mount_id)
-		var vroot := body.get_node_or_null("VisualRoot") as Node3D
-		if vroot != null:
-			vroot.position.y = 0.74 if mount_id > 0 else 0.0
-	var lbl := body.get_node_or_null("NameLabel") as Label3D
-	if lbl != null:
-		lbl.position.y = 3.0 if mount_id > 0 else 2.25
-		lbl.modulate = col.lightened(0.45)
-		var tag := faction_tag(faction, is_npc)
-		if max_hp > 0:
-			lbl.text = "[%s] %s\n%d/%d" % [tag, base_title, hp, max_hp]
-		else:
-			lbl.text = "[%s] %s" % [tag, base_title]
 
 static func _terrain_vertex_color(x: float, z: float, h: float) -> Color:
 	var dist := Vector2(x, z).length()

@@ -35,7 +35,7 @@ go test -race ./apps/...
 
 ### 当前单机可随时执行的复核项
 
-- **宿主机 Windows Godot 实机复核**：运行 `godot_console.exe --check-only`（全量 17 份 `.gd`）、`client/wire_test.gd`（11 组往返断言）以及联机目检 `K`/`X`/`P`/`N`/`U` 面板。
+- **宿主机 Windows Godot 实机复核**：`godot_console.exe --check-only`（全量 21 份 `.gd`，含 `asset_catalog.gd` / `entity_rig.gd` / `vfx_manager.gd` / `ui/combat_hud.gd`）与 `client/wire_test.gd`（11 组往返断言）均已在 Godot 4.8.stable 实测通过；图形窗口联机目检 `K`/`X`/`P`/`N`/`U` 面板及放入 VRM/Mixamo 资产按 [国风武侠美术与动作接入指南](client-wuxia-assets.md) 执行。
 
 ### 终期事项：WSL 单机环境暂无法执行的事项（最后执行）
 
