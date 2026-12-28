@@ -2,6 +2,7 @@ syntax = "proto3";
 package inner;
 option go_package = "grain_game/proto/gen/inner;pbi";
 
+import "ret/battlefield.proto";
 import "ret/combat.proto";
 import "ret/move.proto";
 import "ret/raid.proto";
@@ -242,6 +243,7 @@ message CombatPlayerEvent {
     HP_SYNC = 3;
     WEAPON_SWITCHED = 4;
     RAID_BOSS_CLEARED = 5;
+    BATTLEFIELD_SETTLED = 6;
   }
   Kind kind = 1;
   uint64 char_id = 2;
@@ -252,6 +254,11 @@ message CombatPlayerEvent {
   uint32 active_slot = 7;
   string raid_id = 8;
   string instance_id = 9;
+  string battle_id = 10;
+  bool won = 11;
+  int64 reward_gold = 12;
+  int64 season_score_delta = 13;
+  int64 guild_honor = 14;
 }
 
 // P6 M01: Dual-weapon martial loadout & acupoint synchronization between Game PlayerActor and World CombatActor.
@@ -841,3 +848,48 @@ message RaidOpReply {
 }
 
 message RaidTick {}
+
+// ============================================================================
+// P6 M04: World BattlefieldActor (Guild War & Faction Stronghold Siege)
+// ============================================================================
+
+message BattlefieldJoinReq {
+  string battle_id = 1;
+  string mode_id = 2;
+  uint64 char_id = 3;
+  uint32 faction = 4;
+  string guild_id = 5;
+  int32 max_hp = 6;
+  int32 attack = 7;
+  int32 defense = 8;
+}
+
+message BattlefieldLeaveReq {
+  string battle_id = 1;
+  uint64 char_id = 2;
+}
+
+message BattlefieldStateReq {
+  string battle_id = 1;
+}
+
+message BattlefieldMoveReq {
+  string battle_id = 1;
+  uint64 char_id = 2;
+  int32 target_x = 3;
+  int32 target_y = 4;
+  bool use_phase_step = 5;
+}
+
+message BattlefieldOpReply {
+  bool ok = 1;
+  int32 code = 2;
+  string msg = 3;
+  ret.BattlefieldStateView state = 4;
+  bool moved = 5;
+  bool phased_through = 6;
+  int32 x = 7;
+  int32 y = 8;
+}
+
+message BattlefieldTick {}

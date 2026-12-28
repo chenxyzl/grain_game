@@ -13,6 +13,7 @@ import (
 	"grain_game/apps/game/internal/impl/attr"
 	"grain_game/apps/game/internal/impl/bag"
 	"grain_game/apps/game/internal/impl/base"
+	"grain_game/apps/game/internal/impl/battlefield"
 	"grain_game/apps/game/internal/impl/equip"
 	"grain_game/apps/game/internal/impl/forge"
 	"grain_game/apps/game/internal/impl/mail"
@@ -103,6 +104,7 @@ func NewPlayer() *Player {
 	p.RegisterModule[iface.ISect](&sect.Sect{})
 	p.RegisterModule[iface.IRaid](&raid.Raid{})
 	p.RegisterModule[iface.IForge](&forge.Forge{})
+	p.RegisterModule[iface.IBattlefield](&battlefield.Battlefield{})
 	p.RegisterModule[iface.IAttr](&attr.Attr{})
 	p.RegisterModule[iface.IMails](&mail.Mails{})
 	p.RegisterModule[iface.IRedDot](&reddot.RedDot{})

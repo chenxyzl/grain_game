@@ -1,0 +1,117 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+// P6 M04: Guild War & Faction Stronghold Siege (3 Strongholds + Narrow Gate Chokepoint + 100-Player Mass Combat).
+
+message BattlefieldModeView {
+  string mode_id = 1;
+  string name = 2;
+  int32 max_players = 3;
+  int32 target_score = 4;
+  int32 duration_sec = 5;
+  int64 win_gold = 6;
+  int64 lose_gold = 7;
+  int64 win_season_score = 8;
+}
+
+message StrongholdView {
+  string id = 1;
+  string name = 2;
+  int32 x = 3;
+  int32 y = 4;
+  int32 radius_cm = 5;
+  uint32 owner_faction = 6;   // 0=Neutral, 1=Dawn, 2=Ember
+  int32 capture_progress = 7; // -100 (Ember) .. 0 (Neutral) .. +100 (Dawn)
+  int32 score_per_sec = 8;
+  int32 dawn_present = 9;
+  int32 ember_present = 10;
+}
+
+message BattlefieldStateView {
+  string battle_id = 1;
+  string mode_id = 2;
+  string mode_name = 3;
+  int32 dawn_score = 4;
+  int32 ember_score = 5;
+  int32 target_score = 6;
+  int32 remaining_sec = 7;
+  int32 dawn_players = 8;
+  int32 ember_players = 9;
+  int32 gate_blockers = 10;     // Number of fighters currently sealing the central 2.8m chokepoint gate
+  bool finished = 11;
+  uint32 winner_faction = 12;
+  repeated StrongholdView strongholds = 13;
+}
+
+message ListBattlefields {
+  message Request {}
+  message Reply {
+    repeated BattlefieldModeView modes = 1;
+  }
+}
+
+message JoinBattlefield {
+  message Request {
+    string battle_id = 1;
+    string mode_id = 2;
+    string guild_id = 3;
+  }
+  message Reply {
+    BattlefieldStateView state = 1;
+    int32 spawn_x = 2;
+    int32 spawn_y = 3;
+  }
+}
+
+message LeaveBattlefield {
+  message Request {}
+  message Reply {
+    bool left = 1;
+  }
+}
+
+message GetBattlefieldState {
+  message Request {}
+  message Reply {
+    bool in_battlefield = 1;
+    BattlefieldStateView state = 2;
+  }
+}
+
+message MoveBattlefieldUnit {
+  message Request {
+    int32 target_x = 1;
+    int32 target_y = 2;
+    bool use_phase_step = 3; // Activates short DefenseNoUnitCollision stealth dash to flank past gate blockers
+  }
+  message Reply {
+    bool moved = 1;
+    bool phased_through = 2;
+    int32 x = 3;
+    int32 y = 4;
+    BattlefieldStateView state = 5;
+  }
+}
+
+service BattlefieldService {
+  option (ret.service) = {id_min: 12000, id_max: 12099};
+
+  rpc ListBattlefields(ListBattlefields.Request) returns (ListBattlefields.Reply) {
+    option (ret.rpc) = {id: 12000, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+  rpc JoinBattlefield(JoinBattlefield.Request) returns (JoinBattlefield.Reply) {
+    option (ret.rpc) = {id: 12001, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc LeaveBattlefield(LeaveBattlefield.Request) returns (LeaveBattlefield.Reply) {
+    option (ret.rpc) = {id: 12002, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc GetBattlefieldState(GetBattlefieldState.Request) returns (GetBattlefieldState.Reply) {
+    option (ret.rpc) = {id: 12003, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+  rpc MoveBattlefieldUnit(MoveBattlefieldUnit.Request) returns (MoveBattlefieldUnit.Reply) {
+    option (ret.rpc) = {id: 12004, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+}

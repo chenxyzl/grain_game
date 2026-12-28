@@ -72,6 +72,40 @@ func TestCityNoPlayerCollisionHighCapacityAndStaticWallIntact(t *testing.T) {
 	}
 }
 
+func TestDungeonInstanceNoPlayerCollisionAndStaticObstacleIntact(t *testing.T) {
+	s := New()
+	s.SetInstanceMode(true)
+	s.policy = policy{
+		half: limit,
+		safe: 256,
+		low:  point{X: -3200, Y: -3200},
+		high: point{X: 3200, Y: 3200},
+		statics: world.NewStaticMap(
+			world.StaticObstacle{ID: "boss_pillar", Kind: world.ObstacleCircle, X: 8200, Y: 0, Radius: 40},
+		),
+		cityNoPlayerCollision: true,
+	}
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+	// 1. 副本战斗区 (8000, 0) 内：两名玩家可自由重叠/穿行（无玩家间碰撞，杜绝集合分摊互相卡位）
+	if _, err := s.move(&pbi.SceneMove{Uid: 101, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{}, HasSpawn: true, SpawnX: 8000, SpawnY: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.move(&pbi.SceneMove{Uid: 102, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{}, HasSpawn: true, SpawnX: 8100, SpawnY: 0}, now); err != nil {
+		t.Fatal(err)
+	}
+	repPass, err := s.move(&pbi.SceneMove{Uid: 102, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{Dx: -100, Dy: 0}}, now.Add(time.Second))
+	if err != nil || repPass.Blocked || repPass.X != 8000 {
+		t.Fatalf("expected dungeon instance players to have NO player-vs-player collision, got rep=%+v err=%v", repPass, err)
+	}
+
+	// 2. 副本内静态柱子/墙体仍严格阻挡玩家穿墙
+	repPillar, err := s.move(&pbi.SceneMove{Uid: 102, Revision: 1, SpeedCm: 600, Input: &ret.Move_Request{Dx: 200, Dy: 0}}, now.Add(2*time.Second))
+	if err != nil || !repPillar.Blocked {
+		t.Fatalf("expected static dungeon pillar to still block player movement, got rep=%+v err=%v", repPillar, err)
+	}
+}
+
 func TestRegionBroadcastIntervalSlowsInCityOnlyRegions(t *testing.T) {
 	r := &regionActor{
 		policy: policy{

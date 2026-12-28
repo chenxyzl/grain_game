@@ -23,6 +23,24 @@ func BindAccountService[C any](d *Dispatcher[C], srv AccountServiceServer[C]) {
 	Handle(d, ret.Rpc_LeaveWorld, srv.LeaveWorld)
 }
 
+// BattlefieldServiceServer is the compile-time checked RPC contract for BattlefieldService (ret/battlefield.proto).
+type BattlefieldServiceServer[C any] interface {
+	ListBattlefields(ctx context.Context, call C, req *ret.ListBattlefields_Request) (*ret.ListBattlefields_Reply, error)
+	JoinBattlefield(ctx context.Context, call C, req *ret.JoinBattlefield_Request) (*ret.JoinBattlefield_Reply, error)
+	LeaveBattlefield(ctx context.Context, call C, req *ret.LeaveBattlefield_Request) (*ret.LeaveBattlefield_Reply, error)
+	GetBattlefieldState(ctx context.Context, call C, req *ret.GetBattlefieldState_Request) (*ret.GetBattlefieldState_Reply, error)
+	MoveBattlefieldUnit(ctx context.Context, call C, req *ret.MoveBattlefieldUnit_Request) (*ret.MoveBattlefieldUnit_Reply, error)
+}
+
+// BindBattlefieldService binds every RPC method of BattlefieldService onto d with zero reflection.
+func BindBattlefieldService[C any](d *Dispatcher[C], srv BattlefieldServiceServer[C]) {
+	Handle(d, ret.Rpc_ListBattlefields, srv.ListBattlefields)
+	Handle(d, ret.Rpc_JoinBattlefield, srv.JoinBattlefield)
+	Handle(d, ret.Rpc_LeaveBattlefield, srv.LeaveBattlefield)
+	Handle(d, ret.Rpc_GetBattlefieldState, srv.GetBattlefieldState)
+	Handle(d, ret.Rpc_MoveBattlefieldUnit, srv.MoveBattlefieldUnit)
+}
+
 // CheckInServiceServer is the compile-time checked RPC contract for CheckInService (ret/checkin.proto).
 type CheckInServiceServer[C any] interface {
 	CheckIn(ctx context.Context, call C, req *ret.CheckIn_Request) (*ret.CheckIn_Reply, error)
@@ -322,6 +340,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	bound := 0
 	if srv, ok := impl.(AccountServiceServer[C]); ok {
 		BindAccountService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(BattlefieldServiceServer[C]); ok {
+		BindBattlefieldService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(CheckInServiceServer[C]); ok {

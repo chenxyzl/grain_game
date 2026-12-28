@@ -557,6 +557,90 @@ static func decode_enhance_equipment_reply(payload: PackedByteArray) -> Dictiona
 		"ledger_tx_id": decode_string(f.get(7, PackedByteArray())),
 	}
 
+static func join_battlefield_req(battle_id: String, mode_id: String, guild_id := "") -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, battle_id)
+	str_field(buf, 2, mode_id)
+	str_field(buf, 3, guild_id)
+	return buf
+
+static func move_battlefield_unit_req(target_x: int, target_y: int, use_phase_step := false) -> PackedByteArray:
+	var buf := PackedByteArray()
+	if target_x != 0:
+		field(buf, 1, target_x)
+	if target_y != 0:
+		field(buf, 2, target_y)
+	if use_phase_step:
+		field(buf, 3, 1)
+	return buf
+
+static func decode_list_battlefields_reply(payload: PackedByteArray) -> Array:
+	var f := new().decode(payload, true)
+	var out := []
+	for mraw in f.get(1, []):
+		var mf := new().decode(mraw)
+		out.append({
+			"mode_id": decode_string(mf.get(1, PackedByteArray())),
+			"name": decode_string(mf.get(2, PackedByteArray())),
+			"max_players": int(mf.get(3, 100)),
+			"target_score": int(mf.get(4, 1000)),
+			"duration_sec": int(mf.get(5, 600)),
+			"win_gold": int(mf.get(6, 0)),
+			"lose_gold": int(mf.get(7, 0)),
+			"win_season_score": int(mf.get(8, 0)),
+		})
+	return out
+
+static func decode_stronghold(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"id": decode_string(f.get(1, PackedByteArray())),
+		"name": decode_string(f.get(2, PackedByteArray())),
+		"x": signed(int(f.get(3, 0))),
+		"y": signed(int(f.get(4, 0))),
+		"radius_cm": int(f.get(5, 500)),
+		"owner_faction": int(f.get(6, 0)),
+		"capture_progress": signed(int(f.get(7, 0))),
+		"score_per_sec": int(f.get(8, 0)),
+		"dawn_present": int(f.get(9, 0)),
+		"ember_present": int(f.get(10, 0)),
+	}
+
+static func decode_battlefield_state(raw: PackedByteArray) -> Dictionary:
+	if raw.is_empty():
+		return {}
+	var f := new().decode(raw, true)
+	var first_str := func(tag: int) -> String:
+		var arr = f.get(tag, [])
+		if arr is Array and not arr.is_empty():
+			return decode_string(arr[arr.size() - 1])
+		return ""
+	var shs := []
+	for sraw in f.get(13, []):
+		shs.append(decode_stronghold(sraw))
+	return {
+		"battle_id": first_str.call(1),
+		"mode_id": first_str.call(2),
+		"mode_name": first_str.call(3),
+		"dawn_score": int(f.get(4, 0)),
+		"ember_score": int(f.get(5, 0)),
+		"target_score": int(f.get(6, 1000)),
+		"remaining_sec": int(f.get(7, 0)),
+		"dawn_players": int(f.get(8, 0)),
+		"ember_players": int(f.get(9, 0)),
+		"gate_blockers": int(f.get(10, 0)),
+		"finished": int(f.get(11, 0)) == 1,
+		"winner_faction": int(f.get(12, 0)),
+		"strongholds": shs,
+	}
+
+static func decode_battlefield_state_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"in_battlefield": int(f.get(1, 0)) == 1,
+		"state": decode_battlefield_state(f.get(2, PackedByteArray())),
+	}
+
 static func decode_bag_container(raw: PackedByteArray) -> Dictionary:
 	var f := new().decode(raw)
 	return {

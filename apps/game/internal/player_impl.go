@@ -334,6 +334,11 @@ func (s *Services) NewPlayer() grain.Actor {
 			giface.GetMust[iface.ISect](p).SyncActiveSlot(ev.ActiveSlot)
 		case pbi.CombatPlayerEvent_RAID_BOSS_CLEARED:
 			giface.GetMust[iface.IRaid](p).RecordBossClear(ev.RaidId, p.now().Unix())
+		case pbi.CombatPlayerEvent_BATTLEFIELD_SETTLED:
+			rewarded := giface.GetMust[iface.IBattlefield](p).OnBattlefieldSettled(ev.BattleId, ev.Won, ev.RewardGold, ev.SeasonScoreDelta, ev.GuildHonor)
+			if rewarded && ev.SeasonScoreDelta > 0 && s.gameplay != nil {
+				s.gameplay.ReportBattlefieldSeasonScore(p.CharID(), ev.BattleId, ev.SeasonScoreDelta)
+			}
 		}
 	})
 

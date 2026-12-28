@@ -21,6 +21,7 @@ const (
 	SchedulerKind    = "scheduler"
 	CombatKind         = "combat"
 	RaidKind           = "raid"
+	BattlefieldKind    = "battlefield"
 	NodeOpsAgentKind   = "node_ops_agent"
 	WorldBootstrapKind = "world_bootstrap"
 	MeshControllerKind = "mesh_controller"

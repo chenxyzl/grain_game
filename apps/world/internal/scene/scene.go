@@ -54,6 +54,22 @@ type Scene struct {
 	ghosts         map[world.ID]bool // Read-only remote ghost entities replicated from neighbor regions/cells
 	statics        *world.StaticMap
 	spatialEffects *RegionSpatialEffectManager
+	isInstance     bool // 副本/团本实例场景标志：为 true 时玩家间全面无碰撞（保留静态墙体与机关/动态障碍碰撞）
+}
+
+// SetInstanceMode 标记当前场景是否为副本/团本实例（副本内玩家间无碰撞）。
+func (s *Scene) SetInstanceMode(isInstance bool) { s.isInstance = isInstance }
+
+// IsInstanceMode 返回当前场景是否为副本/团本实例。
+func (s *Scene) IsInstanceMode() bool { return s.isInstance }
+
+func (s *Scene) skipPlayerCollision(uid world.ID, at point) bool {
+	if uid.NPC {
+		return false
+	}
+	// 规则：副本（isInstance）与安全区域（safe）的玩家间无碰撞；
+	// 野外战斗区与帮会战/阵营战场保留玩家碰撞体用于战术堵门。
+	return s.isInstance || (s.policy.cityNoPlayerCollision && s.safe(at))
 }
 
 func New() *Scene {
@@ -102,11 +118,8 @@ func (s *Scene) freeWithOptions(uid world.ID, a, b point, noUnitCollision bool) 
 	if noUnitCollision {
 		return true
 	}
-	if s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(a) && s.safe(b) {
-		return true
-	}
+	skipPvP := s.skipPlayerCollision(uid, b)
 	if s.soa != nil {
-		skipPvP := s.policy.cityNoPlayerCollision && !uid.NPC && s.safe(b)
 		return !s.soa.SegmentBlocked(uid, a.X, a.Y, b.X, b.Y, 2*Radius, skipPvP)
 	}
 	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
@@ -116,7 +129,7 @@ func (s *Scene) freeWithOptions(uid world.ID, a, b point, noUnitCollision bool) 
 		if id == uid {
 			return true
 		}
-		if s.policy.cityNoPlayerCollision && !uid.NPC && !id.NPC && s.safe(b) {
+		if skipPvP && !id.NPC {
 			return true
 		}
 		p := s.players[id]

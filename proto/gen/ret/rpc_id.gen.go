@@ -103,6 +103,11 @@ const (
 	Rpc_CraftEquipment         Rpc_Id = 11901 // ForgeService.CraftEquipment
 	Rpc_EnhanceEquipment       Rpc_Id = 11902 // ForgeService.EnhanceEquipment
 	Rpc_ReforgeAffixes         Rpc_Id = 11903 // ForgeService.ReforgeAffixes
+	Rpc_ListBattlefields       Rpc_Id = 12000 // BattlefieldService.ListBattlefields
+	Rpc_JoinBattlefield        Rpc_Id = 12001 // BattlefieldService.JoinBattlefield
+	Rpc_LeaveBattlefield       Rpc_Id = 12002 // BattlefieldService.LeaveBattlefield
+	Rpc_GetBattlefieldState    Rpc_Id = 12003 // BattlefieldService.GetBattlefieldState
+	Rpc_MoveBattlefieldUnit    Rpc_Id = 12004 // BattlefieldService.MoveBattlefieldUnit
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -202,6 +207,11 @@ var Rpc_Id_name = map[int32]string{
 	11901: "CraftEquipment",
 	11902: "EnhanceEquipment",
 	11903: "ReforgeAffixes",
+	12000: "ListBattlefields",
+	12001: "JoinBattlefield",
+	12002: "LeaveBattlefield",
+	12003: "GetBattlefieldState",
+	12004: "MoveBattlefieldUnit",
 }
 
 var Rpc_Id_value = map[string]int32{
@@ -301,6 +311,11 @@ var Rpc_Id_value = map[string]int32{
 	"CraftEquipment":         11901,
 	"EnhanceEquipment":       11902,
 	"ReforgeAffixes":         11903,
+	"ListBattlefields":       12000,
+	"JoinBattlefield":        12001,
+	"LeaveBattlefield":       12002,
+	"GetBattlefieldState":    12003,
+	"MoveBattlefieldUnit":    12004,
 }
 
 func (x Rpc_Id) String() string {

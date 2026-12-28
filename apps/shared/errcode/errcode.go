@@ -122,6 +122,16 @@ const (
 	CodeForgeLedgerFailed          int32 = 119008
 	CodeForgeBagFull               int32 = 119009
 	CodeForgeDuplicateRequest      int32 = 119010
+
+	// Battlefield (Guild War & Faction Stronghold Siege, 120000..120099)
+	CodeBattlefieldNotFound        int32 = 120001
+	CodeBattlefieldFull            int32 = 120002
+	CodeBattlefieldAlreadyFinished int32 = 120003
+	CodeBattlefieldNotInMatch      int32 = 120004
+	CodeBattlefieldInvalidFaction  int32 = 120005
+	CodeBattlefieldBlockedByGate   int32 = 120006
+	CodeBattlefieldUnavailable     int32 = 120007
+	CodeBattlefieldModeNotFound    int32 = 120008
 )
 
 // BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
@@ -292,4 +302,13 @@ var (
 	ErrForgeLedgerFailed          = New(CodeForgeLedgerFailed, "err.forge.ledger_failed", "double-entry economy ledger commit failed")
 	ErrForgeBagFull               = New(CodeForgeBagFull, "err.forge.bag_full", "inventory is full for crafted equipment")
 	ErrForgeDuplicateRequest      = New(CodeForgeDuplicateRequest, "err.forge.duplicate_request", "duplicate forge request_id already processed")
+
+	ErrBattlefieldNotFound        = New(CodeBattlefieldNotFound, "err.battlefield.not_found", "battlefield instance not found")
+	ErrBattlefieldFull            = New(CodeBattlefieldFull, "err.battlefield.full", "battlefield capacity reached")
+	ErrBattlefieldAlreadyFinished = New(CodeBattlefieldAlreadyFinished, "err.battlefield.finished", "battlefield match has already finished")
+	ErrBattlefieldNotInMatch      = New(CodeBattlefieldNotInMatch, "err.battlefield.not_in_match", "character is not inside a battlefield")
+	ErrBattlefieldInvalidFaction  = New(CodeBattlefieldInvalidFaction, "err.battlefield.invalid_faction", "invalid battlefield faction")
+	ErrBattlefieldBlockedByGate   = New(CodeBattlefieldBlockedByGate, "err.battlefield.blocked", "movement blocked by chokepoint gate wall or enemy collision body")
+	ErrBattlefieldUnavailable     = New(CodeBattlefieldUnavailable, "err.battlefield.unavailable", "battlefield service unavailable")
+	ErrBattlefieldModeNotFound    = New(CodeBattlefieldModeNotFound, "err.battlefield.mode_not_found", "battlefield mode not found")
 )

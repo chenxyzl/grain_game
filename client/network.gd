@@ -33,6 +33,8 @@ signal raid_state_updated(state: Dictionary)
 signal raid_progress_loaded(progress: Dictionary)
 signal forge_recipes_loaded(data: Dictionary)
 signal forge_result_received(msg: String)
+signal battlefields_loaded(modes: Array)
+signal battlefield_state_updated(state: Dictionary)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
@@ -532,6 +534,26 @@ func reforge_affixes(item_uid: int):
 	if joined and formal_mode and item_uid > 0:
 		send(RpcIDs.REFORGE_AFFIXES, Wire.forge_item_uid_req(item_uid))
 
+func list_battlefields():
+	if joined and formal_mode:
+		send(RpcIDs.LIST_BATTLEFIELDS)
+
+func join_battlefield(battle_id: String, mode_id := "guild_war", guild_id := ""):
+	if joined and formal_mode:
+		send(RpcIDs.JOIN_BATTLEFIELD, Wire.join_battlefield_req(battle_id, mode_id, guild_id))
+
+func leave_battlefield():
+	if joined and formal_mode:
+		send(RpcIDs.LEAVE_BATTLEFIELD)
+
+func get_battlefield_state():
+	if joined and formal_mode:
+		send(RpcIDs.GET_BATTLEFIELD_STATE)
+
+func move_battlefield_unit(target_x: int, target_y: int, use_phase_step := false):
+	if joined and formal_mode:
+		send(RpcIDs.MOVE_BATTLEFIELD_UNIT, Wire.move_battlefield_unit_req(target_x, target_y, use_phase_step))
+
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
 
@@ -920,6 +942,24 @@ func receive(buf: PackedByteArray):
 			forge_result_received.emit(msg)
 			gameplay_notice.emit(msg)
 			get_inventory()
+		RpcIDs.LIST_BATTLEFIELDS:
+			battlefields_loaded.emit(Wire.decode_list_battlefields_reply(payload))
+		RpcIDs.JOIN_BATTLEFIELD:
+			var f := wire.decode(payload)
+			var st := Wire.decode_battlefield_state(f.get(1, PackedByteArray()))
+			battlefield_state_updated.emit({"in_battlefield": not st.is_empty(), "state": st})
+			gameplay_notice.emit("已进入战场: %s" % str(st.get("mode_name", "")))
+		RpcIDs.LEAVE_BATTLEFIELD:
+			battlefield_state_updated.emit({"in_battlefield": false, "state": {}})
+			gameplay_notice.emit("已退出战场")
+		RpcIDs.GET_BATTLEFIELD_STATE:
+			battlefield_state_updated.emit(Wire.decode_battlefield_state_reply(payload))
+		RpcIDs.MOVE_BATTLEFIELD_UNIT:
+			var f := wire.decode(payload)
+			var st := Wire.decode_battlefield_state(f.get(5, PackedByteArray()))
+			battlefield_state_updated.emit({"in_battlefield": not st.is_empty(), "state": st})
+			if int(f.get(2, 0)) == 1:
+				gameplay_notice.emit("潜行穿人破阵成功! 已绕过城门防线")
 		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"

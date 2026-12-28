@@ -20,6 +20,7 @@ const (
 	CombatOverworldActorName = "overworld"
 	combatRegionActorPrefix  = "region:"
 	raidActorPrefix          = "raid:"
+	battlefieldActorPrefix   = "bf:"
 
 	charActorPrefix      = "c:"
 	partyActorPrefix     = "party:"
@@ -93,6 +94,18 @@ func RaidActorName(instanceID string) string {
 		return id
 	}
 	return raidActorPrefix + id
+}
+
+// BattlefieldActorName returns the canonical isolated actor name ("bf:<battleID>") for a World BattlefieldActor.
+func BattlefieldActorName(battleID string) string {
+	id := strings.TrimSpace(battleID)
+	if id == "" {
+		return ""
+	}
+	if strings.HasPrefix(id, battlefieldActorPrefix) {
+		return id
+	}
+	return battlefieldActorPrefix + id
 }
 
 // FormalCharActorName returns the canonical actor name ("c:<charID>") for character-owned actors.

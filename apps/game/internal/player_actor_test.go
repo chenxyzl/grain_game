@@ -126,8 +126,12 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 	if !ok || forgeMod == nil {
 		t.Fatal("expected IForge registered")
 	}
-	if got := len(p.Modules()); got != 14 {
-		t.Fatalf("expected 14 modules, got %d", got)
+	bfMod, ok := p.GetModule[iface.IBattlefield]()
+	if !ok || bfMod == nil {
+		t.Fatal("expected IBattlefield registered")
+	}
+	if got := len(p.Modules()); got != 15 {
+		t.Fatalf("expected 15 modules, got %d", got)
 	}
 
 	// Verify IMails works directly after OnInit (without redundant ensureInit calls)

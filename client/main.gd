@@ -9,6 +9,7 @@ const CityPanel = preload("res://ui/city_panel.gd")
 const SectPanel = preload("res://ui/sect_panel.gd")
 const RaidPanel = preload("res://ui/raid_panel.gd")
 const ForgePanel = preload("res://ui/forge_panel.gd")
+const BattlefieldPanel = preload("res://ui/battlefield_panel.gd")
 const OverlayPanels = preload("res://ui/overlay_panels.gd")
 
 var net := Network.new()
@@ -110,6 +111,7 @@ var city_ui: CityPanel
 var sect_ui: SectPanel
 var raid_ui: RaidPanel
 var forge_ui: ForgePanel
+var bf_ui: BattlefieldPanel
 var overlays: OverlayPanels
 
 const REMOTE_INTERP_DELAY_MS := 140
@@ -214,7 +216,7 @@ func _ready():
 	layer.add_child(hud)
 	var controls := Label.new()
 	controls.position = Vector2(18, 692)
-	controls.text = "WASD 移动 | Tab/左键 选目标 | 1-4 心法招式 | E弹反 Shift闪避 C残心 V受身 X易武 | K 门派 | P 团本 | N 锻造 | T 主城 | I 背包 | G 坐骑 | M 邮件 | Q 任务"
+	controls.text = "WASD 移动 | Tab/左键 选目标 | 1-4 招式 | E弹反 Shift闪避 C残心 V受身 X易武 | K门派 P团本 N锻造 U战场 T主城 I背包 G坐骑 M邮件 Q任务"
 	controls.add_theme_font_size_override("font_size", 13)
 	controls.add_theme_constant_override("outline_size", 5)
 	layer.add_child(controls)
@@ -236,6 +238,7 @@ func _ready():
 	)
 	raid_ui = RaidPanel.new(layer, net)
 	forge_ui = ForgePanel.new(layer, net)
+	bf_ui = BattlefieldPanel.new(layer, net)
 	auth_ui = AuthPanel.new(layer, net)
 
 	net.moved.connect(on_move)
@@ -268,6 +271,8 @@ func _ready():
 	net.forge_recipes_loaded.connect(func(d: Dictionary): forge_ui.on_recipes_loaded(d))
 	net.forge_result_received.connect(func(m: String): forge_ui.on_forge_result(m))
 	net.inventory_loaded.connect(func(d: Dictionary): forge_ui.on_inventory_updated(d))
+	net.battlefields_loaded.connect(func(ms: Array): bf_ui.on_modes_loaded(ms))
+	net.battlefield_state_updated.connect(func(st: Dictionary): bf_ui.on_state_updated(st))
 	net.gameplay_notice.connect(_on_gameplay_notice)
 	add_child(net)
 
@@ -1058,6 +1063,7 @@ func _close_all_panels():
 	sect_ui.close()
 	raid_ui.close()
 	forge_ui.close()
+	bf_ui.close()
 	overlays.close_debug()
 	overlays.close_sys_menu()
 	_close_build_mode()
@@ -1218,7 +1224,7 @@ func _input(event):
 			overlays.close_sys_menu()
 			get_viewport().set_input_as_handled()
 			return
-		if mail_ui.visible or bag_ui.visible or city_ui.visible or sect_ui.visible or raid_ui.visible or forge_ui.visible or overlays.debug_visible or build_mode:
+		if mail_ui.visible or bag_ui.visible or city_ui.visible or sect_ui.visible or raid_ui.visible or forge_ui.visible or bf_ui.visible or overlays.debug_visible or build_mode:
 			_close_all_panels()
 			get_viewport().set_input_as_handled()
 			return
@@ -1269,6 +1275,9 @@ func _unhandled_input(event):
 		KEY_N:
 			if net.joined and net.formal_mode:
 				forge_ui.toggle()
+		KEY_U:
+			if net.joined and net.formal_mode:
+				bf_ui.toggle()
 		KEY_X:
 			if net.joined and net.formal_mode and not combat_dead:
 				net.switch_weapon(WEAPON_SLOT_TOGGLE, hero.rotation.y)

@@ -87,6 +87,10 @@ func (a *regionActor) Started() error {
 		a.sceneID = addr.SceneID
 		a.feed.key = addr.Coord
 	}
+	// 非大世界主场景（sceneID != "overworld"）视为副本/团本实例，自动关闭玩家间碰撞体
+	if a.index != nil {
+		a.index.SetInstanceMode(a.sceneID != "" && a.sceneID != defaultRegionSceneID)
+	}
 	if sys := a.System(); sys != nil {
 		sys.Subscribe(a.Self(), &pbi.OpsRuntimeConfig{})
 		sys.Subscribe(a.Self(), &pbi.RegionInterestSync{})

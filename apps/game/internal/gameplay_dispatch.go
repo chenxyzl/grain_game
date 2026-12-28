@@ -93,6 +93,20 @@ func (h *GameplayHub) seasonRef() (*grain.ActorRef, bool) {
 	return ref, err == nil
 }
 
+// ReportBattlefieldSeasonScore forwards settled battlefield season points to the lock-free SeasonRankActor.
+func (h *GameplayHub) ReportBattlefieldSeasonScore(charID identity.CharacterID, battleID string, delta int64) {
+	if delta <= 0 || charID <= 0 || battleID == "" {
+		return
+	}
+	if sRef, ok := h.seasonRef(); ok {
+		sRef.Tell(&pbi.SeasonReportScore{
+			ReportId:    fmt.Sprintf("bf_season:%s:%d", battleID, charID),
+			CharacterId: int64(charID),
+			Delta:       delta,
+		})
+	}
+}
+
 // RegisterPlayerCombat registers a loaded PlayerActor into World CombatActor
 // and sends welcome mail ONLY when isNew == true (first-ever character load).
 func (h *GameplayHub) RegisterPlayerCombat(p *Player, isNew bool) *pbi.AttrSnapshot {
@@ -742,7 +756,8 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 			}
 			return rep.Result, nil
 		},
-		RaidProxy: newGameplayRaidProxy(h, p, serverID),
+		RaidProxy:        newGameplayRaidProxy(h, p, serverID),
+		BattlefieldProxy: newGameplayBattlefieldProxy(h, p, serverID),
 		RecordForgeSink: func(ctx context.Context, txID, bizType string, goldSpent int64) error {
 			if h.ledger == nil || goldSpent <= 0 {
 				return nil

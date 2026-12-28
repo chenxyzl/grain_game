@@ -62,7 +62,7 @@
 |---|---|---|---|---|
 | **5 人小队本** | 1~5 人（`Party`） | 1T + 4D | 2 阶段机制、容错高、个人自愈与场景晶泉充足 | 3 阶段机制、新增看眼 `Gaze` 与红光连打、狂暴压缩、掉史诗打造材料 |
 | **10 人小团本** | 1~10 人（`Raid10`） | 2T + 8D | 3 阶段机制、含集合分摊 `Split` 与副 T 抢连线 `Tether` | 4 阶段机制、叠加常世领域残心 `ZonePurge` 与冰墙挡射线、掉高阶打造材料 |
-| **20 人大团本** | 1~20 人（`Raid20`） | 2~3T + 17~18D | 全机制协同（分摊分组 + 双线抢断 + 堵门控小怪）、启用 `SyncScope` 裁剪与小队光环直连 | 终极开荒难度：多 Boss 联动仇恨、狂暴倒计时严格、首通/周常进度锁定与传奇打造图纸掉落 |
+| **20 人大团本** | 1~20 人（`Raid20`） | 2~3T + 17~18D | 全机制协同（分摊分组 + 双线抢断 + 副本内玩家无碰撞防卡位）、启用 `SyncScope` 裁剪与小队光环直连 | 终极开荒难度：多 Boss 联动仇恨、狂暴倒计时严格、首通/周常进度锁定与传奇打造图纸掉落 |
 
 ### 2.2 核心架构与无锁 Actor 设计
 - **复用 `world.SceneInstance` 实例隔离** + **`World / RaidActor`（无锁）**：每个开启的副本实例独占一套 Boss 状态机与隔离的 `combat.Engine`（复用 P5 全引擎），杜绝跨副本串影/串伤害。
@@ -97,4 +97,4 @@
 | **M01（已完成）** | `门派.xlsx`/`心法.xlsx`/`奇穴.xlsx` + `战斗效果.xlsx` 奇穴效果 + `CharSect`（`make model`）+ `iface.ISect`/`impl/sect/`（含 `IDailyResettable` 门派日常）+ `SectService (11700..11799)` + `ROUTE_AVATAR SwitchWeapon` 实时切武与易武技 + Godot 4 切武与门派/奇穴 UI | `make table && make model && make proto` + `go build ./apps/...` + 全仓 `-race` 与 0 业务锁审计；验证同武器双门派不同心法、战中切武热换奇穴与易武技、战斗中禁止切奇穴、去奶妈配表守卫与门派日常跨天重置 |
 | **M02（已完成）** | `副本.xlsx`/`Boss阶段.xlsx` + `CharRaidProgress`（`IWeeklyResettable`）+ `RaidService (11800..11899)` + 无锁 `World / RaidActor`（5/10/20 人 × 普通/英雄、多阶段 Boss AI、打铁/看眼/连线/分摊/残心净化/护盾与显式场景机关、团灭重置）+ 客户端 `P` 键团本 HUD | `make table && make model && make proto` + 全仓 `-race` 与 0 业务锁审计；验证 3 档人数 × 2 难度缩放、全机制交互、团灭完整重置与周常防重刷 |
 | **M03（已完成）** | `打造配方.xlsx`/`词条池.xlsx` + `CharItem` 强化/祝福值/词条扩展 + `ForgeService (11900..11999)` + `PlayerActor IForge` + `AssetLedger` 复式记账接入 + 装备词条 `SkillModifier` 同步至 `CombatActor` + Godot `N` 键锻造面板 | `make table && make model && make proto` + 全仓 `-race`；验证打造/强化保底/洗练账本零和平衡及穿戴词条实时改写技能 |
-| **M04** | `BattlefieldService (12000..12099)` + 无锁 `World / BattlefieldActor`（3 据点 + 堵门隘口 + 积分结算 + 帮会/阵营发奖）+ 100 单位团战压测单测 | `make proto` + 全仓 `-race` + 0 业务锁审计；验证堵门碰撞体与 `NoUnitCollision` 破阵、据点占领结算与百人团战 `SyncScope` 裁剪收益 |
+| **M04（已完成）** | `BattlefieldService (12000..12099)` + 无锁 `World / BattlefieldActor`（3 据点 + 2.8m 堵门隘口 + 潜行破阵 + 积分结算 + 帮会/阵营发奖与赛季分）+ 100 单位团战压测单测 + Godot `U` 键战场 HUD | `make proto` + 全仓 `-race` + 0 业务锁审计；已实测堵门碰撞体与 `NoUnitCollision` 破阵、据点占领结算及百人团战 `SyncScope` 64.7% 裁剪收益与 AOE 10 人上限 |
