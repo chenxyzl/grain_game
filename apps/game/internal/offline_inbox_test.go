@@ -223,6 +223,7 @@ func TestAdminOfflineZeroActivationAndEphemeralAdminReclaim(t *testing.T) {
 				playerStops.Add(1)
 				if origStop != nil {
 					origStop()
+					return
 				}
 				if s := p.System(); s != nil && p.Self() != nil {
 					s.Poison(p.Self())

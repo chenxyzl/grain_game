@@ -16,8 +16,8 @@ import (
 	model "grain_game/apps/game/internal/player_model"
 	"grain_game/apps/shared/common"
 	"grain_game/apps/shared/giface"
-	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/identity"
+	"grain_game/apps/shared/idgen"
 	"grain_game/apps/shared/rpcmeta"
 	"grain_game/apps/shared/rpcx"
 	"grain_game/apps/shared/traceid"
@@ -33,14 +33,16 @@ const (
 )
 
 const (
-	FlushReasonLeaveWorld       = "leave_world"
-	FlushReasonSessionExpired   = "session_expired"
-	FlushReasonGMKick           = "gm_kick"
-	FlushReasonKickAll          = "kick_all"
-	playerReactivateMaxAttempts = 4
-	playerReactivateBackoff     = 25 * time.Millisecond
-	errSubstrActorStopped       = "actor stopped"
-	errSubstrMailboxUnavailable = "mailbox unavailable"
+	FlushReasonLeaveWorld         = "leave_world"
+	FlushReasonSessionExpired     = "session_expired"
+	FlushReasonGMKick             = "gm_kick"
+	FlushReasonKickAll            = "kick_all"
+	playerReactivateMaxAttempts   = 20
+	playerReactivateInitBackoff   = 20 * time.Millisecond
+	playerReactivateMaxBackoff    = 100 * time.Millisecond
+	playerReactivateBackoffFactor = 2
+	errSubstrActorStopped         = "actor stopped"
+	errSubstrMailboxUnavailable   = "mailbox unavailable"
 )
 
 func isTransientActorStoppedErr(err error) bool {
@@ -60,6 +62,7 @@ func askPlayerWithReactivationRetry[Resp proto.Message](ctx context.Context, sys
 	}
 	name := FormalActorName(charID)
 	var lastErr error
+	backoff := playerReactivateInitBackoff
 	for attempt := range playerReactivateMaxAttempts {
 		ref, err := sys.ClusterRef(common.PlayerKind, name)
 		if err != nil {
@@ -77,7 +80,10 @@ func askPlayerWithReactivationRetry[Resp proto.Message](ctx context.Context, sys
 		select {
 		case <-ctx.Done():
 			return zero, ctx.Err()
-		case <-time.After(playerReactivateBackoff):
+		case <-time.After(backoff):
+		}
+		if backoff < playerReactivateMaxBackoff {
+			backoff = min(backoff*playerReactivateBackoffFactor, playerReactivateMaxBackoff)
 		}
 	}
 	return zero, lastErr
