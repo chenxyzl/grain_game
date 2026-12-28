@@ -284,13 +284,14 @@ func _init():
 	# 11. P6 M04 BattlefieldService: Join / MoveBattlefieldUnit / BattlefieldStateView round-trip
 	var bf_mv_req := Wire.move_battlefield_unit_req(2200, -140, true)
 	var bf_mv_dec := wire.decode(bf_mv_req)
-	assert(int(bf_mv_dec.get(1, 0)) == 2200 and Wire.signed(int(bf_mv_dec.get(2, 0))) == -140 and int(bf_mv_dec.get(3, 0)) == 1, "move_battlefield_unit_req failed")
+	assert(Wire.signed(int(bf_mv_dec.get(1, 0))) == 2200 and Wire.signed(int(bf_mv_dec.get(2, 0))) == -140 and int(bf_mv_dec.get(3, 0)) == 1, "move_battlefield_unit_req failed")
 
 	var sh_pb := PackedByteArray()
 	Wire.str_field(sh_pb, 1, "cp_gate")
 	Wire.str_field(sh_pb, 2, "中路隘口")
+	Wire.field(sh_pb, 3, Wire.zigzag32(-2200))
 	Wire.field(sh_pb, 6, 1)
-	Wire.field(sh_pb, 7, 100)
+	Wire.field(sh_pb, 7, Wire.zigzag32(-65))
 	Wire.field(sh_pb, 8, 25)
 	var bf_pb := PackedByteArray()
 	Wire.str_field(bf_pb, 1, "bf_public_guild_war")
@@ -304,7 +305,7 @@ func _init():
 	Wire.field(bf_pb, 10, 4)
 	Wire.bytes_field(bf_pb, 13, sh_pb)
 	var bf_dec := Wire.decode_battlefield_state(bf_pb)
-	assert(bf_dec["mode_id"] == "guild_war" and int(bf_dec["dawn_score"]) == 620 and int(bf_dec["dawn_players"]) == 50 and int(bf_dec["gate_blockers"]) == 4 and bf_dec["strongholds"].size() == 1 and int(bf_dec["strongholds"][0]["owner_faction"]) == 1, "decode_battlefield_state failed")
+	assert(bf_dec["mode_id"] == "guild_war" and int(bf_dec["dawn_score"]) == 620 and int(bf_dec["dawn_players"]) == 50 and int(bf_dec["gate_blockers"]) == 4 and bf_dec["strongholds"].size() == 1 and int(bf_dec["strongholds"][0]["x"]) == -2200 and int(bf_dec["strongholds"][0]["capture_progress"]) == -65, "decode_battlefield_state failed")
 
 	print("WIRE COMPAT OK")
 	quit(0)

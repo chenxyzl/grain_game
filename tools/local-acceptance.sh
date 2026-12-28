@@ -135,6 +135,7 @@ fi
 GRAIN_GATE_KCP_KEY="$GATE_KCP_KEY" ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport kcp -cross-node
 GRAIN_GATE_KCP_KEY="$GATE_KCP_KEY" ./robot -kcp-migrate -kcp-addr "127.0.0.1:${GATE_KCP_MIGRATE_PORT}"
 ./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport tcp -city-check
+./robot -auth "$AUTH_URL" -auth-ca "$CERT" -transport tcp -p6-check
 
 echo "=== [2/4] C04 Fault Injection: kill -9 World-East & Measure Recovery RTO ==="
 kill -9 "$WORLD_EAST_PID" 2>/dev/null || true

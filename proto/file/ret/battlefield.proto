@@ -20,11 +20,11 @@ message BattlefieldModeView {
 message StrongholdView {
   string id = 1;
   string name = 2;
-  int32 x = 3;
-  int32 y = 4;
+  sint32 x = 3;
+  sint32 y = 4;
   int32 radius_cm = 5;
   uint32 owner_faction = 6;   // 0=Neutral, 1=Dawn, 2=Ember
-  int32 capture_progress = 7; // -100 (Ember) .. 0 (Neutral) .. +100 (Dawn)
+  sint32 capture_progress = 7; // -100 (Ember) .. 0 (Neutral) .. +100 (Dawn)
   int32 score_per_sec = 8;
   int32 dawn_present = 9;
   int32 ember_present = 10;
@@ -61,8 +61,8 @@ message JoinBattlefield {
   }
   message Reply {
     BattlefieldStateView state = 1;
-    int32 spawn_x = 2;
-    int32 spawn_y = 3;
+    sint32 spawn_x = 2;
+    sint32 spawn_y = 3;
   }
 }
 
@@ -83,15 +83,15 @@ message GetBattlefieldState {
 
 message MoveBattlefieldUnit {
   message Request {
-    int32 target_x = 1;
-    int32 target_y = 2;
+    sint32 target_x = 1;
+    sint32 target_y = 2;
     bool use_phase_step = 3; // Activates short DefenseNoUnitCollision stealth dash to flank past gate blockers
   }
   message Reply {
     bool moved = 1;
     bool phased_through = 2;
-    int32 x = 3;
-    int32 y = 4;
+    sint32 x = 3;
+    sint32 y = 4;
     BattlefieldStateView state = 5;
   }
 }

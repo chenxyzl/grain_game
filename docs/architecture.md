@@ -4,7 +4,7 @@
 
 ## 目标与部署单元
 
-这个示例验证三个问题。玩家如何持有长期数据，角色如何连续穿越由不同节点承载的空间，以及静止客户端如何看到其他实体移动。当前覆盖平面世界、角色碰撞、动态限入、基础 NPC 巡逻和签到榜。三维地形、装备属性计算、家园编辑、正式账号认证和位置持久化均未完成。
+这个示例是完整的生产级多人无缝开放世界 MMORPG 服务端与 Godot 4 客户端参考实现：覆盖正式 HTTPS 账号认证、多协议接入（WSS/TCP+TLS/KCP 无感迁移）、Dynamic Server Meshing 热移交与无位面主城疏导、Ghost 滞回无锁跨界、SoA 零分配空间引擎、P5 六层原子效果与动作打铁体系，以及 P6 门派双武器奇穴、5/10/20 人机制团本、打造词条与复式账本、50v50 帮会战与据点攻防战（全集群业务代码 0 锁，100 个对外 RPC / 19 服务）。
 
 ```mermaid
 flowchart LR
@@ -564,3 +564,13 @@ A02 保留已有共享的 world.Point、world.ID 和 Protobuf 契约。Region �
 - **`PlayerActor` 内存异常抛弃停机（[player_actor.go](../apps/game/internal/player_actor.go)、[player_life.go](../apps/game/internal/player_life.go)、[admin_actor.go](../apps/game/internal/admin_actor.go)）**：`Player` 新增 `discardOnStop` 与 `EvictDiscardMemory(reason)`；当 `onTick` 捕获未预期模块 panic 或收到 GM `evict_discard_memory`（`POST /api/gm/characters/{id}/evict-discard`）时，立即踢下线并 `Poison` 退出且在 `PreStop()` 跳过 `SaveAll`，彻底阻断异常内存覆盖 MongoDB 权威档。
 - **核心玩法全量 Excel 配表化与 World 热更接入（[skill_table.go](../apps/shared/table/skill_table.go)、[monster_table.go](../apps/shared/table/monster_table.go)、[city_table.go](../apps/shared/table/city_table.go)、[apps/world/cmd/main.go](../apps/world/cmd/main.go)）**：新增 [table/技能.xlsx](../table/技能.xlsx)、[table/怪物.xlsx](../table/怪物.xlsx)、[table/主城.xlsx](../table/主城.xlsx)（全仓共 9 张业务配表 + `别名.xlsx`），接入 `combat.NewDefaultEngine()` 与 `world.DefaultCityCatalog()`，并在 `bin/world` 启动期加载配表且开启 `opsagent` `EnableTableReload: true` 与 `DefaultTableDir`。
 - **Admin E05/E06 高级治理接口与 Vue 3 面板（[handlers_advanced.go](../apps/admin/internal/handlers_advanced.go)、[AdvancedGovernanceView.vue](../web/admin/src/views/ops/AdvancedGovernanceView.vue)）**：新增 `GET /api/ops/hotscript/status`、`POST /api/ops/hotscript/reload`（集群广播 `OpsRuntimeConfig.has_reload_hotscript`）、`GET /api/ops/economy/reconcile`（复用 MongoDB `economy.LedgerService` 实时双式账本对账）、`GET /api/ops/anticheat/alerts`（检索 `anticheat_alert` 与 128 帧回放流）及 `POST /api/gm/characters/{id}/evict-discard`，并在 Vue 3 后台新增「高级治理（HotScript / 账本 / 反作弊）」页面与玩家管理紧急回档按钮。
+
+## P5/P6 动作战斗、核心玩法闭环与端到端验收收口（S01–S04、M01–M04）
+
+- **P5 技能、原子效果、光环与动作打铁引擎（[apps/shared/combat](../apps/shared/combat/engine.go)、[skill-system.md](skill-system.md)）**：拆解为 17 个高内聚无锁文件，实现 6 大正交原子层、32 种预设状态、无 GCD 取消窗 + 200ms 预输入、精力/残心回精净化常世、定力破防与 RTT 校准连续打铁弹反、小队光环 O(N) 直连短路 + `SyncScope` 三级 Buff 裁剪，以及 `ROUTE_AVATAR` 高频直连路由（`CastSkill`/`CombatAction`/`SwitchWeapon`）与 E02 单轨全态热移交快照。
+- **P6 四大核心玩法系统（[p6-gameplay-design.md](p6-gameplay-design.md)）**：
+  - **门派双武器与剑三式奇穴（`M01`）**：`PlayerActor` 第 12 模块 `ISect`（自动绑定 `CharSect`，`SectService 11700..11708`），支持同武器多门派不同心法、战斗中锁定奇穴与 `ROUTE_AVATAR SwitchWeapon` 原子热换心法/奇穴/外观。
+  - **5/10/20 人 × 普通/英雄去奶妈机制团本（`M02`）**：`World / RaidActor`（`RaidInstanceState`，按需 20Hz 停拍支持 `15m IdleTimeout`）与 `PlayerActor` 第 13 模块 `IRaid`（自动绑定 `CharRaidProgress` + `IWeeklyResettable`，`RaidService 11800..11807`），落盘多阶段 Boss AI（红光弹反、看眼、连线抢断、分摊、常世残心净化、护盾屏障与显式 `isSceneMechanism` 场景机关）与全团灭重置。
+  - **装备打造、祝福保底强化与词条 `SkillModifier`（`M03`）**：`CharItem` 扩展 `enhanceLevel`/`enhanceBlessing`/`affixEffects`，`PlayerActor` 第 14 模块 `IForge`（纯行为 `NoModel`，`ForgeService 11900..11903`），强化失败不碎装不掉级且祝福值满 100 必成；前置 `IWallet.HasTx` 防重放刷金并全量写入 `E05 economy.LedgerService`（`system:sink` 零和对账）；穿戴词条通过 `CombatSyncLoadout.affix_effect_ids` 实时改写技能。
+  - **50v50 帮会战与阵营据点攻防战（`M04`）**：`World / BattlefieldActor`（`BattlefieldState`）与 `PlayerActor` 第 15 模块 `IBattlefield`（`BattlefieldService 12000..12004`），落地 3 据点 + 2.8m 狭窄城门 Liang-Barsky 实体墙与双 T 碰撞体堵门及 `DefenseNoUnitCollision` 潜行破阵；统一**副本与安全区玩家无碰撞、野外与战场保留碰撞体堵门**分区规则（[scene.go](../apps/world/internal/scene/scene.go)）。
+- **端到端实盘验收（[p6_check.go](../apps/robot/p6_check.go)、[local-acceptance.sh](../tools/local-acceptance.sh)）**：`bin/robot -p6-check` 覆盖 S04 动作指令 + M01 拜师/奇穴/切武 + M02 建团/机关 + M03 锻造目录/守卫 + M04 参战/穿步推进全链路，并已接入 `tools/local-acceptance.sh` Phase 1。

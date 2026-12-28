@@ -125,11 +125,11 @@ type StrongholdView struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name            string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	X               int32                  `protobuf:"varint,3,opt,name=x,proto3" json:"x,omitempty"`
-	Y               int32                  `protobuf:"varint,4,opt,name=y,proto3" json:"y,omitempty"`
+	X               int32                  `protobuf:"zigzag32,3,opt,name=x,proto3" json:"x,omitempty"`
+	Y               int32                  `protobuf:"zigzag32,4,opt,name=y,proto3" json:"y,omitempty"`
 	RadiusCm        int32                  `protobuf:"varint,5,opt,name=radius_cm,json=radiusCm,proto3" json:"radius_cm,omitempty"`
-	OwnerFaction    uint32                 `protobuf:"varint,6,opt,name=owner_faction,json=ownerFaction,proto3" json:"owner_faction,omitempty"`          // 0=Neutral, 1=Dawn, 2=Ember
-	CaptureProgress int32                  `protobuf:"varint,7,opt,name=capture_progress,json=captureProgress,proto3" json:"capture_progress,omitempty"` // -100 (Ember) .. 0 (Neutral) .. +100 (Dawn)
+	OwnerFaction    uint32                 `protobuf:"varint,6,opt,name=owner_faction,json=ownerFaction,proto3" json:"owner_faction,omitempty"`            // 0=Neutral, 1=Dawn, 2=Ember
+	CaptureProgress int32                  `protobuf:"zigzag32,7,opt,name=capture_progress,json=captureProgress,proto3" json:"capture_progress,omitempty"` // -100 (Ember) .. 0 (Neutral) .. +100 (Dawn)
 	ScorePerSec     int32                  `protobuf:"varint,8,opt,name=score_per_sec,json=scorePerSec,proto3" json:"score_per_sec,omitempty"`
 	DawnPresent     int32                  `protobuf:"varint,9,opt,name=dawn_present,json=dawnPresent,proto3" json:"dawn_present,omitempty"`
 	EmberPresent    int32                  `protobuf:"varint,10,opt,name=ember_present,json=emberPresent,proto3" json:"ember_present,omitempty"`
@@ -700,8 +700,8 @@ func (x *JoinBattlefield_Request) GetGuildId() string {
 type JoinBattlefield_Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	State         *BattlefieldStateView  `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	SpawnX        int32                  `protobuf:"varint,2,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
-	SpawnY        int32                  `protobuf:"varint,3,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
+	SpawnX        int32                  `protobuf:"zigzag32,2,opt,name=spawn_x,json=spawnX,proto3" json:"spawn_x,omitempty"`
+	SpawnY        int32                  `protobuf:"zigzag32,3,opt,name=spawn_y,json=spawnY,proto3" json:"spawn_y,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -927,8 +927,8 @@ func (x *GetBattlefieldState_Reply) GetState() *BattlefieldStateView {
 
 type MoveBattlefieldUnit_Request struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	TargetX       int32                  `protobuf:"varint,1,opt,name=target_x,json=targetX,proto3" json:"target_x,omitempty"`
-	TargetY       int32                  `protobuf:"varint,2,opt,name=target_y,json=targetY,proto3" json:"target_y,omitempty"`
+	TargetX       int32                  `protobuf:"zigzag32,1,opt,name=target_x,json=targetX,proto3" json:"target_x,omitempty"`
+	TargetY       int32                  `protobuf:"zigzag32,2,opt,name=target_y,json=targetY,proto3" json:"target_y,omitempty"`
 	UsePhaseStep  bool                   `protobuf:"varint,3,opt,name=use_phase_step,json=usePhaseStep,proto3" json:"use_phase_step,omitempty"` // Activates short DefenseNoUnitCollision stealth dash to flank past gate blockers
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -989,8 +989,8 @@ type MoveBattlefieldUnit_Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Moved         bool                   `protobuf:"varint,1,opt,name=moved,proto3" json:"moved,omitempty"`
 	PhasedThrough bool                   `protobuf:"varint,2,opt,name=phased_through,json=phasedThrough,proto3" json:"phased_through,omitempty"`
-	X             int32                  `protobuf:"varint,3,opt,name=x,proto3" json:"x,omitempty"`
-	Y             int32                  `protobuf:"varint,4,opt,name=y,proto3" json:"y,omitempty"`
+	X             int32                  `protobuf:"zigzag32,3,opt,name=x,proto3" json:"x,omitempty"`
+	Y             int32                  `protobuf:"zigzag32,4,opt,name=y,proto3" json:"y,omitempty"`
 	State         *BattlefieldStateView  `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1079,11 +1079,11 @@ const file_ret_battlefield_proto_rawDesc = "" +
 	"\x0eStrongholdView\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\f\n" +
-	"\x01x\x18\x03 \x01(\x05R\x01x\x12\f\n" +
-	"\x01y\x18\x04 \x01(\x05R\x01y\x12\x1b\n" +
+	"\x01x\x18\x03 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x04 \x01(\x11R\x01y\x12\x1b\n" +
 	"\tradius_cm\x18\x05 \x01(\x05R\bradiusCm\x12#\n" +
 	"\rowner_faction\x18\x06 \x01(\rR\fownerFaction\x12)\n" +
-	"\x10capture_progress\x18\a \x01(\x05R\x0fcaptureProgress\x12\"\n" +
+	"\x10capture_progress\x18\a \x01(\x11R\x0fcaptureProgress\x12\"\n" +
 	"\rscore_per_sec\x18\b \x01(\x05R\vscorePerSec\x12!\n" +
 	"\fdawn_present\x18\t \x01(\x05R\vdawnPresent\x12#\n" +
 	"\rember_present\x18\n" +
@@ -1116,8 +1116,8 @@ const file_ret_battlefield_proto_rawDesc = "" +
 	"\bguild_id\x18\x03 \x01(\tR\aguildId\x1aj\n" +
 	"\x05Reply\x12/\n" +
 	"\x05state\x18\x01 \x01(\v2\x19.ret.BattlefieldStateViewR\x05state\x12\x17\n" +
-	"\aspawn_x\x18\x02 \x01(\x05R\x06spawnX\x12\x17\n" +
-	"\aspawn_y\x18\x03 \x01(\x05R\x06spawnY\":\n" +
+	"\aspawn_x\x18\x02 \x01(\x11R\x06spawnX\x12\x17\n" +
+	"\aspawn_y\x18\x03 \x01(\x11R\x06spawnY\":\n" +
 	"\x10LeaveBattlefield\x1a\t\n" +
 	"\aRequest\x1a\x1b\n" +
 	"\x05Reply\x12\x12\n" +
@@ -1129,14 +1129,14 @@ const file_ret_battlefield_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\v2\x19.ret.BattlefieldStateViewR\x05state\"\x90\x02\n" +
 	"\x13MoveBattlefieldUnit\x1ae\n" +
 	"\aRequest\x12\x19\n" +
-	"\btarget_x\x18\x01 \x01(\x05R\atargetX\x12\x19\n" +
-	"\btarget_y\x18\x02 \x01(\x05R\atargetY\x12$\n" +
+	"\btarget_x\x18\x01 \x01(\x11R\atargetX\x12\x19\n" +
+	"\btarget_y\x18\x02 \x01(\x11R\atargetY\x12$\n" +
 	"\x0euse_phase_step\x18\x03 \x01(\bR\fusePhaseStep\x1a\x91\x01\n" +
 	"\x05Reply\x12\x14\n" +
 	"\x05moved\x18\x01 \x01(\bR\x05moved\x12%\n" +
 	"\x0ephased_through\x18\x02 \x01(\bR\rphasedThrough\x12\f\n" +
-	"\x01x\x18\x03 \x01(\x05R\x01x\x12\f\n" +
-	"\x01y\x18\x04 \x01(\x05R\x01y\x12/\n" +
+	"\x01x\x18\x03 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x04 \x01(\x11R\x01y\x12/\n" +
 	"\x05state\x18\x05 \x01(\v2\x19.ret.BattlefieldStateViewR\x05state2\x84\x04\n" +
 	"\x12BattlefieldService\x12]\n" +
 	"\x10ListBattlefields\x12\x1d.ret.ListBattlefields.Request\x1a\x1b.ret.ListBattlefields.Reply\"\r\x8a\xb5\x18\t\b\xe0]\x10\x02\x18\x02 \x01\x12X\n" +

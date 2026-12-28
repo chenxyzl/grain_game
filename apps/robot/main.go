@@ -31,6 +31,7 @@ func main() {
 	cross := flag.Bool("cross-node", false, "verify east-west round trip in an empty world")
 	watch := flag.Bool("watch", false, "verify stationary AOI observer sees a patrolling NPC")
 	cityCheck := flag.Bool("city-check", false, "verify layerless multi-city list & free teleportation")
+	p6Check := flag.Bool("p6-check", false, "verify P5/P6 end-to-end combat action, sect dual-weapon, raid, forge and battlefield")
 	kcpMigrate := flag.Bool("kcp-migrate", false, "verify QUIC-style KCP/UDP Wi-Fi->5G seamless address migration")
 	connections := flag.Int("connections", 0, "run one Gate heartbeat burst")
 	players := flag.Int("players", 0, "concurrent moving AOI subscribers")
@@ -89,6 +90,10 @@ func main() {
 		}
 		if *cityCheck {
 			runFormalCityCheck(opt)
+			return
+		}
+		if *p6Check {
+			runFormalP6Check(opt)
 			return
 		}
 		runFormal(opt, *cross, *watch)

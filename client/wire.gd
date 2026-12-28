@@ -564,12 +564,15 @@ static func join_battlefield_req(battle_id: String, mode_id: String, guild_id :=
 	str_field(buf, 3, guild_id)
 	return buf
 
+static func zigzag32(v: int) -> int:
+	return (v << 1) ^ (v >> 31)
+
 static func move_battlefield_unit_req(target_x: int, target_y: int, use_phase_step := false) -> PackedByteArray:
 	var buf := PackedByteArray()
 	if target_x != 0:
-		field(buf, 1, target_x)
+		field(buf, 1, zigzag32(target_x))
 	if target_y != 0:
-		field(buf, 2, target_y)
+		field(buf, 2, zigzag32(target_y))
 	if use_phase_step:
 		field(buf, 3, 1)
 	return buf
