@@ -83,11 +83,12 @@ func (RegionOp_Phase) EnumDescriptor() ([]byte, []int) {
 type CombatPlayerEvent_Kind int32
 
 const (
-	CombatPlayerEvent_UNKNOWN         CombatPlayerEvent_Kind = 0
-	CombatPlayerEvent_KILL_MONSTER    CombatPlayerEvent_Kind = 1
-	CombatPlayerEvent_LONG_COOLDOWN   CombatPlayerEvent_Kind = 2
-	CombatPlayerEvent_HP_SYNC         CombatPlayerEvent_Kind = 3
-	CombatPlayerEvent_WEAPON_SWITCHED CombatPlayerEvent_Kind = 4
+	CombatPlayerEvent_UNKNOWN           CombatPlayerEvent_Kind = 0
+	CombatPlayerEvent_KILL_MONSTER      CombatPlayerEvent_Kind = 1
+	CombatPlayerEvent_LONG_COOLDOWN     CombatPlayerEvent_Kind = 2
+	CombatPlayerEvent_HP_SYNC           CombatPlayerEvent_Kind = 3
+	CombatPlayerEvent_WEAPON_SWITCHED   CombatPlayerEvent_Kind = 4
+	CombatPlayerEvent_RAID_BOSS_CLEARED CombatPlayerEvent_Kind = 5
 )
 
 // Enum value maps for CombatPlayerEvent_Kind.
@@ -98,13 +99,15 @@ var (
 		2: "LONG_COOLDOWN",
 		3: "HP_SYNC",
 		4: "WEAPON_SWITCHED",
+		5: "RAID_BOSS_CLEARED",
 	}
 	CombatPlayerEvent_Kind_value = map[string]int32{
-		"UNKNOWN":         0,
-		"KILL_MONSTER":    1,
-		"LONG_COOLDOWN":   2,
-		"HP_SYNC":         3,
-		"WEAPON_SWITCHED": 4,
+		"UNKNOWN":           0,
+		"KILL_MONSTER":      1,
+		"LONG_COOLDOWN":     2,
+		"HP_SYNC":           3,
+		"WEAPON_SWITCHED":   4,
+		"RAID_BOSS_CLEARED": 5,
 	}
 )
 
@@ -2183,6 +2186,8 @@ type CombatPlayerEvent struct {
 	ReadyAtMs     int64                  `protobuf:"varint,5,opt,name=ready_at_ms,json=readyAtMs,proto3" json:"ready_at_ms,omitempty"`
 	EventId       string                 `protobuf:"bytes,6,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
 	ActiveSlot    uint32                 `protobuf:"varint,7,opt,name=active_slot,json=activeSlot,proto3" json:"active_slot,omitempty"`
+	RaidId        string                 `protobuf:"bytes,8,opt,name=raid_id,json=raidId,proto3" json:"raid_id,omitempty"`
+	InstanceId    string                 `protobuf:"bytes,9,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2264,6 +2269,20 @@ func (x *CombatPlayerEvent) GetActiveSlot() uint32 {
 		return x.ActiveSlot
 	}
 	return 0
+}
+
+func (x *CombatPlayerEvent) GetRaidId() string {
+	if x != nil {
+		return x.RaidId
+	}
+	return ""
+}
+
+func (x *CombatPlayerEvent) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
 }
 
 // P6 M01: Dual-weapon martial loadout & acupoint synchronization between Game PlayerActor and World CombatActor.
@@ -7127,11 +7146,463 @@ func (x *RegionInterestSync) GetRegionKeys() []string {
 	return nil
 }
 
+type RaidCreateReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	RaidId        string                 `protobuf:"bytes,2,opt,name=raid_id,json=raidId,proto3" json:"raid_id,omitempty"`
+	LeaderCharId  uint64                 `protobuf:"varint,3,opt,name=leader_char_id,json=leaderCharId,proto3" json:"leader_char_id,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,4,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Attack        int32                  `protobuf:"varint,5,opt,name=attack,proto3" json:"attack,omitempty"`
+	Defense       int32                  `protobuf:"varint,6,opt,name=defense,proto3" json:"defense,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidCreateReq) Reset() {
+	*x = RaidCreateReq{}
+	mi := &file_inner_world_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidCreateReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidCreateReq) ProtoMessage() {}
+
+func (x *RaidCreateReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidCreateReq.ProtoReflect.Descriptor instead.
+func (*RaidCreateReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *RaidCreateReq) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RaidCreateReq) GetRaidId() string {
+	if x != nil {
+		return x.RaidId
+	}
+	return ""
+}
+
+func (x *RaidCreateReq) GetLeaderCharId() uint64 {
+	if x != nil {
+		return x.LeaderCharId
+	}
+	return 0
+}
+
+func (x *RaidCreateReq) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *RaidCreateReq) GetAttack() int32 {
+	if x != nil {
+		return x.Attack
+	}
+	return 0
+}
+
+func (x *RaidCreateReq) GetDefense() int32 {
+	if x != nil {
+		return x.Defense
+	}
+	return 0
+}
+
+type RaidJoinReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	RaidId        string                 `protobuf:"bytes,2,opt,name=raid_id,json=raidId,proto3" json:"raid_id,omitempty"`
+	CharId        uint64                 `protobuf:"varint,3,opt,name=char_id,json=charId,proto3" json:"char_id,omitempty"`
+	MaxHp         int32                  `protobuf:"varint,4,opt,name=max_hp,json=maxHp,proto3" json:"max_hp,omitempty"`
+	Attack        int32                  `protobuf:"varint,5,opt,name=attack,proto3" json:"attack,omitempty"`
+	Defense       int32                  `protobuf:"varint,6,opt,name=defense,proto3" json:"defense,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidJoinReq) Reset() {
+	*x = RaidJoinReq{}
+	mi := &file_inner_world_proto_msgTypes[89]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidJoinReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidJoinReq) ProtoMessage() {}
+
+func (x *RaidJoinReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[89]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidJoinReq.ProtoReflect.Descriptor instead.
+func (*RaidJoinReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *RaidJoinReq) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RaidJoinReq) GetRaidId() string {
+	if x != nil {
+		return x.RaidId
+	}
+	return ""
+}
+
+func (x *RaidJoinReq) GetCharId() uint64 {
+	if x != nil {
+		return x.CharId
+	}
+	return 0
+}
+
+func (x *RaidJoinReq) GetMaxHp() int32 {
+	if x != nil {
+		return x.MaxHp
+	}
+	return 0
+}
+
+func (x *RaidJoinReq) GetAttack() int32 {
+	if x != nil {
+		return x.Attack
+	}
+	return 0
+}
+
+func (x *RaidJoinReq) GetDefense() int32 {
+	if x != nil {
+		return x.Defense
+	}
+	return 0
+}
+
+type RaidLeaveReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	CharId        uint64                 `protobuf:"varint,2,opt,name=char_id,json=charId,proto3" json:"char_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidLeaveReq) Reset() {
+	*x = RaidLeaveReq{}
+	mi := &file_inner_world_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidLeaveReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidLeaveReq) ProtoMessage() {}
+
+func (x *RaidLeaveReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidLeaveReq.ProtoReflect.Descriptor instead.
+func (*RaidLeaveReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *RaidLeaveReq) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RaidLeaveReq) GetCharId() uint64 {
+	if x != nil {
+		return x.CharId
+	}
+	return 0
+}
+
+type RaidStateReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidStateReq) Reset() {
+	*x = RaidStateReq{}
+	mi := &file_inner_world_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidStateReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidStateReq) ProtoMessage() {}
+
+func (x *RaidStateReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidStateReq.ProtoReflect.Descriptor instead.
+func (*RaidStateReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *RaidStateReq) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+type RaidInteractMechanismReq struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	CharId        uint64                 `protobuf:"varint,2,opt,name=char_id,json=charId,proto3" json:"char_id,omitempty"`
+	MechanismId   string                 `protobuf:"bytes,3,opt,name=mechanism_id,json=mechanismId,proto3" json:"mechanism_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidInteractMechanismReq) Reset() {
+	*x = RaidInteractMechanismReq{}
+	mi := &file_inner_world_proto_msgTypes[92]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidInteractMechanismReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidInteractMechanismReq) ProtoMessage() {}
+
+func (x *RaidInteractMechanismReq) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[92]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidInteractMechanismReq.ProtoReflect.Descriptor instead.
+func (*RaidInteractMechanismReq) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *RaidInteractMechanismReq) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *RaidInteractMechanismReq) GetCharId() uint64 {
+	if x != nil {
+		return x.CharId
+	}
+	return 0
+}
+
+func (x *RaidInteractMechanismReq) GetMechanismId() string {
+	if x != nil {
+		return x.MechanismId
+	}
+	return ""
+}
+
+type RaidOpReply struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Ok               bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	Code             int32                  `protobuf:"varint,2,opt,name=code,proto3" json:"code,omitempty"`
+	Msg              string                 `protobuf:"bytes,3,opt,name=msg,proto3" json:"msg,omitempty"`
+	Instance         *ret.RaidInstanceView  `protobuf:"bytes,4,opt,name=instance,proto3" json:"instance,omitempty"`
+	Healed           int32                  `protobuf:"varint,5,opt,name=healed,proto3" json:"healed,omitempty"`
+	BossShieldBroken int32                  `protobuf:"varint,6,opt,name=boss_shield_broken,json=bossShieldBroken,proto3" json:"boss_shield_broken,omitempty"`
+	BossPoiseDamaged int32                  `protobuf:"varint,7,opt,name=boss_poise_damaged,json=bossPoiseDamaged,proto3" json:"boss_poise_damaged,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RaidOpReply) Reset() {
+	*x = RaidOpReply{}
+	mi := &file_inner_world_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidOpReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidOpReply) ProtoMessage() {}
+
+func (x *RaidOpReply) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidOpReply.ProtoReflect.Descriptor instead.
+func (*RaidOpReply) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *RaidOpReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *RaidOpReply) GetCode() int32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *RaidOpReply) GetMsg() string {
+	if x != nil {
+		return x.Msg
+	}
+	return ""
+}
+
+func (x *RaidOpReply) GetInstance() *ret.RaidInstanceView {
+	if x != nil {
+		return x.Instance
+	}
+	return nil
+}
+
+func (x *RaidOpReply) GetHealed() int32 {
+	if x != nil {
+		return x.Healed
+	}
+	return 0
+}
+
+func (x *RaidOpReply) GetBossShieldBroken() int32 {
+	if x != nil {
+		return x.BossShieldBroken
+	}
+	return 0
+}
+
+func (x *RaidOpReply) GetBossPoiseDamaged() int32 {
+	if x != nil {
+		return x.BossPoiseDamaged
+	}
+	return 0
+}
+
+type RaidTick struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RaidTick) Reset() {
+	*x = RaidTick{}
+	mi := &file_inner_world_proto_msgTypes[94]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RaidTick) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RaidTick) ProtoMessage() {}
+
+func (x *RaidTick) ProtoReflect() protoreflect.Message {
+	mi := &file_inner_world_proto_msgTypes[94]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RaidTick.ProtoReflect.Descriptor instead.
+func (*RaidTick) Descriptor() ([]byte, []int) {
+	return file_inner_world_proto_rawDescGZIP(), []int{94}
+}
+
 var File_inner_world_proto protoreflect.FileDescriptor
 
 const file_inner_world_proto_rawDesc = "" +
 	"\n" +
-	"\x11inner/world.proto\x12\x05inner\x1a\x10ret/combat.proto\x1a\x0eret/move.proto\x1a\x0eret/sect.proto\x1a\x0eret/wire.proto\"\x92\x05\n" +
+	"\x11inner/world.proto\x12\x05inner\x1a\x10ret/combat.proto\x1a\x0eret/move.proto\x1a\x0eret/raid.proto\x1a\x0eret/sect.proto\x1a\x0eret/wire.proto\"\x92\x05\n" +
 	"\tSceneMove\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\x04R\x03uid\x12'\n" +
 	"\x05input\x18\x02 \x01(\v2\x11.ret.Move.RequestR\x05input\x12\x1a\n" +
@@ -7331,7 +7802,7 @@ const file_inner_world_proto_rawDesc = "" +
 	"\x11CombatActionReply\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
 	"\x03msg\x18\x02 \x01(\tR\x03msg\x12/\n" +
-	"\x06result\x18\x03 \x01(\v2\x17.ret.CombatAction.ReplyR\x06result\"\xcf\x02\n" +
+	"\x06result\x18\x03 \x01(\v2\x17.ret.CombatAction.ReplyR\x06result\"\xa0\x03\n" +
 	"\x11CombatPlayerEvent\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.inner.CombatPlayerEvent.KindR\x04kind\x12\x17\n" +
 	"\achar_id\x18\x02 \x01(\x04R\x06charId\x12\x1b\n" +
@@ -7340,13 +7811,17 @@ const file_inner_world_proto_rawDesc = "" +
 	"\vready_at_ms\x18\x05 \x01(\x03R\treadyAtMs\x12\x19\n" +
 	"\bevent_id\x18\x06 \x01(\tR\aeventId\x12\x1f\n" +
 	"\vactive_slot\x18\a \x01(\rR\n" +
-	"activeSlot\"Z\n" +
+	"activeSlot\x12\x17\n" +
+	"\araid_id\x18\b \x01(\tR\x06raidId\x12\x1f\n" +
+	"\vinstance_id\x18\t \x01(\tR\n" +
+	"instanceId\"q\n" +
 	"\x04Kind\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\x10\n" +
 	"\fKILL_MONSTER\x10\x01\x12\x11\n" +
 	"\rLONG_COOLDOWN\x10\x02\x12\v\n" +
 	"\aHP_SYNC\x10\x03\x12\x13\n" +
-	"\x0fWEAPON_SWITCHED\x10\x04\"\xe7\x01\n" +
+	"\x0fWEAPON_SWITCHED\x10\x04\x12\x15\n" +
+	"\x11RAID_BOSS_CLEARED\x10\x05\"\xe7\x01\n" +
 	"\x11CombatLoadoutSlot\x12\x1d\n" +
 	"\n" +
 	"martial_id\x18\x01 \x01(\tR\tmartialId\x12!\n" +
@@ -7803,7 +8278,45 @@ const file_inner_world_proto_rawDesc = "" +
 	"gateNodeId\x12\x19\n" +
 	"\bworld_id\x18\x02 \x01(\tR\aworldId\x12\x1f\n" +
 	"\vregion_keys\x18\x03 \x03(\tR\n" +
-	"regionKeysB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
+	"regionKeys\"\xb8\x01\n" +
+	"\rRaidCreateReq\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x17\n" +
+	"\araid_id\x18\x02 \x01(\tR\x06raidId\x12$\n" +
+	"\x0eleader_char_id\x18\x03 \x01(\x04R\fleaderCharId\x12\x15\n" +
+	"\x06max_hp\x18\x04 \x01(\x05R\x05maxHp\x12\x16\n" +
+	"\x06attack\x18\x05 \x01(\x05R\x06attack\x12\x18\n" +
+	"\adefense\x18\x06 \x01(\x05R\adefense\"\xa9\x01\n" +
+	"\vRaidJoinReq\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x17\n" +
+	"\araid_id\x18\x02 \x01(\tR\x06raidId\x12\x17\n" +
+	"\achar_id\x18\x03 \x01(\x04R\x06charId\x12\x15\n" +
+	"\x06max_hp\x18\x04 \x01(\x05R\x05maxHp\x12\x16\n" +
+	"\x06attack\x18\x05 \x01(\x05R\x06attack\x12\x18\n" +
+	"\adefense\x18\x06 \x01(\x05R\adefense\"H\n" +
+	"\fRaidLeaveReq\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x17\n" +
+	"\achar_id\x18\x02 \x01(\x04R\x06charId\"/\n" +
+	"\fRaidStateReq\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\"w\n" +
+	"\x18RaidInteractMechanismReq\x12\x1f\n" +
+	"\vinstance_id\x18\x01 \x01(\tR\n" +
+	"instanceId\x12\x17\n" +
+	"\achar_id\x18\x02 \x01(\x04R\x06charId\x12!\n" +
+	"\fmechanism_id\x18\x03 \x01(\tR\vmechanismId\"\xea\x01\n" +
+	"\vRaidOpReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\x05R\x04code\x12\x10\n" +
+	"\x03msg\x18\x03 \x01(\tR\x03msg\x121\n" +
+	"\binstance\x18\x04 \x01(\v2\x15.ret.RaidInstanceViewR\binstance\x12\x16\n" +
+	"\x06healed\x18\x05 \x01(\x05R\x06healed\x12,\n" +
+	"\x12boss_shield_broken\x18\x06 \x01(\x05R\x10bossShieldBroken\x12,\n" +
+	"\x12boss_poise_damaged\x18\a \x01(\x05R\x10bossPoiseDamaged\"\n" +
+	"\n" +
+	"\bRaidTickB Z\x1egrain_game/proto/gen/inner;pbib\x06proto3"
 
 var (
 	file_inner_world_proto_rawDescOnce sync.Once
@@ -7818,7 +8331,7 @@ func file_inner_world_proto_rawDescGZIP() []byte {
 }
 
 var file_inner_world_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
+var file_inner_world_proto_msgTypes = make([]protoimpl.MessageInfo, 96)
 var file_inner_world_proto_goTypes = []any{
 	(RegionOp_Phase)(0),               // 0: inner.RegionOp.Phase
 	(CombatPlayerEvent_Kind)(0),       // 1: inner.CombatPlayerEvent.Kind
@@ -7910,71 +8423,80 @@ var file_inner_world_proto_goTypes = []any{
 	(*GhostHandoverReq)(nil),          // 87: inner.GhostHandoverReq
 	(*GhostHandoverReply)(nil),        // 88: inner.GhostHandoverReply
 	(*RegionInterestSync)(nil),        // 89: inner.RegionInterestSync
-	nil,                               // 90: inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
-	(*ret.Move_Request)(nil),          // 91: ret.Move.Request
-	(*ret.Move_Reply)(nil),            // 92: ret.Move.Reply
-	(*ret.ReqPack)(nil),               // 93: ret.ReqPack
-	(*ret.CombatAction_Reply)(nil),    // 94: ret.CombatAction.Reply
-	(*ret.SwitchWeapon_Reply)(nil),    // 95: ret.SwitchWeapon.Reply
-	(*ret.CastSkill_Reply)(nil),       // 96: ret.CastSkill.Reply
+	(*RaidCreateReq)(nil),             // 90: inner.RaidCreateReq
+	(*RaidJoinReq)(nil),               // 91: inner.RaidJoinReq
+	(*RaidLeaveReq)(nil),              // 92: inner.RaidLeaveReq
+	(*RaidStateReq)(nil),              // 93: inner.RaidStateReq
+	(*RaidInteractMechanismReq)(nil),  // 94: inner.RaidInteractMechanismReq
+	(*RaidOpReply)(nil),               // 95: inner.RaidOpReply
+	(*RaidTick)(nil),                  // 96: inner.RaidTick
+	nil,                               // 97: inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
+	(*ret.Move_Request)(nil),          // 98: ret.Move.Request
+	(*ret.Move_Reply)(nil),            // 99: ret.Move.Reply
+	(*ret.ReqPack)(nil),               // 100: ret.ReqPack
+	(*ret.CombatAction_Reply)(nil),    // 101: ret.CombatAction.Reply
+	(*ret.SwitchWeapon_Reply)(nil),    // 102: ret.SwitchWeapon.Reply
+	(*ret.CastSkill_Reply)(nil),       // 103: ret.CastSkill.Reply
+	(*ret.RaidInstanceView)(nil),      // 104: ret.RaidInstanceView
 }
 var file_inner_world_proto_depIdxs = []int32{
-	91, // 0: inner.SceneMove.input:type_name -> ret.Move.Request
-	0,  // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
-	5,  // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
-	6,  // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
-	2,  // 4: inner.RegionOp.input:type_name -> inner.SceneMove
-	9,  // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
-	5,  // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
-	6,  // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
-	92, // 8: inner.RegionView.result:type_name -> ret.Move.Reply
-	10, // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
-	9,  // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
-	5,  // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
-	5,  // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
-	10, // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
-	93, // 14: inner.AvatarCombatRPC.req:type_name -> ret.ReqPack
-	94, // 15: inner.CombatActionReply.result:type_name -> ret.CombatAction.Reply
-	1,  // 16: inner.CombatPlayerEvent.kind:type_name -> inner.CombatPlayerEvent.Kind
-	27, // 17: inner.CombatSyncLoadout.primary:type_name -> inner.CombatLoadoutSlot
-	27, // 18: inner.CombatSyncLoadout.secondary:type_name -> inner.CombatLoadoutSlot
-	95, // 19: inner.CombatSwitchWeaponReply.result:type_name -> ret.SwitchWeapon.Reply
-	96, // 20: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
-	90, // 21: inner.CombatSyncSkillProfile.long_cooldown_ready_at_ms:type_name -> inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
-	44, // 22: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
-	5,  // 23: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
-	6,  // 24: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
-	44, // 25: inner.RegionHandoverExportReq.split_targets:type_name -> inner.MeshCellProto
-	46, // 26: inner.RegionHandoverExportReply.snapshots:type_name -> inner.RegionSnapshot
-	46, // 27: inner.RegionHandoverImportReq.snapshot:type_name -> inner.RegionSnapshot
-	55, // 28: inner.CombatEffectSnapshot.attr_mods:type_name -> inner.CombatAttrModSnapshot
-	59, // 29: inner.CombatAuraSnapshot.members:type_name -> inner.CombatAuraMemberSnapshot
-	54, // 30: inner.CombatUnitSnapshot.cooldowns:type_name -> inner.CombatCooldownSnapshot
-	56, // 31: inner.CombatUnitSnapshot.effects:type_name -> inner.CombatEffectSnapshot
-	57, // 32: inner.CombatUnitSnapshot.dr_states:type_name -> inner.CombatDRSnapshot
-	58, // 33: inner.CombatUnitSnapshot.motions:type_name -> inner.CombatMotionSnapshot
-	28, // 34: inner.CombatUnitSnapshot.loadout:type_name -> inner.CombatSyncLoadout
-	65, // 35: inner.CombatSnapshot.units:type_name -> inner.CombatUnitSnapshot
-	66, // 36: inner.CombatSnapshot.instances:type_name -> inner.CombatInstanceSnapshot
-	60, // 37: inner.CombatSnapshot.auras:type_name -> inner.CombatAuraSnapshot
-	61, // 38: inner.CombatSnapshot.zones:type_name -> inner.CombatZoneSnapshot
-	62, // 39: inner.CombatSnapshot.obstacles:type_name -> inner.CombatObstacleSnapshot
-	63, // 40: inner.CombatSnapshot.tethers:type_name -> inner.CombatTetherSnapshot
-	67, // 41: inner.CombatHandoverExportReply.snapshot:type_name -> inner.CombatSnapshot
-	67, // 42: inner.CombatHandoverImportReq.snapshot:type_name -> inner.CombatSnapshot
-	45, // 43: inner.MeshRegisterSlotReply.topology:type_name -> inner.MeshTopologySnapshot
-	45, // 44: inner.MeshDrainSlotReply.topology:type_name -> inner.MeshTopologySnapshot
-	45, // 45: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
-	45, // 46: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
-	83, // 47: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
-	5,  // 48: inner.GhostSync.changed:type_name -> inner.SpatialBody
-	5,  // 49: inner.GhostSync.removed:type_name -> inner.SpatialBody
-	5,  // 50: inner.GhostHandoverReq.body:type_name -> inner.SpatialBody
-	51, // [51:51] is the sub-list for method output_type
-	51, // [51:51] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	51, // [51:51] is the sub-list for extension extendee
-	0,  // [0:51] is the sub-list for field type_name
+	98,  // 0: inner.SceneMove.input:type_name -> ret.Move.Request
+	0,   // 1: inner.RegionOp.phase:type_name -> inner.RegionOp.Phase
+	5,   // 2: inner.RegionOp.body:type_name -> inner.SpatialBody
+	6,   // 3: inner.RegionOp.closed:type_name -> inner.SpatialZone
+	2,   // 4: inner.RegionOp.input:type_name -> inner.SceneMove
+	9,   // 5: inner.RegionOp.peers:type_name -> inner.RegionCursor
+	5,   // 6: inner.RegionView.bodies:type_name -> inner.SpatialBody
+	6,   // 7: inner.RegionView.closed:type_name -> inner.SpatialZone
+	99,  // 8: inner.RegionView.result:type_name -> ret.Move.Reply
+	10,  // 9: inner.RegionView.delta:type_name -> inner.RegionDelta
+	9,   // 10: inner.RegionDelta.cursor:type_name -> inner.RegionCursor
+	5,   // 11: inner.RegionDelta.changed:type_name -> inner.SpatialBody
+	5,   // 12: inner.RegionDelta.removed:type_name -> inner.SpatialBody
+	10,  // 13: inner.RegionBatch.delta:type_name -> inner.RegionDelta
+	100, // 14: inner.AvatarCombatRPC.req:type_name -> ret.ReqPack
+	101, // 15: inner.CombatActionReply.result:type_name -> ret.CombatAction.Reply
+	1,   // 16: inner.CombatPlayerEvent.kind:type_name -> inner.CombatPlayerEvent.Kind
+	27,  // 17: inner.CombatSyncLoadout.primary:type_name -> inner.CombatLoadoutSlot
+	27,  // 18: inner.CombatSyncLoadout.secondary:type_name -> inner.CombatLoadoutSlot
+	102, // 19: inner.CombatSwitchWeaponReply.result:type_name -> ret.SwitchWeapon.Reply
+	103, // 20: inner.CombatCastReply.result:type_name -> ret.CastSkill.Reply
+	97,  // 21: inner.CombatSyncSkillProfile.long_cooldown_ready_at_ms:type_name -> inner.CombatSyncSkillProfile.LongCooldownReadyAtMsEntry
+	44,  // 22: inner.MeshTopologySnapshot.cells:type_name -> inner.MeshCellProto
+	5,   // 23: inner.RegionSnapshot.bodies:type_name -> inner.SpatialBody
+	6,   // 24: inner.RegionSnapshot.closed:type_name -> inner.SpatialZone
+	44,  // 25: inner.RegionHandoverExportReq.split_targets:type_name -> inner.MeshCellProto
+	46,  // 26: inner.RegionHandoverExportReply.snapshots:type_name -> inner.RegionSnapshot
+	46,  // 27: inner.RegionHandoverImportReq.snapshot:type_name -> inner.RegionSnapshot
+	55,  // 28: inner.CombatEffectSnapshot.attr_mods:type_name -> inner.CombatAttrModSnapshot
+	59,  // 29: inner.CombatAuraSnapshot.members:type_name -> inner.CombatAuraMemberSnapshot
+	54,  // 30: inner.CombatUnitSnapshot.cooldowns:type_name -> inner.CombatCooldownSnapshot
+	56,  // 31: inner.CombatUnitSnapshot.effects:type_name -> inner.CombatEffectSnapshot
+	57,  // 32: inner.CombatUnitSnapshot.dr_states:type_name -> inner.CombatDRSnapshot
+	58,  // 33: inner.CombatUnitSnapshot.motions:type_name -> inner.CombatMotionSnapshot
+	28,  // 34: inner.CombatUnitSnapshot.loadout:type_name -> inner.CombatSyncLoadout
+	65,  // 35: inner.CombatSnapshot.units:type_name -> inner.CombatUnitSnapshot
+	66,  // 36: inner.CombatSnapshot.instances:type_name -> inner.CombatInstanceSnapshot
+	60,  // 37: inner.CombatSnapshot.auras:type_name -> inner.CombatAuraSnapshot
+	61,  // 38: inner.CombatSnapshot.zones:type_name -> inner.CombatZoneSnapshot
+	62,  // 39: inner.CombatSnapshot.obstacles:type_name -> inner.CombatObstacleSnapshot
+	63,  // 40: inner.CombatSnapshot.tethers:type_name -> inner.CombatTetherSnapshot
+	67,  // 41: inner.CombatHandoverExportReply.snapshot:type_name -> inner.CombatSnapshot
+	67,  // 42: inner.CombatHandoverImportReq.snapshot:type_name -> inner.CombatSnapshot
+	45,  // 43: inner.MeshRegisterSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	45,  // 44: inner.MeshDrainSlotReply.topology:type_name -> inner.MeshTopologySnapshot
+	45,  // 45: inner.MeshSplitCellReply.topology:type_name -> inner.MeshTopologySnapshot
+	45,  // 46: inner.MeshMergeCellsReply.topology:type_name -> inner.MeshTopologySnapshot
+	83,  // 47: inner.CityOverflowUpdate.entries:type_name -> inner.CityOverflowEntry
+	5,   // 48: inner.GhostSync.changed:type_name -> inner.SpatialBody
+	5,   // 49: inner.GhostSync.removed:type_name -> inner.SpatialBody
+	5,   // 50: inner.GhostHandoverReq.body:type_name -> inner.SpatialBody
+	104, // 51: inner.RaidOpReply.instance:type_name -> ret.RaidInstanceView
+	52,  // [52:52] is the sub-list for method output_type
+	52,  // [52:52] is the sub-list for method input_type
+	52,  // [52:52] is the sub-list for extension type_name
+	52,  // [52:52] is the sub-list for extension extendee
+	0,   // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_inner_world_proto_init() }
@@ -7988,7 +8510,7 @@ func file_inner_world_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inner_world_proto_rawDesc), len(file_inner_world_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   89,
+			NumMessages:   96,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

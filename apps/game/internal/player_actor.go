@@ -17,6 +17,7 @@ import (
 	"grain_game/apps/game/internal/impl/mail"
 	"grain_game/apps/game/internal/impl/mount"
 	"grain_game/apps/game/internal/impl/quest"
+	"grain_game/apps/game/internal/impl/raid"
 	"grain_game/apps/game/internal/impl/reddot"
 	"grain_game/apps/game/internal/impl/sect"
 	"grain_game/apps/game/internal/impl/skill"
@@ -99,6 +100,7 @@ func NewPlayer() *Player {
 	p.RegisterModule[iface.IAchievement](&achievement.Achievement{})
 	p.RegisterModule[iface.ISkill](&skill.Skill{})
 	p.RegisterModule[iface.ISect](&sect.Sect{})
+	p.RegisterModule[iface.IRaid](&raid.Raid{})
 	p.RegisterModule[iface.IAttr](&attr.Attr{})
 	p.RegisterModule[iface.IMails](&mail.Mails{})
 	p.RegisterModule[iface.IRedDot](&reddot.RedDot{})

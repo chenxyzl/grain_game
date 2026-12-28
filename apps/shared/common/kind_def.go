@@ -20,6 +20,7 @@ const (
 	SeasonRankKind   = "season_rank"
 	SchedulerKind    = "scheduler"
 	CombatKind         = "combat"
+	RaidKind           = "raid"
 	NodeOpsAgentKind   = "node_ops_agent"
 	WorldBootstrapKind = "world_bootstrap"
 	MeshControllerKind = "mesh_controller"

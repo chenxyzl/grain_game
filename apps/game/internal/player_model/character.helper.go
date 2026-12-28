@@ -102,6 +102,12 @@ func (m *CharSect) EnsureContainers() {
 	}
 }
 
+func (m *CharRaidProgress) EnsureContainers() {
+	if m.GetWeeklyClears() == nil {
+		m.SetWeeklyClears(gsmodel.NewDMap[string, *CharRaidClear]())
+	}
+}
+
 // EnsureBase returns the character's CharBase sub-model, creating and attaching it if absent.
 func (s *Character) EnsureBase() *CharBase {
 	if s == nil {

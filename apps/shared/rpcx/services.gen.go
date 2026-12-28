@@ -185,6 +185,30 @@ func BindQuestService[C any](d *Dispatcher[C], srv QuestServiceServer[C]) {
 	Handle(d, ret.Rpc_ClaimQuestReward, srv.ClaimQuestReward)
 }
 
+// RaidServiceServer is the compile-time checked RPC contract for RaidService (ret/raid.proto).
+type RaidServiceServer[C any] interface {
+	ListRaids(ctx context.Context, call C, req *ret.ListRaids_Request) (*ret.ListRaids_Reply, error)
+	CreateRaid(ctx context.Context, call C, req *ret.CreateRaid_Request) (*ret.CreateRaid_Reply, error)
+	JoinRaid(ctx context.Context, call C, req *ret.JoinRaid_Request) (*ret.JoinRaid_Reply, error)
+	LeaveRaid(ctx context.Context, call C, req *ret.LeaveRaid_Request) (*ret.LeaveRaid_Reply, error)
+	GetRaidState(ctx context.Context, call C, req *ret.GetRaidState_Request) (*ret.GetRaidState_Reply, error)
+	InteractRaidMechanism(ctx context.Context, call C, req *ret.InteractRaidMechanism_Request) (*ret.InteractRaidMechanism_Reply, error)
+	ClaimRaidWeeklyReward(ctx context.Context, call C, req *ret.ClaimRaidWeeklyReward_Request) (*ret.ClaimRaidWeeklyReward_Reply, error)
+	GetRaidProgress(ctx context.Context, call C, req *ret.GetRaidProgress_Request) (*ret.GetRaidProgress_Reply, error)
+}
+
+// BindRaidService binds every RPC method of RaidService onto d with zero reflection.
+func BindRaidService[C any](d *Dispatcher[C], srv RaidServiceServer[C]) {
+	Handle(d, ret.Rpc_ListRaids, srv.ListRaids)
+	Handle(d, ret.Rpc_CreateRaid, srv.CreateRaid)
+	Handle(d, ret.Rpc_JoinRaid, srv.JoinRaid)
+	Handle(d, ret.Rpc_LeaveRaid, srv.LeaveRaid)
+	Handle(d, ret.Rpc_GetRaidState, srv.GetRaidState)
+	Handle(d, ret.Rpc_InteractRaidMechanism, srv.InteractRaidMechanism)
+	Handle(d, ret.Rpc_ClaimRaidWeeklyReward, srv.ClaimRaidWeeklyReward)
+	Handle(d, ret.Rpc_GetRaidProgress, srv.GetRaidProgress)
+}
+
 // RedDotServiceServer is the compile-time checked RPC contract for RedDotService (ret/reddot.proto).
 type RedDotServiceServer[C any] interface {
 	GetRedDots(ctx context.Context, call C, req *ret.GetRedDots_Request) (*ret.GetRedDots_Reply, error)
@@ -322,6 +346,10 @@ func BindAuto[C any](d *Dispatcher[C], impl any) int {
 	}
 	if srv, ok := impl.(QuestServiceServer[C]); ok {
 		BindQuestService(d, srv)
+		bound++
+	}
+	if srv, ok := impl.(RaidServiceServer[C]); ok {
+		BindRaidService(d, srv)
 		bound++
 	}
 	if srv, ok := impl.(RedDotServiceServer[C]); ok {

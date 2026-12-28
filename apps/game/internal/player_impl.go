@@ -332,6 +332,8 @@ func (s *Services) NewPlayer() grain.Actor {
 			}
 		case pbi.CombatPlayerEvent_WEAPON_SWITCHED:
 			giface.GetMust[iface.ISect](p).SyncActiveSlot(ev.ActiveSlot)
+		case pbi.CombatPlayerEvent_RAID_BOSS_CLEARED:
+			giface.GetMust[iface.IRaid](p).RecordBossClear(ev.RaidId, p.now().Unix())
 		}
 	})
 

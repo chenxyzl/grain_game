@@ -337,4 +337,18 @@ func TestCombatTablesFailFastChecks(t *testing.T) {
 	if err := table.Reload(tmp8); err == nil || !strings.Contains(err.Error(), "must start with") {
 		t.Fatalf("expected acupoint effectId prefix guard error, got %v", err)
 	}
+
+	// 9. M02 Raid size guard on 副本.xlsx (col C = raidSize, row 7 -> 15 MUST be rejected; only 5/10/20 allowed)
+	tmp9 := copyAll(t)
+	mutateCell(t, tmp9, "副本.xlsx", "副本", "C7", 15)
+	if err := table.Reload(tmp9); err == nil || !strings.Contains(err.Error(), "invalid raidSize") {
+		t.Fatalf("expected raid size guard error, got %v", err)
+	}
+
+	// 10. M02 Boss phase mechanic guard on Boss阶段.xlsx (col E = mechanicType, row 7 -> "heal_party" MUST be rejected)
+	tmp10 := copyAll(t)
+	mutateCell(t, tmp10, "Boss阶段.xlsx", "Boss阶段", "E7", "heal_party")
+	if err := table.Reload(tmp10); err == nil || !strings.Contains(err.Error(), "unknown mechanicType") {
+		t.Fatalf("expected boss phase mechanicType guard error, got %v", err)
+	}
 }

@@ -7,6 +7,7 @@ const BagPanel = preload("res://ui/bag_panel.gd")
 const MailPanel = preload("res://ui/mail_panel.gd")
 const CityPanel = preload("res://ui/city_panel.gd")
 const SectPanel = preload("res://ui/sect_panel.gd")
+const RaidPanel = preload("res://ui/raid_panel.gd")
 const OverlayPanels = preload("res://ui/overlay_panels.gd")
 
 var net := Network.new()
@@ -106,6 +107,7 @@ var bag_ui: BagPanel
 var mail_ui: MailPanel
 var city_ui: CityPanel
 var sect_ui: SectPanel
+var raid_ui: RaidPanel
 var overlays: OverlayPanels
 
 const REMOTE_INTERP_DELAY_MS := 140
@@ -210,7 +212,7 @@ func _ready():
 	layer.add_child(hud)
 	var controls := Label.new()
 	controls.position = Vector2(18, 692)
-	controls.text = "WASD 移动 | Tab/左键 选目标 | 1-4 心法招式 | E弹反 Shift闪避 C残心 V受身 X易武 | K 门派奇穴 | T 主城 | I 背包 | G 坐骑 | M 邮件 | Q 任务 | F3 调试"
+	controls.text = "WASD 移动 | Tab/左键 选目标 | 1-4 心法招式 | E弹反 Shift闪避 C残心 V受身 X易武 | K 门派奇穴 | P 机制团本 | T 主城 | I 背包 | G 坐骑 | M 邮件 | Q 任务"
 	controls.add_theme_font_size_override("font_size", 13)
 	controls.add_theme_constant_override("outline_size", 5)
 	layer.add_child(controls)
@@ -230,6 +232,7 @@ func _ready():
 		if not combat_dead:
 			net.switch_weapon(WEAPON_SLOT_TOGGLE, hero.rotation.y)
 	)
+	raid_ui = RaidPanel.new(layer, net)
 	auth_ui = AuthPanel.new(layer, net)
 
 	net.moved.connect(on_move)
@@ -256,6 +259,9 @@ func _ready():
 	net.red_dots_updated.connect(_on_red_dots_updated)
 	net.sect_profile_loaded.connect(_on_sect_profile_loaded)
 	net.weapon_switched.connect(_on_weapon_switched)
+	net.raids_loaded.connect(func(rs: Array): raid_ui.on_raids_loaded(rs))
+	net.raid_state_updated.connect(func(st: Dictionary): raid_ui.on_state_updated(st))
+	net.raid_progress_loaded.connect(func(pg: Dictionary): raid_ui.on_progress_loaded(pg))
 	net.gameplay_notice.connect(_on_gameplay_notice)
 	add_child(net)
 
@@ -1044,6 +1050,7 @@ func _close_all_panels():
 	bag_ui.close()
 	city_ui.close()
 	sect_ui.close()
+	raid_ui.close()
 	overlays.close_debug()
 	overlays.close_sys_menu()
 	_close_build_mode()
@@ -1204,7 +1211,7 @@ func _input(event):
 			overlays.close_sys_menu()
 			get_viewport().set_input_as_handled()
 			return
-		if mail_ui.visible or bag_ui.visible or city_ui.visible or sect_ui.visible or overlays.debug_visible or build_mode:
+		if mail_ui.visible or bag_ui.visible or city_ui.visible or sect_ui.visible or raid_ui.visible or overlays.debug_visible or build_mode:
 			_close_all_panels()
 			get_viewport().set_input_as_handled()
 			return
@@ -1249,6 +1256,9 @@ func _unhandled_input(event):
 		KEY_K:
 			if net.joined and net.formal_mode:
 				sect_ui.toggle()
+		KEY_P:
+			if net.joined and net.formal_mode:
+				raid_ui.toggle()
 		KEY_X:
 			if net.joined and net.formal_mode and not combat_dead:
 				net.switch_weapon(WEAPON_SLOT_TOGGLE, hero.rotation.y)

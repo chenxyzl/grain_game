@@ -23,6 +23,7 @@ const (
 	maxPatrolCount      = 1024
 	avatarIdleTimeout   = 2 * time.Minute
 	combatIdleTimeout   = 10 * time.Minute
+	raidIdleTimeout     = 15 * time.Minute
 )
 
 func main() {
@@ -42,6 +43,7 @@ func main() {
 		opts := []grain.Option{
 			grain.WithKind(common.WorldScopedKind(worldID, common.AvatarKind), func() grain.Actor { return scene.NewAvatarForWorld(worldID) }, grain.WithIdleTimeout(avatarIdleTimeout)),
 			grain.WithKind(common.WorldScopedKind(worldID, common.NPCKind), func() grain.Actor { return scene.NewNPCForWorld(worldID) }, grain.WithIdleTimeout(avatarIdleTimeout)),
+			grain.WithKind(common.WorldScopedKind(worldID, common.RaidKind), func() grain.Actor { return scene.NewRaidActorForWorld(worldID) }, grain.WithIdleTimeout(raidIdleTimeout)),
 		}
 		if meshSlot == "" {
 			opts = append(opts, grain.WithKind(common.WorldScopedKind(worldID, common.CombatKind), func() grain.Actor { return scene.NewCombatActorForWorld(worldID, 0) }, grain.WithIdleTimeout(combatIdleTimeout)))

@@ -130,6 +130,26 @@ type CharSect struct {
 	dailyResetDay      int32                                     `bson:"dailyResetDay,omitempty"`
 }
 
+// CharRaidClear records a single raid's weekly clear & reward claim status.
+type CharRaidClear struct {
+	gsmodel.DirtyModel `bson:"-"`
+	raidId             string `bson:"raidId"`
+	cleared            bool   `bson:"cleared"`
+	rewardClaimed      bool   `bson:"rewardClaimed"`
+	clearedAtUnix      int64  `bson:"clearedAtUnix,omitempty"`
+	clearCount         int32  `bson:"clearCount,omitempty"`
+}
+
+// CharRaidProgress holds weekly raid lockout & clear records owned by IRaid (IWeeklyResettable).
+type CharRaidProgress struct {
+	gsmodel.DirtyModel `bson:"-"`
+	weeklyClears       *gsmodel.DMap[string, *CharRaidClear] `bson:"weeklyClears,omitempty"`
+	weeklyResetWeek    int32                                 `bson:"weeklyResetWeek,omitempty"`
+	totalClears        int32                                 `bson:"totalClears,omitempty"`
+	activeInstanceId   string                                `bson:"activeInstanceId,omitempty"`
+	activeRaidId       string                                `bson:"activeRaidId,omitempty"`
+}
+
 // Character is the single-document MongoDB root aggregate for a formal character.
 // Top-level fields keep indexed metadata and optimistic locking; module business state
 // lives in dedicated nested sub-models bound automatically to each BasePlayerModule[M].
@@ -159,4 +179,5 @@ type Character struct {
 	achievements       *CharAchievements `bson:"achievements,omitempty"`
 	skills             *CharSkills       `bson:"skills,omitempty"`
 	sect               *CharSect         `bson:"sect,omitempty"`
+	raid               *CharRaidProgress `bson:"raid,omitempty"`
 }

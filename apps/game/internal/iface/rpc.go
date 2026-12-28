@@ -18,4 +18,5 @@ type ClientCall struct {
 	SyncCombatLoadout func(ctx context.Context) error
 	IsInCombat        func(ctx context.Context) bool
 	SwitchWeapon      func(ctx context.Context, req *ret.SwitchWeapon_Request) (*ret.SwitchWeapon_Reply, error)
+	RaidProxy         RaidProxy
 }

@@ -720,6 +720,7 @@ func (h *GameplayHub) NewClientCall(p *Player, serverID string, pushAttr func(co
 			}
 			return rep.Result, nil
 		},
+		RaidProxy: newGameplayRaidProxy(h, p, serverID),
 	}
 }
 

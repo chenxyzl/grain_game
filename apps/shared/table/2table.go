@@ -18,4 +18,6 @@ type Table struct {
 	SectTable         *sectTable         `file:"门派.xlsx;门派"`
 	MartialTable      *martialTable      `file:"心法.xlsx;心法"`
 	AcupointTable     *acupointTable     `file:"奇穴.xlsx;奇穴"`
+	RaidTable         *raidTable         `file:"副本.xlsx;副本"`
+	BossPhaseTable    *bossPhaseTable    `file:"Boss阶段.xlsx;Boss阶段"`
 }

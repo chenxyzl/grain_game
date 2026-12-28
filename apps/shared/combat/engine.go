@@ -338,6 +338,96 @@ func (c *Engine) SetUnitKind(id world.ID, kind UnitKind) {
 	}
 }
 
+// SetUnitMaxPoise 调整单位定力上限（供团本按 5/10/20 人 × 普通/英雄动态缩放 Boss 定力条）。
+func (c *Engine) SetUnitMaxPoise(id world.ID, maxPoise int32) {
+	if u, ok := c.units[id]; ok && maxPoise > 0 {
+		u.Resources.MaxPoise = maxPoise
+		u.Resources.Poise = maxPoise
+	}
+}
+
+// DamageUnitPoise 直接削减目标定力并在打空时复用标准 triggerUnitBroken 触发破防失衡状态。
+func (c *Engine) DamageUnitPoise(id world.ID, amount int32, now time.Time) (broken bool, remaining int32) {
+	u, ok := c.units[id]
+	if !ok || u.Dead || amount <= 0 {
+		return false, 0
+	}
+	broken = u.Resources.DamagePoise(amount, now)
+	if broken {
+		c.triggerUnitBroken(id, u, now)
+	}
+	return broken, u.Resources.Poise
+}
+
+// ActiveCorruptZoneCount 返回当前场内带 zone.corrupt 标签的常世领域数量。
+func (c *Engine) ActiveCorruptZoneCount() int {
+	n := 0
+	for _, z := range c.zones {
+		if z == nil {
+			continue
+		}
+		for _, tg := range z.FieldTags {
+			if tg == TagZoneCorrupt {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// ActiveTetherCount 返回当前场内活跃双端连线数量。
+func (c *Engine) ActiveTetherCount() int {
+	return len(c.tethers)
+}
+
+// ClearSpatialHazards 清空场内所有地面法阵、连线与临时实体障碍（用于团本团灭重置）。
+func (c *Engine) ClearSpatialHazards() {
+	c.zones = c.zones[:0]
+	c.tethers = c.tethers[:0]
+	c.obstacles = c.obstacles[:0]
+}
+
+// ForceDamageUnitDirect 直接对目标扣血（用于团本脚本机制如护盾吸收后直伤或全团灭测试），走护盾吸收与死亡结算。
+func (c *Engine) ForceDamageUnitDirect(sourceID, targetID world.ID, dmg int32, now time.Time) (actual int32, dead bool) {
+	if dmg <= 0 {
+		return 0, false
+	}
+	out, err := c.ApplyEffectDef(sourceID, targetID, EffectDef{
+		EffectID:     "sys_raid_mech_dmg",
+		DurationType: DurationInstant,
+		InstantOp: &InstantOpDef{
+			Kind:      InstantOpDamage,
+			BaseValue: dmg,
+			School:    SchoolTrue,
+		},
+	}, now)
+	if err != nil {
+		return 0, false
+	}
+	_, _, isDead, _ := c.UnitStatus(targetID)
+	return out.Damage, isDead
+}
+
+// ApplySceneMechanismHeal 为显式场景机关（isSceneMechanism=true）提供有限比例回血（受禁疗标签约束）。
+func (c *Engine) ApplySceneMechanismHeal(targetID world.ID, amount int32, now time.Time) int32 {
+	if amount <= 0 {
+		return 0
+	}
+	out, err := c.ApplyEffectDef(targetID, targetID, EffectDef{
+		EffectID:     "sys_raid_scene_spring_heal",
+		DurationType: DurationInstant,
+		InstantOp: &InstantOpDef{
+			Kind:      InstantOpHeal,
+			BaseValue: amount,
+		},
+	}, now)
+	if err != nil {
+		return 0
+	}
+	return out.Healed
+}
+
 func (c *Engine) SetUnitYaw(id world.ID, yaw float64) {
 	if u, ok := c.units[id]; ok {
 		u.Yaw = yaw
@@ -439,18 +529,12 @@ func (c *Engine) CastSkillWithLagComp(casterID world.ID, skillID uint32, castID 
 	return c.executeResolvedSkill(caster, rs, castID, clientRTT, now)
 }
 
-func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
-	u, ok := c.units[id]
-	if !ok {
-		return ErrUnitNotFound
-	}
-	if !u.Dead {
-		return ErrNotDead
-	}
+func (c *Engine) resetUnitToFull(u *Unit, spawnPos world.Point) {
 	u.Dead = false
 	u.Pos = spawnPos
 	u.Z = world.TerrainHeightCm(spawnPos.X, spawnPos.Y)
 	u.Effects = nil
+	u.ActiveCast = nil
 	u.State.Reset()
 	u.Motion.Clear()
 	u.Tags.Clear()
@@ -465,6 +549,27 @@ func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
 	u.InCombat = false
 	u.CombatUntil = time.Time{}
 	clear(u.Threat)
+}
+
+// ResetUnitFull 无条件将单位（无论存活或死亡）重置为满血/满定力/满精力并清除所有状态与仇恨（用于团本 Boss 脱战与团灭重置）。
+func (c *Engine) ResetUnitFull(id world.ID, spawnPos world.Point) error {
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
+	}
+	c.resetUnitToFull(u, spawnPos)
+	return nil
+}
+
+func (c *Engine) Respawn(id world.ID, spawnPos world.Point) error {
+	u, ok := c.units[id]
+	if !ok {
+		return ErrUnitNotFound
+	}
+	if !u.Dead {
+		return ErrNotDead
+	}
+	c.resetUnitToFull(u, spawnPos)
 	return nil
 }
 

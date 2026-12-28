@@ -28,6 +28,9 @@ signal city_teleported(res: Dictionary)
 signal red_dots_updated(dots: Dictionary)
 signal sect_profile_loaded(profile: Dictionary)
 signal weapon_switched(res: Dictionary)
+signal raids_loaded(raids: Array)
+signal raid_state_updated(state: Dictionary)
+signal raid_progress_loaded(progress: Dictionary)
 
 var peer := WebSocketPeer.new()
 var tcp_peer := StreamPeerTCP.new()
@@ -479,6 +482,38 @@ func switch_weapon(target_slot := 2, aim_yaw := 0.0):
 	if joined and formal_mode:
 		send(RpcIDs.SWITCH_WEAPON, Wire.switch_weapon_req(target_slot, aim_yaw, Time.get_ticks_msec()))
 
+func list_raids():
+	if joined and formal_mode:
+		send(RpcIDs.LIST_RAIDS)
+
+func create_raid(raid_id: String):
+	if joined and formal_mode and not raid_id.is_empty():
+		send(RpcIDs.CREATE_RAID, Wire.raid_id_req(raid_id))
+
+func join_raid(instance_id: String, raid_id := ""):
+	if joined and formal_mode and not instance_id.is_empty():
+		send(RpcIDs.JOIN_RAID, Wire.join_raid_req(instance_id, raid_id))
+
+func leave_raid():
+	if joined and formal_mode:
+		send(RpcIDs.LEAVE_RAID)
+
+func get_raid_state():
+	if joined and formal_mode:
+		send(RpcIDs.GET_RAID_STATE)
+
+func interact_raid_mechanism(mechanism_id: String):
+	if joined and formal_mode and not mechanism_id.is_empty():
+		send(RpcIDs.INTERACT_RAID_MECHANISM, Wire.interact_raid_mechanism_req(mechanism_id))
+
+func claim_raid_weekly_reward(raid_id: String):
+	if joined and formal_mode and not raid_id.is_empty():
+		send(RpcIDs.CLAIM_RAID_WEEKLY_REWARD, Wire.raid_id_req(raid_id))
+
+func get_raid_progress():
+	if joined and formal_mode:
+		send(RpcIDs.GET_RAID_PROGRESS)
+
 func cast_slash_npc(npc_id := 1):
 	select_and_cast(npc_id, true, 1)
 
@@ -816,6 +851,30 @@ func receive(buf: PackedByteArray):
 			var sw := Wire.decode_switch_weapon_reply(payload)
 			weapon_switched.emit(sw)
 			gameplay_notice.emit("易武切换: %s%s" % [str(sw.get("active_martial_id", "")), " (触发易武技!)" if bool(sw.get("switch_skill_triggered", false)) else ""])
+		RpcIDs.LIST_RAIDS:
+			raids_loaded.emit(Wire.decode_list_raids_reply(payload))
+		RpcIDs.CREATE_RAID, RpcIDs.JOIN_RAID:
+			var f := wire.decode(payload)
+			var inst := Wire.decode_raid_instance(f.get(1, PackedByteArray()))
+			raid_state_updated.emit({"in_raid": not inst.is_empty(), "instance": inst})
+			gameplay_notice.emit("已进入团本: %s" % str(inst.get("raid_name", "")))
+			get_raid_progress()
+		RpcIDs.LEAVE_RAID:
+			raid_state_updated.emit({"in_raid": false, "instance": {}})
+			gameplay_notice.emit("已退出团本实例")
+			get_raid_progress()
+		RpcIDs.GET_RAID_STATE:
+			raid_state_updated.emit(Wire.decode_raid_state_reply(payload))
+		RpcIDs.INTERACT_RAID_MECHANISM:
+			var f := wire.decode(payload)
+			var inst := Wire.decode_raid_instance(f.get(5, PackedByteArray()))
+			raid_state_updated.emit({"in_raid": not inst.is_empty(), "instance": inst})
+			gameplay_notice.emit("已触发场景机关: %s" % Wire.decode_string(f.get(1, PackedByteArray())))
+		RpcIDs.CLAIM_RAID_WEEKLY_REWARD:
+			gameplay_notice.emit("已领取本周团本掉落奖励!")
+			get_raid_progress()
+		RpcIDs.GET_RAID_PROGRESS:
+			raid_progress_loaded.emit(Wire.decode_raid_progress_reply(payload))
 		RpcIDs.LEAVE_WORLD:
 			joined = false
 			stage = "character"

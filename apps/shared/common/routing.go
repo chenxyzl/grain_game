@@ -19,6 +19,7 @@ const (
 	// CombatOverworldActorName is the canonical actor name for the overworld CombatActor inside a World scope.
 	CombatOverworldActorName = "overworld"
 	combatRegionActorPrefix  = "region:"
+	raidActorPrefix          = "raid:"
 
 	charActorPrefix      = "c:"
 	partyActorPrefix     = "party:"
@@ -80,6 +81,18 @@ func CombatRegionActorName(regionID string) string {
 		return id
 	}
 	return combatRegionActorPrefix + id
+}
+
+// RaidActorName returns the canonical isolated actor name ("raid:<instanceID>") for a World RaidActor.
+func RaidActorName(instanceID string) string {
+	id := strings.TrimSpace(instanceID)
+	if id == "" {
+		return ""
+	}
+	if strings.HasPrefix(id, raidActorPrefix) {
+		return id
+	}
+	return raidActorPrefix + id
 }
 
 // FormalCharActorName returns the canonical actor name ("c:<charID>") for character-owned actors.

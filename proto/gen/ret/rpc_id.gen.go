@@ -91,6 +91,14 @@ const (
 	Rpc_ApplyAcupointPreset    Rpc_Id = 11706 // SectService.ApplyAcupointPreset
 	Rpc_ClaimSectDaily         Rpc_Id = 11707 // SectService.ClaimSectDaily
 	Rpc_SwitchWeapon           Rpc_Id = 11708 // SectService.SwitchWeapon
+	Rpc_ListRaids              Rpc_Id = 11800 // RaidService.ListRaids
+	Rpc_CreateRaid             Rpc_Id = 11801 // RaidService.CreateRaid
+	Rpc_JoinRaid               Rpc_Id = 11802 // RaidService.JoinRaid
+	Rpc_LeaveRaid              Rpc_Id = 11803 // RaidService.LeaveRaid
+	Rpc_GetRaidState           Rpc_Id = 11804 // RaidService.GetRaidState
+	Rpc_InteractRaidMechanism  Rpc_Id = 11805 // RaidService.InteractRaidMechanism
+	Rpc_ClaimRaidWeeklyReward  Rpc_Id = 11806 // RaidService.ClaimRaidWeeklyReward
+	Rpc_GetRaidProgress        Rpc_Id = 11807 // RaidService.GetRaidProgress
 )
 
 var Rpc_Id_name = map[int32]string{
@@ -178,6 +186,14 @@ var Rpc_Id_name = map[int32]string{
 	11706: "ApplyAcupointPreset",
 	11707: "ClaimSectDaily",
 	11708: "SwitchWeapon",
+	11800: "ListRaids",
+	11801: "CreateRaid",
+	11802: "JoinRaid",
+	11803: "LeaveRaid",
+	11804: "GetRaidState",
+	11805: "InteractRaidMechanism",
+	11806: "ClaimRaidWeeklyReward",
+	11807: "GetRaidProgress",
 }
 
 var Rpc_Id_value = map[string]int32{
@@ -265,6 +281,14 @@ var Rpc_Id_value = map[string]int32{
 	"ApplyAcupointPreset":    11706,
 	"ClaimSectDaily":         11707,
 	"SwitchWeapon":           11708,
+	"ListRaids":              11800,
+	"CreateRaid":             11801,
+	"JoinRaid":               11802,
+	"LeaveRaid":              11803,
+	"GetRaidState":           11804,
+	"InteractRaidMechanism":  11805,
+	"ClaimRaidWeeklyReward":  11806,
+	"GetRaidProgress":        11807,
 }
 
 func (x Rpc_Id) String() string {

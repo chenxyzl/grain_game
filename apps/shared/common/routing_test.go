@@ -55,4 +55,7 @@ func TestWorldScopedKindAndShardedActorAddressing(t *testing.T) {
 	if CombatRegionActorName("") != CombatOverworldActorName || CombatRegionActorName("r_0_0") != "region:r_0_0" || CombatRegionActorName("region:r_0_0") != "region:r_0_0" {
 		t.Fatalf("unexpected CombatRegionActorName results")
 	}
+	if RaidActorName("inst_42") != "raid:inst_42" || RaidActorName("raid:inst_42") != "raid:inst_42" {
+		t.Fatalf("unexpected RaidActorName results")
+	}
 }

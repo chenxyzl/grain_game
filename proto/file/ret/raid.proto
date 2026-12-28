@@ -1,0 +1,167 @@
+syntax = "proto3";
+package ret;
+option go_package = "grain_game/proto/gen/ret";
+
+import "ret/options.proto";
+
+// RaidTemplateView describes a 5/10/20-player x Normal/Heroic no-healer mechanic raid template.
+message RaidTemplateView {
+  string raid_id = 1;
+  string name = 2;
+  int32 raid_size = 3;      // 5 | 10 | 20
+  string difficulty = 4;    // "normal" | "heroic"
+  string boss_name = 5;
+  int32 enrage_sec = 6;
+  int64 reward_gold = 7;
+  uint64 reward_material_id = 8;
+  int32 reward_material_count = 9;
+  int32 phase_count = 10;
+}
+
+message RaidMechanismView {
+  string mechanism_id = 1; // "heal_spring" | "break_pillar"
+  string name = 2;
+  bool is_scene_mechanism = 3;
+  int64 cooldown_remaining_ms = 4;
+}
+
+message RaidInstanceView {
+  string instance_id = 1;
+  string raid_id = 2;
+  string raid_name = 3;
+  int32 raid_size = 4;
+  string difficulty = 5;
+  string boss_name = 6;
+  int32 boss_hp = 7;
+  int32 boss_max_hp = 8;
+  int32 boss_poise = 9;
+  int32 boss_max_poise = 10;
+  int32 boss_shield = 11;
+  int32 current_phase = 12;
+  int32 total_phases = 13;
+  string active_mechanic = 14;
+  string phase_banner = 15;
+  int32 enrage_remaining_sec = 16;
+  bool enraged = 17;
+  bool cleared = 18;
+  int32 wipe_count = 19;
+  int32 member_count = 20;
+  int32 alive_count = 21;
+  repeated RaidMechanismView mechanisms = 22;
+}
+
+message RaidWeeklyClearView {
+  string raid_id = 1;
+  bool cleared = 2;
+  bool reward_claimed = 3;
+  int64 cleared_at_unix = 4;
+  int32 clear_count = 5;
+}
+
+message ListRaids {
+  message Request {}
+  message Reply {
+    repeated RaidTemplateView raids = 1;
+  }
+}
+
+message CreateRaid {
+  message Request {
+    string raid_id = 1;
+  }
+  message Reply {
+    RaidInstanceView instance = 1;
+  }
+}
+
+message JoinRaid {
+  message Request {
+    string instance_id = 1;
+    string raid_id = 2;
+  }
+  message Reply {
+    RaidInstanceView instance = 1;
+  }
+}
+
+message LeaveRaid {
+  message Request {}
+  message Reply {
+    bool left = 1;
+  }
+}
+
+message GetRaidState {
+  message Request {}
+  message Reply {
+    bool in_raid = 1;
+    RaidInstanceView instance = 2;
+  }
+}
+
+message InteractRaidMechanism {
+  message Request {
+    string mechanism_id = 1; // "heal_spring" | "break_pillar"
+  }
+  message Reply {
+    string mechanism_id = 1;
+    int32 healed = 2;
+    int32 boss_shield_broken = 3;
+    int32 boss_poise_damaged = 4;
+    RaidInstanceView instance = 5;
+  }
+}
+
+message ClaimRaidWeeklyReward {
+  message Request {
+    string raid_id = 1;
+  }
+  message Reply {
+    string raid_id = 1;
+    int64 gold_gained = 2;
+    uint64 material_id = 3;
+    int32 material_count = 4;
+  }
+}
+
+message GetRaidProgress {
+  message Request {}
+  message Reply {
+    int32 weekly_reset_week = 1;
+    int32 total_clears = 2;
+    string active_instance_id = 3;
+    string active_raid_id = 4;
+    repeated RaidWeeklyClearView weekly_clears = 5;
+  }
+}
+
+// RaidService owns 5/10/20-player x Normal/Heroic mechanic raid orchestration,
+// scene mechanism interaction, and weekly lockout rewards (ID block 11800..11899).
+service RaidService {
+  option (service) = {id_min: 11800, id_max: 11899};
+
+  rpc ListRaids(ListRaids.Request) returns (ListRaids.Reply) {
+    option (rpc) = {id: 11800, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+  rpc CreateRaid(CreateRaid.Request) returns (CreateRaid.Reply) {
+    option (rpc) = {id: 11801, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc JoinRaid(JoinRaid.Request) returns (JoinRaid.Reply) {
+    option (rpc) = {id: 11802, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc LeaveRaid(LeaveRaid.Request) returns (LeaveRaid.Reply) {
+    option (rpc) = {id: 11803, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc GetRaidState(GetRaidState.Request) returns (GetRaidState.Reply) {
+    option (rpc) = {id: 11804, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+  rpc InteractRaidMechanism(InteractRaidMechanism.Request) returns (InteractRaidMechanism.Reply) {
+    option (rpc) = {id: 11805, target: ROUTE_PLAYER, auth: AUTH_CHARACTER};
+  }
+  rpc ClaimRaidWeeklyReward(ClaimRaidWeeklyReward.Request) returns (ClaimRaidWeeklyReward.Reply) {
+    option (rpc) = {id: 11806, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, immediate_flush: true};
+  }
+  rpc GetRaidProgress(GetRaidProgress.Request) returns (GetRaidProgress.Reply) {
+    option (rpc) = {id: 11807, target: ROUTE_PLAYER, auth: AUTH_CHARACTER, retryable: true};
+  }
+}

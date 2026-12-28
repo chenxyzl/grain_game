@@ -99,6 +99,17 @@ const (
 	CodeSectDailyNotCompleted        int32 = 117012
 	CodeSectDailyAlreadyClaimed      int32 = 117013
 	CodeCannotChangeAcupointInCombat int32 = 117014
+
+	// Raid (5/10/20-player x Normal/Heroic Mechanic Raid, 118000..118099)
+	CodeRaidNotFound             int32 = 118001
+	CodeRaidInstanceNotFound     int32 = 118002
+	CodeRaidFull                 int32 = 118003
+	CodeRaidNotInInstance        int32 = 118004
+	CodeRaidMechanismNotFound    int32 = 118005
+	CodeRaidMechanismOnCooldown  int32 = 118006
+	CodeRaidNotCleared           int32 = 118007
+	CodeRaidRewardAlreadyClaimed int32 = 118008
+	CodeRaidServiceUnavailable   int32 = 118009
 )
 
 // BizError represents a structured business error mapped onto ReplyPack (Code + Msg + ErrParams).
@@ -248,4 +259,14 @@ var (
 	ErrSectDailyNotCompleted        = New(CodeSectDailyNotCompleted, "err.sect.daily_not_completed", "sect daily quest not completed yet")
 	ErrSectDailyAlreadyClaimed      = New(CodeSectDailyAlreadyClaimed, "err.sect.daily_already_claimed", "sect daily quest already claimed today")
 	ErrCannotChangeAcupointInCombat = New(CodeCannotChangeAcupointInCombat, "err.sect.in_combat", "cannot change sect, martials, or acupoints while in combat")
+
+	ErrRaidNotFound             = New(CodeRaidNotFound, "err.raid.not_found", "raid template not found")
+	ErrRaidInstanceNotFound     = New(CodeRaidInstanceNotFound, "err.raid.instance_not_found", "raid instance not found")
+	ErrRaidFull                 = New(CodeRaidFull, "err.raid.full", "raid instance is full")
+	ErrRaidNotInInstance        = New(CodeRaidNotInInstance, "err.raid.not_in_instance", "character is not inside a raid instance")
+	ErrRaidMechanismNotFound    = New(CodeRaidMechanismNotFound, "err.raid.mechanism_not_found", "raid scene mechanism not found")
+	ErrRaidMechanismOnCooldown  = New(CodeRaidMechanismOnCooldown, "err.raid.mechanism_cooldown", "raid scene mechanism is on cooldown")
+	ErrRaidNotCleared           = New(CodeRaidNotCleared, "err.raid.not_cleared", "raid boss has not been defeated this week")
+	ErrRaidRewardAlreadyClaimed = New(CodeRaidRewardAlreadyClaimed, "err.raid.reward_claimed", "raid weekly reward already claimed")
+	ErrRaidServiceUnavailable   = New(CodeRaidServiceUnavailable, "err.raid.unavailable", "raid instance service unavailable")
 )

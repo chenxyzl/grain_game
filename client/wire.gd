@@ -252,6 +252,122 @@ static func quest_id_req(quest_id: String) -> PackedByteArray:
 	str_field(buf, 1, quest_id)
 	return buf
 
+static func raid_id_req(raid_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, raid_id)
+	return buf
+
+static func join_raid_req(instance_id: String, raid_id := "") -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, instance_id)
+	str_field(buf, 2, raid_id)
+	return buf
+
+static func interact_raid_mechanism_req(mechanism_id: String) -> PackedByteArray:
+	var buf := PackedByteArray()
+	str_field(buf, 1, mechanism_id)
+	return buf
+
+static func decode_raid_template(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"raid_id": decode_string(f.get(1, PackedByteArray())),
+		"name": decode_string(f.get(2, PackedByteArray())),
+		"raid_size": int(f.get(3, 5)),
+		"difficulty": decode_string(f.get(4, PackedByteArray())),
+		"boss_name": decode_string(f.get(5, PackedByteArray())),
+		"enrage_sec": int(f.get(6, 360)),
+		"reward_gold": int(f.get(7, 0)),
+		"reward_material_id": int(f.get(8, 0)),
+		"reward_material_count": int(f.get(9, 0)),
+		"phase_count": int(f.get(10, 1)),
+	}
+
+static func decode_list_raids_reply(payload: PackedByteArray) -> Array:
+	var f := new().decode(payload, true)
+	var out := []
+	for raw in f.get(1, []):
+		out.append(decode_raid_template(raw))
+	return out
+
+static func decode_raid_mechanism(raw: PackedByteArray) -> Dictionary:
+	var f := new().decode(raw)
+	return {
+		"mechanism_id": decode_string(f.get(1, PackedByteArray())),
+		"name": decode_string(f.get(2, PackedByteArray())),
+		"is_scene_mechanism": int(f.get(3, 0)) == 1,
+		"cooldown_remaining_ms": int(f.get(4, 0)),
+	}
+
+static func decode_raid_instance(raw: PackedByteArray) -> Dictionary:
+	if raw.is_empty():
+		return {}
+	var f := new().decode(raw, true)
+	var first_str := func(tag: int) -> String:
+		var arr = f.get(tag, [])
+		if arr is Array and not arr.is_empty():
+			return decode_string(arr[arr.size() - 1])
+		return ""
+	var mechs := []
+	for mraw in f.get(22, []):
+		mechs.append(decode_raid_mechanism(mraw))
+	return {
+		"instance_id": first_str.call(1),
+		"raid_id": first_str.call(2),
+		"raid_name": first_str.call(3),
+		"raid_size": int(f.get(4, 5)),
+		"difficulty": first_str.call(5),
+		"boss_name": first_str.call(6),
+		"boss_hp": int(f.get(7, 0)),
+		"boss_max_hp": int(f.get(8, 0)),
+		"boss_poise": int(f.get(9, 0)),
+		"boss_max_poise": int(f.get(10, 0)),
+		"boss_shield": int(f.get(11, 0)),
+		"current_phase": int(f.get(12, 1)),
+		"total_phases": int(f.get(13, 1)),
+		"active_mechanic": first_str.call(14),
+		"phase_banner": first_str.call(15),
+		"enrage_remaining_sec": int(f.get(16, 0)),
+		"enraged": int(f.get(17, 0)) == 1,
+		"cleared": int(f.get(18, 0)) == 1,
+		"wipe_count": int(f.get(19, 0)),
+		"member_count": int(f.get(20, 0)),
+		"alive_count": int(f.get(21, 0)),
+		"mechanisms": mechs,
+	}
+
+static func decode_raid_state_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload)
+	return {
+		"in_raid": int(f.get(1, 0)) == 1,
+		"instance": decode_raid_instance(f.get(2, PackedByteArray())),
+	}
+
+static func decode_raid_progress_reply(payload: PackedByteArray) -> Dictionary:
+	var f := new().decode(payload, true)
+	var first_str := func(tag: int) -> String:
+		var arr = f.get(tag, [])
+		if arr is Array and not arr.is_empty():
+			return decode_string(arr[arr.size() - 1])
+		return ""
+	var clears := []
+	for craw in f.get(5, []):
+		var cf := new().decode(craw)
+		clears.append({
+			"raid_id": decode_string(cf.get(1, PackedByteArray())),
+			"cleared": int(cf.get(2, 0)) == 1,
+			"reward_claimed": int(cf.get(3, 0)) == 1,
+			"cleared_at_unix": int(cf.get(4, 0)),
+			"clear_count": int(cf.get(5, 0)),
+		})
+	return {
+		"weekly_reset_week": int(f.get(1, 0)),
+		"total_clears": int(f.get(2, 0)),
+		"active_instance_id": first_str.call(3),
+		"active_raid_id": first_str.call(4),
+		"weekly_clears": clears,
+	}
+
 static func toggle_mount_req(mount_id: int) -> PackedByteArray:
 	var buf := PackedByteArray()
 	if mount_id > 0:

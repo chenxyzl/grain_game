@@ -118,8 +118,12 @@ func TestNewPlayerModulesAndLifecycle(t *testing.T) {
 	if !ok || sectMod == nil {
 		t.Fatal("expected ISect registered")
 	}
-	if got := len(p.Modules()); got != 12 {
-		t.Fatalf("expected 12 modules, got %d", got)
+	raidMod, ok := p.GetModule[iface.IRaid]()
+	if !ok || raidMod == nil {
+		t.Fatal("expected IRaid registered")
+	}
+	if got := len(p.Modules()); got != 13 {
+		t.Fatalf("expected 13 modules, got %d", got)
 	}
 
 	// Verify IMails works directly after OnInit (without redundant ensureInit calls)
@@ -179,9 +183,9 @@ type emptyStructModelModule struct {
 }
 
 func TestBasePlayerModuleAutoBindingFailFastNoModelAndCleanPreservation(t *testing.T) {
-	// 1. Startup reflection scan must discover all 9 Character sub-models.
-	if got := iface.RegisteredSubModelCount(); got != 9 {
-		t.Fatalf("expected 9 auto-discovered Character sub-models, got %d", got)
+	// 1. Startup reflection scan must discover all 10 Character sub-models.
+	if got := iface.RegisteredSubModelCount(); got != 10 {
+		t.Fatalf("expected 10 auto-discovered Character sub-models, got %d", got)
 	}
 
 	// 2. Registering a module with an unknown sub-model type must panic immediately (Fail-Fast),

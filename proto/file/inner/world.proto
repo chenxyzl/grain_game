@@ -4,6 +4,7 @@ option go_package = "grain_game/proto/gen/inner;pbi";
 
 import "ret/combat.proto";
 import "ret/move.proto";
+import "ret/raid.proto";
 import "ret/sect.proto";
 import "ret/wire.proto";
 
@@ -240,6 +241,7 @@ message CombatPlayerEvent {
     LONG_COOLDOWN = 2;
     HP_SYNC = 3;
     WEAPON_SWITCHED = 4;
+    RAID_BOSS_CLEARED = 5;
   }
   Kind kind = 1;
   uint64 char_id = 2;
@@ -248,6 +250,8 @@ message CombatPlayerEvent {
   int64 ready_at_ms = 5;
   string event_id = 6;
   uint32 active_slot = 7;
+  string raid_id = 8;
+  string instance_id = 9;
 }
 
 // P6 M01: Dual-weapon martial loadout & acupoint synchronization between Game PlayerActor and World CombatActor.
@@ -787,3 +791,52 @@ message RegionInterestSync {
   string world_id = 2;
   repeated string region_keys = 3; // Canonical keys: "r:<x>:<y>" or "m:<cellId>"
 }
+
+// ============================================================================
+// P6 M02: World RaidActor (5/10/20-Player x Normal/Heroic Mechanic Raid)
+// ============================================================================
+
+message RaidCreateReq {
+  string instance_id = 1;
+  string raid_id = 2;
+  uint64 leader_char_id = 3;
+  int32 max_hp = 4;
+  int32 attack = 5;
+  int32 defense = 6;
+}
+
+message RaidJoinReq {
+  string instance_id = 1;
+  string raid_id = 2;
+  uint64 char_id = 3;
+  int32 max_hp = 4;
+  int32 attack = 5;
+  int32 defense = 6;
+}
+
+message RaidLeaveReq {
+  string instance_id = 1;
+  uint64 char_id = 2;
+}
+
+message RaidStateReq {
+  string instance_id = 1;
+}
+
+message RaidInteractMechanismReq {
+  string instance_id = 1;
+  uint64 char_id = 2;
+  string mechanism_id = 3;
+}
+
+message RaidOpReply {
+  bool ok = 1;
+  int32 code = 2;
+  string msg = 3;
+  ret.RaidInstanceView instance = 4;
+  int32 healed = 5;
+  int32 boss_shield_broken = 6;
+  int32 boss_poise_damaged = 7;
+}
+
+message RaidTick {}

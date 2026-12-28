@@ -39,6 +39,23 @@ const (
 	AcupointMaxTier      = int32(6)
 	AcupointMinSlot      = int32(1)
 	AcupointMaxSlot      = int32(3)
+
+	// P6 M02 5/10/20 人 × 普通/英雄 去奶妈机制团本与多阶段 Boss AI 配表常量
+	RaidSize5      = int32(5)
+	RaidSize10     = int32(10)
+	RaidSize20     = int32(20)
+	RaidDiffNormal = "normal"
+	RaidDiffHeroic = "heroic"
+
+	BossMechBurst       = "burst"        // 红光危招连打（可用卸势弹反/霸体/闪避应对）
+	BossMechGaze        = "gaze"         // FF14 风格看眼（背对 Boss 躲避）
+	BossMechTether      = "tether"       // 双端连线（需副 T 穿线抢断或拉断）
+	BossMechSplit       = "split"        // 集合分摊（需队友集合分摊巨额伤害）
+	BossMechCorruptZone = "corrupt_zone" // 铺设常世领域（需残心 ZonePurge 净化）
+	BossMechShieldWall  = "shield_wall"  // 护盾屏障（需交互破盾符柱机关破盾削韧）
+
+	RaidMechHealSpring  = "heal_spring"  // 灵泉晶柱（显式 isSceneMechanism=true 有限回血，去奶妈合规）
+	RaidMechBreakPillar = "break_pillar" // 破盾符柱（削减 Boss 护盾与定力条触发破防处决）
 )
 
 type StatePresetElem struct {
